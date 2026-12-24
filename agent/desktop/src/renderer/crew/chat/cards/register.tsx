@@ -15,7 +15,7 @@ function Dismissable({ view, toolId, tool, kind, running }: { view: CrewView; to
   const hidden = dismissed.has(toolId);
   if (kind === "notice") return tool.error ? null
     : <NoticeCard title={str(tool.args.title)} body={str(tool.args.body)} dismissed={hidden} dismiss={() => dismiss(toolId)} />;
-  return <ConnectorCard tool={tool} running={running} conversationId={view.conversationId} botName={botName(view)} dismissed={hidden} dismiss={() => dismiss(toolId)} />;
+  return <ConnectorCard tool={tool} running={running} conversationId={view.conversationId} botName={botName(view)} botId={view.bot?.id} dismissed={hidden} dismiss={() => dismiss(toolId)} />;
 }
 
 messageRenderers.register(toolRenderer({ id: "card-secret", tool: "request_secret",

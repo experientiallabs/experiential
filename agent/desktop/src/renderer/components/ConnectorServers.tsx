@@ -5,6 +5,7 @@ import { localPresets, type LocalPreset } from "../../connector-directory.js";
 import type { ConnectorStatus } from "../../shared.js";
 import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "./ConnectorAccounts.js";
 import { ConnectorServerForm } from "./ConnectorServerForm.js";
+import { keyNames, useConnectorFocus, withScheme } from "./connector-fixes.js";
 import { ConnectorMark, hasConnectorMark } from "./Connectors.js";
 import { Menu, Switch, useMenu } from "../ui/index.js";
 import { readAdvanced } from "./SettingsDialog.js";
@@ -44,7 +45,7 @@ function presetText(preset: LocalPreset, field: "name" | "description"): string 
 /** Asks only for the refused header or variable values, then tests the server again. */
 function FixKeys({ row, close }: { row: ConnectorStatus; close: () => void }) {
   const server = row.server!;
-  const names = row.keysRefused?.names.length ? row.keysRefused.names : server.transport === "stdio" ? server.envNames : server.headerNames;
+  const names = keyNames(row);
   const [values, setValues] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState({ name: server.transport === "stdio" ? "" : "Authorization", value: "" });
   const [working, setWorking] = useState(false);
@@ -55,7 +56,7 @@ function FixKeys({ row, close }: { row: ConnectorStatus; close: () => void }) {
     setWorking(true); setProblem("");
     const savedNames = server.transport === "stdio" ? server.envNames : server.headerNames;
     // Saved names not shown here stay as they are (blank keeps the saved value).
-    const rows = Object.fromEntries([...savedNames.map(name => [name, values[name] ?? ""]), ...(extra.name.trim() && extra.value ? [[extra.name.trim(), extra.value]] : [])]);
+    const rows = Object.fromEntries([...savedNames.map(name => [name, withScheme(name, values[name] ?? "")]), ...(extra.name.trim() && extra.value ? [[extra.name.trim(), withScheme(extra.name.trim(), extra.value)]] : [])]);
     const base = { name: row.name, timeoutMs: server.timeoutMs, resultLimit: server.resultLimit };
     const spec = server.transport === "stdio" ? { ...base, transport: "stdio" as const, command: server.command, args: server.args, env: rows }
       : { ...base, transport: server.transport, url: server.url, headers: rows };
@@ -121,8 +122,10 @@ function ServerChanges({ row }: { row: ConnectorStatus }) {
 
 /** One custom server: state, on/off switch, Test, Edit, Remove, keys, sign-in and its always-allowed tools. */
 function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean }) {
+  const { ref, focus } = useConnectorFocus(row.id);
   const [editing, setEditing] = useState(false);
-  const [fixing, setFixing] = useState(false);
+  // Opened from somewhere that names this server (an import's Connect, a chat): its keys are asked at once.
+  const [fixing, setFixing] = useState(() => focus && Boolean(row.missingKeys?.length || row.keysRefused));
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
@@ -143,7 +146,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   }
   if (editing) return <li className="server-item"><ConnectorServerForm editing={row} signedIn={signedIn} close={() => setEditing(false)} /></li>;
   const stdio = row.server?.transport === "stdio";
-  return <li className="server-item" data-connector={row.id} data-state={row.pending ? "pending" : on ? "on" : "off"}>
+  const missing = row.missingKeys?.length && !row.pending && !row.offReason ? row.missingKeys : null;
+  return <li ref={ref} className="server-item" data-connector={row.id} data-state={row.pending ? "pending" : on ? "on" : "off"}>
     <div className="connector-card-main">
       {hasConnectorMark(row.id) && <ConnectorMark id={row.id} name={row.name} />}
       <div className="connector-copy">
@@ -176,6 +180,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
         : <button type="button" className="link-button" disabled={!signedIn || working} onClick={() => void act(() => window.desktop.testConnector(row.id))}>{t("classic.settings.servers.tryAgain")}</button>}
     </div>}
     {row.problem && <p role="alert" className="connector-note connector-problem">{row.problem}</p>}
+    {missing && !fixing && <p className="connector-note server-missing">{t("cred.missingKeys", { names: missing.join(", ") })}
+      <button type="button" className="link-button" onClick={() => setFixing(true)}>{t("cred.addKey")}</button></p>}
     <SignInWaiting row={row} />
     {fixing && <FixKeys row={row} close={() => setFixing(false)} />}
     {confirming && <div className="server-confirm" role="alertdialog" aria-label={t("classic.settings.common.removeNamed", { name: row.name })}>

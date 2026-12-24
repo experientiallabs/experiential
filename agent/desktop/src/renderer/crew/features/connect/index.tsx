@@ -5,7 +5,8 @@ import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { ConnectorMark, useConnectors } from "../../../components/Connectors.js";
 import { serverRowNotes } from "../../../components/ConnectorServers.js";
 import { useCrewView } from "../../view.js";
-import { openSettings } from "../../../components/SettingsDialog.js";
+import { openConnectorSettings, signInFailedText } from "../../../components/connector-fixes.js";
+import { connectInChat } from "./regrant.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { Button, Card } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
@@ -30,7 +31,9 @@ function ConnectCard({ data, view, continued: done }: { data: ConnectCardData; v
   const row = rows.find((entry) => entry.id === data.connector.id);
   const bot = view.roster.bots.find((entry) => entry.id === data.botId);
   const chosen = view.state.conversations.find((conversation) => conversation.id === bot?.conversationId)?.connectors ?? [];
-  const granted = chosen.some((entry) => entry.id === data.connector.id);
+  // Granted means this bot holds the app's current sign-in: one that ended and was signed in again is asked anew.
+  const live = new Set((row?.accounts ?? []).filter((entry) => !entry.signedOut).map((entry) => entry.connectionId));
+  const granted = chosen.some((entry) => entry.id === data.connector.id && live.has(entry.connectionId));
   const connected = !!row?.connectionId;
   const pending = !!row?.pending;
   async function act(action: () => Promise<unknown>) {
@@ -56,12 +59,14 @@ function ConnectCard({ data, view, continued: done }: { data: ConnectCardData; v
     </div>
     {data.reason && <p className="text-[13px] leading-6 text-ink-soft">{data.reason}</p>}
     {!continued && <div className="flex flex-wrap gap-2">
-      {!connected && (row ? <Button size="sm" variant="primary" disabled={busy || pending} onClick={() => void act(() => window.desktop.connect(data.connector.id))}>{pending ? t("sharing.connect.waiting") : t("sharing.connect.named", { name: data.connector.name })}</Button>
-        : <Button size="sm" variant="ghost" onClick={() => openSettings("connectors")}>{t("sharing.connect.open")}</Button>)}
+      {/* Connect signs in and lets the bot that asked use it, in one step: the person answered that bot's own ask. */}
+      {!connected && (row ? <Button size="sm" variant="primary" disabled={busy || pending} onClick={() => void act(() => connectInChat(data.connector.id, bot ? data.botId : null, openConnectorSettings))}>{pending ? t("sharing.connect.waiting") : t("sharing.connect.named", { name: data.connector.name })}</Button>
+        : <Button size="sm" variant="ghost" onClick={() => openConnectorSettings(data.connector.id)}>{t("sharing.connect.open")}</Button>)}
       {connected && !granted && <Button size="sm" variant="primary" disabled={busy || !bot} onClick={() => void grant()}>{t("sharing.connect.grant", { name: data.botName })}</Button>}
       {granted && <Button size="sm" variant="primary" disabled={busy} onClick={() => void resume()}>{t("common.continue")}</Button>}
     </div>}
-    {data.related.length > 0 && !granted && <p className="text-xs text-muted">{alsoBefore}{data.related.map((entry, index) => <span key={entry.id}>{index ? ", " : ""}<button className="ui-link" title={entry.description} onClick={() => openSettings("connectors")}>{entry.name}</button></span>)}{alsoAfter}</p>}
+    {data.related.length > 0 && !granted && <p className="text-xs text-muted">{alsoBefore}{data.related.map((entry, index) => <span key={entry.id}>{index ? ", " : ""}<button className="ui-link" title={entry.description} onClick={() => openConnectorSettings(entry.id)}>{entry.name}</button></span>)}{alsoAfter}</p>}
+    {!continued && !connected && !pending && row && signInFailedText(t, row) && <p role="alert" className="text-xs text-danger">{signInFailedText(t, row)}</p>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </Card>;
 }

@@ -74,3 +74,14 @@ section[aria-label="Connectors"] > .grant-list { padding-inline-start: 0; }
 @media (max-width: 720px) { .connector-card > .connector-note { margin-inline-start: 0; } }
 .server-advanced summary::marker { color: var(--color-muted-2); }
 .custom-connector .ui-segmented { background: var(--color-hover); }
+/* A credential set up where the person is (connector-fixes.tsx): key fields in a row, and the line a chat shows for a connector it went without. */
+.key-fields { display: grid; gap: 8px; margin-top: 8px; }
+.key-field { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: 8px; font-size: var(--text-meta); font-weight: 500; }
+.key-field span { overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.key-field input { width: 100%; padding: 6px 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); }
+.key-field input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.key-fields-actions { display: flex; justify-content: flex-end; }
+.key-fields .connector-problem { font-size: var(--text-meta); }
+.connector-unavailable { display: grid; gap: 4px; margin: 16px 24px 0; }
+.connector-unavailable-line { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: var(--radius-surface); background: var(--color-warning-soft); color: var(--color-ink); font-size: var(--text-meta); }
+.server-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--color-warning); font-size: var(--text-meta); }

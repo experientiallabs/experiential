@@ -453,7 +453,7 @@ it("starts chats during connector outages, preserves healthy tools, and retries 
   expect(JSON.stringify(degraded.tools)).not.toContain("github_issue_read");
   expect(JSON.stringify(degraded.tools)).toContain("slack_read_thread");
   expect(degraded.chat.connectors?.map(account => account.id)).toEqual(["github", "slack"]);
-  expect(events).toContainEqual({ type: "error", message: expect.stringContaining("Continuing without GitHub") });
+  expect(events).toContainEqual({ type: "connectors-unavailable", conversationId: null, connectors: [{ id: "github", name: "GitHub", signedOut: false }] });
   offline.add("slack");
   const local = await textTurn(service, gateway, degraded.chat.id);
   expect(JSON.stringify(local.tools)).not.toMatch(/github_issue_read|slack_read_thread/);

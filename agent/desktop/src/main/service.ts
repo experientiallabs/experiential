@@ -11,7 +11,7 @@ import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import { parseRunEvent, type RunAgent, type RunEndStatus, type RunEvent, type RunMediaDefaults, type ToolPolicy } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolApproval, ApprovalOutcome, ToolRequest } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, ConnectorId, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolApproval, ApprovalOutcome, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { localApps, stopLocalApp, type LocalApp } from "./local-apps.js";
@@ -353,6 +353,7 @@ export class DesktopService {
     const toolsAbort = new AbortController();
     let sessions: ConnectorSession[] = [...additions?.tools ?? []];
     let launched = false;
+    let missingConnectors = "";
     try {
       await this.acquire(known);
       if (typeof message !== "string") throw new Error("Invalid message.");
@@ -369,12 +370,13 @@ export class DesktopService {
       if (typeof target === "string" && this.changing.has(target)) throw new Error("Wait for the conversation's current action to finish.");
       const connectors = typeof target === "string" ? this.store.get(target).connectors ?? [] : await this.connectors?.connectedAccounts() ?? [];
       if (this.connectors) {
-        const unavailable: string[] = [];
-        sessions = [...await this.connectors.sessions(connectors, toolsAbort.signal, name => unavailable.push(name)), ...sessions];
+        const unavailable: { id: ConnectorId; name: string; signedOut: boolean }[] = [];
+        sessions = [...await this.connectors.sessions(connectors, toolsAbort.signal, (name, id, signedOut) => unavailable.push({ id, name, signedOut })), ...sessions];
         if (unavailable.length) {
-          const names = unavailable.sort();
-          const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-          this.emit({ type: "error", message: `Continuing without ${list} for this turn. Check Settings → Connectors.` });
+          unavailable.sort((x, y) => x.name.localeCompare(y.name));
+          // The chat offers Reconnect for each one; the bot is told so it can say what is missing instead of guessing.
+          this.emit({ type: "connectors-unavailable", conversationId: typeof target === "string" ? target : null, connectors: unavailable });
+          missingConnectors = unavailable.map((entry) => `${entry.name} is not connected right now${entry.signedOut ? " (its sign-in ended)" : ""}: its tools are missing from this message. If the task needs it, say so in one sentence; the user sees a Reconnect button above the chat.`).join("\n");
         }
       }
       if (this.closed) throw new Error("The app is closing.");
@@ -403,7 +405,7 @@ export class DesktopService {
         ...(additions?.rules?.trim() ? { rules: additions.rules } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
         ...(additions?.media ? { media: additions.media } : {}),
-        ...(additions?.context?.trim() ? { context: additions.context } : {}),
+        ...(additions?.context?.trim() || missingConnectors ? { context: [additions?.context?.trim(), missingConnectors].filter(Boolean).join("\n\n") } : {}),
         ...(additions?.fallbackModels?.length ? { fallbackModels: additions.fallbackModels } : {}),
         ...(additions?.warm ? { warm: true } : {}),
       };
