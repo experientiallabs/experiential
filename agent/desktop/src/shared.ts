@@ -82,6 +82,10 @@ export interface ConnectorStatus {
   readOnlyByUser?: boolean;
   /** "On this computer" preset it was added from. */
   preset?: string;
+  /** Header or variable names saved without a value (an import leaves keys out): the row asks for them. */
+  missingKeys?: string[];
+  /** The last sign-in did not finish: the person declined it in the browser, or it failed. Cleared by the next try. */
+  signInFailed?: "declined" | "failed";
 }
 /** A saved "Always allow" for one tool in one conversation (a Crew bot), until the server's settings change. */
 export interface ToolGrant {
@@ -279,6 +283,11 @@ export type DesktopEvent =
   | { type: "crew-holds"; channelId: string }
   /** An event a Crew feature's host module sent to its renderer module. */
   | { type: "crew-feature"; feature: string; name: string; payload: unknown }
+  /**
+   * A conversation's run started without these connectors: their sign-in ended or they did not answer.
+   * The chat offers to reconnect each one in place.
+   */
+  | { type: "connectors-unavailable"; conversationId: string | null; connectors: { id: ConnectorId; name: string; signedOut: boolean }[] }
   | { type: "error"; message: string };
 /** Which renderer the app opens: the classic chat app or Crew, a team of bots in a chat app. */
 export type DesktopVariant = "classic" | "crew";
