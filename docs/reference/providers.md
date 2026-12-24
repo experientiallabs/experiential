@@ -422,6 +422,7 @@ catalog metadata. An absent price or limit stays unknown.
 | `supports_structured_output` | boolean | The alias accepts structured output |
 | `maximum_output_tokens` | positive integer | Declared output ceiling |
 | `context_window_tokens` | positive integer | Declared context window, only when the host publishes one |
+| `context_length` | positive integer | Alias of `context_window_tokens` for OpenAI-compatible clients. Omitted when the window is unknown. |
 | `pricing.input_nano_usd_per_million_tokens` | integer `>= 0` | Configured input price in nano-USD per million tokens |
 | `pricing.output_nano_usd_per_million_tokens` | integer `>= 0` | Configured output price in nano-USD per million tokens |
 | `pricing.cached_input_nano_usd_per_million_tokens` | integer `>= 0` | Configured cached-input price in nano-USD per million tokens |
@@ -431,10 +432,9 @@ Nano-USD prices convert to catalog USD-per-million-token prices by dividing by `
 Setup uses published fields from trusted compatible hosts and asks for any required
 capability or price that the host omitted.
 
-The hosted gateway `/v1/models` response is the strict OpenAI discovery surface. Its list
-envelope contains only `object` and `data`; each model contains only `id`, `object`,
-`created`, and `owned_by`. Hosted capability and price discovery belongs to the platform
-catalog API, not to additive fields on the OpenAI endpoint.
+The local gateway returns only `id`, `object`, `created`, and `owned_by` for each model.
+Compatible hosts can include the optional fields above on both `GET /v1/models` and
+`GET /v1/models/{model_id}`. Setup reads the context window from `context_window_tokens`.
 
 ## Azure
 
