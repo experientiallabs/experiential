@@ -272,7 +272,10 @@ class BatchEngine:
                         line_number=line_number,
                         custom_id=custom_id,
                         code="model_not_granted",
-                        message=f"model {model!r} is not granted to this key",
+                        message=(
+                            f"model {model!r} is not granted to this key; use a model the key "
+                            "can access, or ask the gateway operator to grant this one"
+                        ),
                     )
                 )
                 continue

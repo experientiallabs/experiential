@@ -427,7 +427,13 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
             assert "limit is 50000" in oversize_message
 
             _grant_aliases(tmp_path, manager, "gpt-oss-120b-batch", "gpt-oss-120b")
-            mixed = _chat_line("good-0") + "\n" + _chat_line("sync-0", model="gpt-oss-120b")
+            mixed = "\n".join(
+                [
+                    _chat_line("good-0"),
+                    _chat_line("sync-0", model="gpt-oss-120b"),
+                    _chat_line("denied-0", model="kimi-k3-batch"),
+                ]
+            )
             uploaded = client.post(
                 f"{base}/v1/files",
                 headers=auth,
@@ -441,9 +447,11 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
             )
             batch = created.json()
             line_errors = batch["errors"]["data"]
-            assert len(line_errors) == 1
+            assert len(line_errors) == 2
             assert "'gpt-oss-120b'" in line_errors[0]["message"]
             assert "batch jobs accept only explicit batch models" in line_errors[0]["message"]
+            assert "'kimi-k3-batch' is not granted to this key" in line_errors[1]["message"]
+            assert "ask the gateway operator to grant" in line_errors[1]["message"]
 
             asyncio.run(engine.poll_once())
             cancel = client.post(f"{base}/v1/batches/{batch['id']}/cancel", headers=auth)
