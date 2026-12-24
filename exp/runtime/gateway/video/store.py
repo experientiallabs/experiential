@@ -7,6 +7,7 @@ must prevent any later write from regressing the job.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal, Protocol
 
 from exp.runtime.gateway.video.contracts import VideoJob
@@ -35,6 +36,17 @@ class VideoJobStore(Protocol):
 
     def save_open(self, *, job: VideoJob) -> bool:
         """Atomically replace an unsettled job, returning False if absent or settled."""
+        ...
+
+    def claim_poll(self, *, video_id: str, polled_at: datetime, stale_before: datetime) -> bool:
+        """Atomically claim one provider poll of an unsettled job.
+
+        Sets the job's ``last_polled_at`` to ``polled_at`` and returns True only
+        when the job is unsettled and was never polled or last polled at or
+        before ``stale_before``, in one atomic step, so exactly one of many
+        workers polls a job per interval. Returns False when another worker
+        claimed it more recently, or the job is settled or absent.
+        """
         ...
 
     def mark_deleted(self, *, video_id: str, organization_id: str, identity_id: str) -> bool:

@@ -668,6 +668,12 @@ class VideoEngine:
         resolved = self._resolve(job)
         if resolved is None:
             return job
+        # The check above only pre-filters a read; the atomic claim is the gate (claim_poll).
+        if not self._jobs.claim_poll(
+            video_id=job.video_id, polled_at=now, stale_before=now - self._poll_interval
+        ):
+            return job
+        job = job.model_copy(update={"last_polled_at": now})  # equal to the claimed row
         try:
             snapshot = self._poll_snapshot(job, resolved)
         except Exception:  # noqa: BLE001 - transient; the next poll retries.
