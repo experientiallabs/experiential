@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { OAuthChallenge } from "@earendil-works/pi-mcp/oauth";
 import { checkedConnectorName, checkedConnectorUrl, connectorDirectory, CUSTOM_CONNECTOR_ID, directoryConnector } from "../connector-directory.js";
 import { CALL_TIMEOUT, checkedServerSpec, RESULT_LIMIT, serverWhere, type CustomServerSpec } from "../connector-spec.js";
+import { liftSecretArgs } from "./connector-args.js";
 import { builtinConnectorIds, MAX_CHAT_CONNECTORS, type BuiltinConnectorId, type ConnectorAccount, type ConnectorId, type ConnectorSelection, type ConnectorStatus } from "../shared.js";
 import { authorizeConnector, refreshGrant, SlackIdentityError, type Grant, type OpenSignIn } from "./connector-auth.js";
 import { configHash, ConnectorFiles, isBuiltin, slotFor, specOf, type CacheEntry, type Connection, type RemoteRecord, type SavedConnector } from "./connector-store.js";
@@ -210,7 +211,8 @@ export class DesktopConnectors {
    * server asks), lists its tools and turns on once it answers; a failed test leaves it saved but off.
    */
   async addCustomServer(input: CustomServerSpec, options: { enabled: boolean; test?: boolean; preset?: string; addedBy?: "bot" }): Promise<ConnectorStatus> {
-    const spec = checkedServerSpec(input);
+    // A key typed among the arguments moves into the server's masked environment.
+    const spec = checkedServerSpec(liftSecretArgs(input).spec);
     const account = await this.signedIn();
     if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before adding a server.");
     await this.checkDuplicate(account, spec);
@@ -241,7 +243,7 @@ export class DesktopConnectors {
     const record = await this.customRecord(account, checkedId);
     const keep = (values: Record<string, string> | undefined, saved: Record<string, string> | undefined) =>
       values && Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value === "" && saved?.[name] !== undefined ? saved[name]! : value]));
-    const spec = checkedServerSpec({ ...input, headers: keep(input.headers, record.headers), env: keep(input.env, record.env) });
+    const spec = checkedServerSpec(liftSecretArgs({ ...input, headers: keep(input.headers, record.headers), env: keep(input.env, record.env) }).spec);
     if (spec.transport !== record.transport && (spec.transport === "stdio") !== (record.transport === "stdio")) throw new Error("A server can't switch between a command and a URL. Add it as a new server.");
     await this.checkDuplicate(account, spec, checkedId);
     let oauthClient = record.oauthClient;

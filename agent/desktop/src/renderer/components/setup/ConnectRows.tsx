@@ -4,6 +4,7 @@ import { Button } from "../../ui/index.js";
 import { useT } from "../../crew/locales/use-locale.js";
 import { useConnectors } from "../Connectors.js";
 import { KeyFields, keyNames, openConnectorSettings, signInFailedText } from "../connector-fixes.js";
+import { serverBots } from "../ConnectorServers.js";
 
 const messageOf = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -27,6 +28,10 @@ function ConnectRow({ name, row }: { name: string; row: ConnectorStatus | undefi
   const [keys, setKeys] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  // Crew: an imported server no bot uses yet asks which bots get it, here in its row (the first bot chosen).
+  const askBots = serverBots.useNeeded?.(row) ?? false;
+  const [choosing, setChoosing] = useState(false);
+  const [skipBots, setSkipBots] = useState(false);
   const needsKeys = Boolean(row?.custom && (row.missingKeys?.length || row.keysRefused) && keyNames(row).length);
   const done = row ? working(row) : false;
   async function connect() {
@@ -34,6 +39,7 @@ function ConnectRow({ name, row }: { name: string; row: ConnectorStatus | undefi
     // A built-in app that needs its own sign-in app first is set up in its Settings row.
     if (!row.configured) { openConnectorSettings(row.id); return; }
     if (needsKeys) { setKeys(true); return; }
+    if (row.custom && askBots && serverBots.Chooser) { setChoosing(true); return; }
     setBusy(true); setProblem("");
     // An imported server arrives switched off: Connect turns it on, which tests it (and signs in when it asks).
     try { if (row.custom) await window.desktop.setConnectorEnabled(row.id, true); else await window.desktop.connect(row.id); }
@@ -51,6 +57,8 @@ function ConnectRow({ name, row }: { name: string; row: ConnectorStatus | undefi
         : !keys && <Button size="sm" disabled={!row || busy} aria-label={`${t("setup.done.connect")} ${name}`} onClick={() => void connect()}>{t("setup.done.connect")}</Button>)}
     </div>
     {keys && row && !done && <KeyFields row={row} onDone={() => setKeys(false)} />}
+    {row && serverBots.Chooser && (choosing ? <serverBots.Chooser row={row} action={t("setup.done.connect")} run={() => window.desktop.setConnectorEnabled(row.id, true)} close={() => setChoosing(false)} />
+      : row.custom && done && askBots && !skipBots ? <serverBots.Chooser row={row} action={t("onboard.server.giveAccess")} run={async () => {}} close={() => setSkipBots(true)} /> : null)}
     {!keys && !done && (problem || failed || row?.offReason) && <p role="alert" className="setup-problem">{failed ?? (problem || row?.offReason)}</p>}
   </div>;
 }

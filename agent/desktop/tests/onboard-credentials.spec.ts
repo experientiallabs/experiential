@@ -109,7 +109,8 @@ for (const variant of ["crew", "classic"] as const) {
       const trackerRow = done.locator('.setup-connect-row', { hasText: "tracker" });
       await trackerRow.getByRole("button", { name: "Connect tracker" }).click();
       await trackerRow.getByLabel("TRACKER_KEY").fill("tracker-secret-77");
-      await trackerRow.getByLabel("FIXTURE_REQUIRE").fill("TRACKER_KEY");
+      // A value that is not a key (the variable the fixture checks) came along; only the key is asked.
+      await expect(trackerRow.getByLabel("FIXTURE_REQUIRE")).toHaveCount(0);
       await trackerRow.getByRole("button", { name: "Save and test" }).click();
       await expect(trackerRow.getByRole("status")).toHaveText("Connected", { timeout: 60_000 });
       const statuses = await page.evaluate(() => window.desktop.connectors());

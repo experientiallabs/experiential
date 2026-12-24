@@ -85,3 +85,8 @@ section[aria-label="Connectors"] > .grant-list { padding-inline-start: 0; }
 .connector-unavailable { display: grid; gap: 4px; margin: 16px 24px 0; }
 .connector-unavailable-line { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: var(--radius-surface); background: var(--color-warning-soft); color: var(--color-ink); font-size: var(--text-meta); }
 .server-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--color-warning); font-size: var(--text-meta); }
+/* Which bots can use a server, asked in its row as it turns on: a line, one check per bot, the action. */
+.server-bots { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 8px 12px; border: 0; border-radius: var(--radius-control); background: var(--color-surface-subtle); }
+.server-bots legend { float: left; padding: 0; font-size: var(--text-meta); font-weight: 600; color: var(--color-ink); }
+.server-bots-list { display: flex; flex-wrap: wrap; gap: 4px 16px; clear: both; }
+.server-bots-actions { display: flex; justify-content: flex-end; gap: 8px; }

@@ -104,9 +104,11 @@ for (const variant of ["crew", "classic"] as const) {
       await walk.fill(dialog.getByLabel("What it should do"), "My meetings today and the emails that need a reply.");
       await walk.click(dialog.getByRole("radio", { name: "On a schedule" }), "schedule");
       await walk.click(dialog.getByRole("button", { name: "Create" }), "created");
-      await expect(page.getByText(/Next run/).first()).toBeVisible();
+      // The agent exists in the cloud with its weekday schedule, and its chat is open.
+      await expect.poll(() => cloud.agents().map((agent) => agent.name)).toEqual(["Morning briefing"]);
+      expect(cloud.agents()[0]!.schedule).toMatchObject({ cron: expect.any(String) });
+      await expect(page.getByRole("heading", { name: "Morning briefing" }).or(page.getByRole("button", { name: /Morning briefing/ })).first()).toBeVisible();
       budget(walk, 4, 4);
-      expect(cloud.agents().map((agent) => agent.name)).toEqual(["Morning briefing"]);
       await walk.summary();
     } finally { await app.close(); await cloud.close(); }
   }));

@@ -7,6 +7,7 @@ import { serverRowNotes } from "../../../components/ConnectorServers.js";
 import { useCrewView } from "../../view.js";
 import { openConnectorSettings, signInFailedText } from "../../../components/connector-fixes.js";
 import { connectInChat } from "./regrant.js";
+import "./bot-choice.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { Button, Card } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";

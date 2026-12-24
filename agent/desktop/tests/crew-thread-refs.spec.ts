@@ -27,7 +27,12 @@ test("Crew references: # picks a thread and the sent message opens it, a long to
 
     // A second thread with a title to reference.
     gateway.script([{ text: "Pricing noted." }]);
+    const conversations = () => page.evaluate(async () => (await window.desktop.state()).conversations.length);
+    const before = await conversations();
     await page.keyboard.press("ControlOrMeta+Shift+N");
+    // The message box holds while the new thread opens: type once its conversation exists and the box takes text again.
+    await expect.poll(conversations, { timeout: 15_000 }).toBeGreaterThan(before);
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeEditable();
     await say(page, "pricing ideas");
     await expect(page.getByText("Pricing noted.")).toBeVisible({ timeout: 30_000 });
     await idle(page);

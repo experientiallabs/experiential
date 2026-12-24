@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactElement } from "react";
 import type { CapabilityChange } from "../../connector-capabilities.js";
 import { Plus, RefreshCw } from "lucide-react";
 import { localPresets, type LocalPreset } from "../../connector-directory.js";
@@ -16,6 +16,16 @@ import { useT, t } from "../crew/locales/use-locale.js";
  * variant's modules load, so every row calls it in the same order.
  */
 export const serverRowNotes: { use?: (row: ConnectorStatus) => string | null } = {};
+
+/**
+ * Crew: a server no bot uses yet asks which bots get it as it turns on (the first bot chosen), in its
+ * own row, so turning it on never gives it to every bot and never leaves it with none unsaid.
+ * `useNeeded` is a hook, set once like `serverRowNotes`; `Chooser` runs `run` and then grants.
+ */
+export const serverBots: {
+  useNeeded?: (row: ConnectorStatus | undefined) => boolean;
+  Chooser?: (props: { row: ConnectorStatus; action: string; run(): Promise<unknown>; close(): void }) => ReactElement;
+} = {};
 
 /** A server over this many tools is reached through tool search (main/connector-menu.ts). */
 const SEARCH_THRESHOLD = 40;
@@ -136,6 +146,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   const [advanced] = useState(readAdvanced);
   const grants = useToolGrants({ provider: row.id });
   const note = serverRowNotes.use?.(row) ?? null;
+  const askBots = serverBots.useNeeded?.(row) ?? false;
+  const [choosing, setChoosing] = useState(false);
   const on = row.enabled !== false;
   const t = useT();
   async function act(action: () => Promise<unknown>, done?: string) {
@@ -160,7 +172,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
       </div>
       <div className="server-actions">
         <Switch label={t(on ? "classic.settings.servers.turnOff" : "classic.settings.servers.turnOn", { name: row.name })} checked={on} disabled={!signedIn || working || Boolean(row.pending)}
-          onChange={event => void act(() => window.desktop.setConnectorEnabled(row.id, event.target.checked), t(event.target.checked ? "classic.settings.servers.nowOn" : "classic.settings.servers.nowOff", { name: row.name }))} />
+          onChange={event => event.target.checked && askBots && serverBots.Chooser ? setChoosing(true)
+            : void act(() => window.desktop.setConnectorEnabled(row.id, event.target.checked), t(event.target.checked ? "classic.settings.servers.nowOn" : "classic.settings.servers.nowOff", { name: row.name }))} />
         <button type="button" className="button" disabled={!signedIn || working || Boolean(row.pending)} aria-label={t("classic.settings.servers.testNamed", { name: row.name })} onClick={() => void act(() => window.desktop.testConnector(row.id))}>{working ? t("classic.settings.common.testing") : t("classic.settings.common.test")}</button>
         <button type="button" className="button" aria-label={t("classic.settings.servers.moreNamed", { name: row.name })} aria-haspopup="menu" aria-expanded={menu.anchor !== null} onClick={event => menu.toggle(event.currentTarget)}>{t("classic.settings.servers.more")}</button>
         {menu.anchor && <Menu label={t("classic.settings.servers.moreNamed", { name: row.name })} anchor={menu.anchor} close={menu.close} align="end" entries={[
@@ -184,6 +197,7 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
       <button type="button" className="link-button" onClick={() => setFixing(true)}>{t("cred.addKey")}</button></p>}
     <SignInWaiting row={row} />
     {fixing && <FixKeys row={row} close={() => setFixing(false)} />}
+    {choosing && serverBots.Chooser && <serverBots.Chooser row={row} action={t("onboard.server.turnOn")} run={() => window.desktop.setConnectorEnabled(row.id, true)} close={() => setChoosing(false)} />}
     {confirming && <div className="server-confirm" role="alertdialog" aria-label={t("classic.settings.common.removeNamed", { name: row.name })}>
       <span>{t("classic.settings.servers.removeConfirm", { name: row.name })}</span>
       <button type="button" className="button" onClick={() => setConfirming(false)}>{t("classic.settings.common.cancel")}</button>

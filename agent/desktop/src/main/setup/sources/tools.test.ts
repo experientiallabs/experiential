@@ -283,7 +283,7 @@ describe("Gemini CLI and Claude Desktop", () => {
     home = await mkdtemp(join(tmpdir(), "setup-tools-"));
     await write(".config/Claude/claude_desktop_config.json", JSON.stringify({ mcpServers: { files: { command: "npx", args: ["files-mcp", "--token", SECRETS[6]] } } }));
     const bundle = await read("claudeDesktop");
-    expect(bundle!.connectors.map((connector) => [connector.name, connector.spec?.args, connector.needs])).toEqual([["files", ["files-mcp", "--token", ""], ["--token"]]]);
+    expect(bundle!.connectors.map((connector) => [connector.name, connector.spec?.args, connector.needs])).toEqual([["files", ["files-mcp", "--token", "${TOKEN}"], ["TOKEN"]]]);
     noSecrets(bundle);
     for (const tool of ["claudeCode", "codex", "cursor", "opencode", "gemini"] as const) {
       expect(await read(tool)).toBeNull();

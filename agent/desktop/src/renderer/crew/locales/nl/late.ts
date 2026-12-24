@@ -802,6 +802,9 @@ export const nlLate: Record<string, string> = {
   "setup.review.fromFile": "Uit het bestand",
   "onboard.signIn.crewLede": "Je bots draaien op modellen van Experiential. Meld je aan of maak een account aan in je browser.",
   "onboard.start.cloudMeta": "Werkt terwijl deze computer slaapt",
+  "onboard.server.whichBots": "Welke bots mogen {name} gebruiken?",
+  "onboard.server.turnOn": "Aanzetten",
+  "onboard.server.giveAccess": "Toegang geven",
   // End of onboarding fixes.
   "cloud.state.sleeping": "Slaapt",
   "cloud.state.waking": "Wordt wakker",

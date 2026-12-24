@@ -134,20 +134,30 @@ test("Crew channels: queued messages read their place in line", async () => {
   test.setTimeout(120_000);
   await withCrew(async ({ page, gateway }) => {
     await sidebar(page).getByRole("button", { name: "Launch team", exact: true }).click();
-    gateway.script([{ text: "Slow answer.", delayMs: 40_000 }, { text: "a" }, { text: "b" }, { text: "c" }]);
-    await input(page).fill("Start the plan");
-    await input(page).press("Enter");
-    await expect.poll(async () => (await roomState(page)).working, { timeout: 15_000 }).toBe(true);
-    // Lines sent together merge into one; a goal line between them keeps three apart.
-    for (const text of ["Check the copy", "/goal ship it", "Then the images"]) {
-      await input(page).fill(text);
+    // The first answer waits until the test lets it finish, so the round is still working however slow
+    // the machine is while the person types three more lines (a timer here raced a busy full suite).
+    let finishFirst!: () => void;
+    const firstEnds = new Promise<void>((resolve) => { finishFirst = resolve; });
+    gateway.script([{ text: "Slow answer.", until: firstEnds }, { text: "a" }, { text: "b" }, { text: "c" }]);
+    try {
+      await input(page).fill("Start the plan");
       await input(page).press("Enter");
-      await expect.poll(async () => (await roomState(page)).queue.some((entry) => entry.text.includes(text.replace("/goal ", "")))).toBe(true);
-    }
-    const queued = page.getByRole("list", { name: "Queued messages" });
-    await expect(queued.getByText("Queued, 1 of 3")).toBeVisible();
-    await expect(queued.getByText("Queued, 2 of 3")).toBeVisible();
-    await expect(queued.getByText("Queued, 3 of 3")).toBeVisible();
+      await expect.poll(async () => (await roomState(page)).working, { timeout: 15_000 }).toBe(true);
+      await expect.poll(() => gateway.completions().length, { timeout: 15_000 }).toBe(1);
+      // Lines sent together merge into one; a goal line between them keeps three apart.
+      for (const [at, text] of ["Check the copy", "/goal ship it", "Then the images"].entries()) {
+        await input(page).fill(text);
+        await input(page).press("Enter");
+        await expect.poll(async () => (await roomState(page)).queue.length, { timeout: 15_000 }).toBe(at + 1);
+      }
+      const state = await roomState(page);
+      expect(state.working).toBe(true);
+      expect(state.queue.map((entry) => entry.text)).toEqual([expect.stringContaining("Check the copy"), expect.stringContaining("ship it"), expect.stringContaining("Then the images")]);
+      const queued = page.getByRole("list", { name: "Queued messages" });
+      await expect(queued.getByText("Queued, 1 of 3")).toBeVisible();
+      await expect(queued.getByText("Queued, 2 of 3")).toBeVisible();
+      await expect(queued.getByText("Queued, 3 of 3")).toBeVisible();
+    } finally { finishFirst(); }
   });
 });
 

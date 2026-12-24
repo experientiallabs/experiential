@@ -43,6 +43,7 @@ import { newestLine, rowsApi, useRowLines } from "./features/rows/store.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
+import { useCloudStore } from "./cloud/store.js";
 import { CrewViewContext } from "./view.js";
 import { Button, ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
 import { useCrewUiWords } from "./ui-words.js";
@@ -93,6 +94,7 @@ export function CrewApp() {
 }
 
 function CrewWindow() {
+  const cloudModels = useCloudStore().models;
   const t = useT();
   const onboardingShown = useOnboardingShown();
   const [state, setState] = useState<DesktopState>(emptyState);
@@ -424,7 +426,10 @@ function CrewWindow() {
     : startingHere ? t("crew.app.starting") : running
     // The presence line under the transcript says what the bot is doing; the composer only announces it.
     ? <span className="sr-only">{t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") })}</span> : "";
-  return <ModelNames.Provider value={modelNamer(state.models)}>
+  // A cloud bot's model is named from the cloud's own list when the gateway's does not carry it.
+  const gatewayName = modelNamer(state.models);
+  const modelName = (id: string) => { const named = gatewayName(id); return named !== id ? named : cloudModels?.find((entry) => entry.slug === id)?.name ?? id; };
+  return <ModelNames.Provider value={modelName}>
     <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceProvider>
       <div className="crew-window">
       <PlacesRail />
