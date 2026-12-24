@@ -113,9 +113,13 @@ from exp.runtime.models.providers.bedrock_stability import (
 )
 from exp.runtime.models.providers.image_edits import (
     ImageEditParameterError,
+    edits_minimax_images,
     edits_xai_images,
     images_edits_url,
+    is_minimax_images_url,
+    minimax_image_edit_request,
     openai_image_edit_fields,
+    refuse_minimax_undersized,
     xai_image_edit_request,
 )
 from exp.runtime.models.providers.openai_compatible import (
@@ -335,13 +339,27 @@ def _openai_edit_wire(
             url=edits_url,
             bills_source_images=True,
         )
+    if edits_url is not None and is_minimax_images_url(images_url):
+        if not edits_minimax_images(profile.model_id):
+            raise ImageEditParameterError("model", "This MiniMax model does not edit images.")
+        # MiniMax reports no token usage, so like xAI the rung is admitted for
+        # an edit only on a per-image card that prices the source images too
+        # (a zero input rate when MiniMax does not bill them).
+        return _RungWire(
+            payload=minimax_image_edit_request(profile.model_id, request),
+            stability=False,
+            url=edits_url,
+            bills_source_images=True,
+        )
     openai_wire = provider == "openai" or (
         provider == "azure"
         and not _azure_usage_free_wire(exact_model_id or profile.model_id, profile.model_id)
     )
     if not openai_wire or not returns_base64_images_only(profile.model_id, exact_model_id):
         raise ImageEditParameterError(
-            "model", "Image edits are served by GPT image, Grok Imagine and Stability models."
+            "model",
+            "Image edits are served by GPT image, Grok Imagine, MiniMax H3-Image and "
+            "Stability models.",
         )
     # Azure resolves its endpoint per wire at dispatch; every other rung edits
     # beside its generations endpoint.
@@ -375,12 +393,15 @@ def _rung_wire(
 
     Raises:
         StabilityParameterError: A Stability control mismatch.
-        ImageEditParameterError: An OpenAI-wire rung that cannot serve the edit.
+        ImageEditParameterError: An OpenAI-wire rung that cannot serve the edit,
+            or a size below a MiniMax rung's minimum.
     """
     if profile.images_wire == "openai":
         if request.edit is not None:
             return _openai_edit_wire(profile, request, provider, exact_model_id)
         images_url = profile.images_url or ""
+        if is_minimax_images_url(images_url):
+            refuse_minimax_undersized(request)
         return _RungWire(
             payload=openai_images_request(
                 profile.model_id,

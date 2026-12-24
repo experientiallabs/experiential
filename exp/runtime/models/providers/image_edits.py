@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Experiential Labs. All rights reserved.
-"""Image-edit wires for OpenAI GPT image models and xAI Grok Imagine.
+"""Image-edit wires for OpenAI GPT image models, xAI Grok Imagine and MiniMax H3-Image.
 
-Two OpenAI-wire providers edit images, each on its own request shape:
+Three OpenAI-wire providers edit images, each on its own request shape:
 
 - **OpenAI Images edits** (``gpt-image-*`` on OpenAI, and on an Azure
   connection's OpenAI Image API wire): ``POST {root}/images/edits`` as
@@ -18,6 +18,12 @@ Two OpenAI-wire providers edit images, each on its own request shape:
   (two to five), always asking for ``b64_json`` (xAI keeps no hosted images
   for Zero Data Retention teams). xAI bills each edited image returned and
   each source image read, so such a rung bills per image on both legs.
+- **MiniMax image edits** (``MiniMax-H3-Image`` and ``-Highspeed``):
+  ``POST {root}/images/edits`` as JSON, the source images as data URIs in
+  ``images[].image_url`` (1 to 16 references), with the generation controls
+  (``size``, ``output_format``, ``response_format``). MiniMax has no masked
+  edits and no transparent backgrounds. Its answer reports no token usage
+  (``usage.generated_images`` only), so such a rung bills per image like xAI.
 
 A control a rung's wire cannot carry is refused by name
 (:class:`ImageEditParameterError`), never silently dropped: the admission
@@ -35,6 +41,9 @@ from exp.runtime.gateway.images_contracts import ImagesRequest
 
 MAXIMUM_XAI_EDIT_IMAGES = 5
 """Source images one xAI edit carries ("up to 5 source images in a single request")."""
+
+MINIMAX_API_HOSTS = frozenset({"api.minimax.io"})
+"""MiniMax's international API host (``https://api.minimax.io/v1``)."""
 
 _GENERATIONS_SUFFIX = "/images/generations"
 
@@ -57,6 +66,20 @@ _XAI_UNSUPPORTED_CONTROLS = (
     "background",
     "input_fidelity",
     "output_format",
+    "output_compression",
+    "moderation",
+    "style",
+)
+
+# OpenAI sizes below MiniMax's minimum output area (655,360 pixels); MiniMax
+# answers them 400, so a MiniMax rung refuses them by name instead.
+_MINIMAX_UNDERSIZED = frozenset({"256x256", "512x512"})
+
+# OpenAI controls MiniMax's edit endpoint has no field for.
+_MINIMAX_UNSUPPORTED_CONTROLS = (
+    "quality",
+    "background",
+    "input_fidelity",
     "output_compression",
     "moderation",
     "style",
@@ -116,6 +139,50 @@ def edits_xai_images(model_id: str) -> bool:
         True for ``grok-imagine-image`` and its versions.
     """
     return model_id.rsplit("/", 1)[-1].lower().startswith("grok-imagine-image")
+
+
+def is_minimax_images_url(images_url: str) -> bool:
+    """Return whether one image endpoint is MiniMax's own ``/images/generations``.
+
+    Args:
+        images_url: A rung's resolved image-generation endpoint.
+
+    Returns:
+        Whether the endpoint is ``https://api.minimax.io/.../images/generations``.
+    """
+    parsed = urlsplit(images_url)
+    return (
+        parsed.scheme == "https"
+        and (parsed.hostname or "").lower() in MINIMAX_API_HOSTS
+        and parsed.path.rstrip("/").endswith(_GENERATIONS_SUFFIX)
+    )
+
+
+def refuse_minimax_undersized(request: ImagesRequest) -> None:
+    """Refuse an output size below MiniMax's minimum area, generations and edits alike.
+
+    Args:
+        request: The canonical image request.
+
+    Raises:
+        ImageEditParameterError: The request asks for 256x256 or 512x512.
+    """
+    if request.size in _MINIMAX_UNDERSIZED:
+        raise ImageEditParameterError(
+            "size", "This model renders at least 1024x1024; ask for a larger size or auto."
+        )
+
+
+def edits_minimax_images(model_id: str) -> bool:
+    """Whether one MiniMax model edits images (the H3-Image family).
+
+    Args:
+        model_id: The served MiniMax model id.
+
+    Returns:
+        True for ``MiniMax-H3-Image`` and its variants (``-Highspeed``).
+    """
+    return model_id.rsplit("/", 1)[-1].lower().startswith("minimax-h3-image")
 
 
 def image_media_type(encoded: str) -> str | None:
@@ -227,4 +294,51 @@ def xai_image_edit_request(model_id: str, request: ImagesRequest) -> JsonObject:
     # xAI refuses hosted output for Zero Data Retention teams; the gateway
     # hosts nothing either, so the answer is always inline base64.
     body["response_format"] = "b64_json"
+    return body
+
+
+def minimax_image_edit_request(model_id: str, request: ImagesRequest) -> JsonObject:
+    """Build one MiniMax ``/images/edits`` JSON body from a canonical edit.
+
+    Args:
+        model_id: The rung's MiniMax model id.
+        request: The canonical edit request.
+
+    Returns:
+        The JSON body: the prompt, ``n``, the source images as data URIs in
+        ``images[].image_url``, and the size, output format and response
+        format when the caller set them (MiniMax's defaults otherwise).
+
+    Raises:
+        ImageEditParameterError: The request carries something MiniMax's edit
+            cannot carry: no prompt, a mask, a size below 1024x1024, an image
+            that is not PNG, JPEG or WebP, or an OpenAI-only control.
+    """
+    edit = request.edit
+    if edit is None:
+        raise ImageEditParameterError("image", "An image edit must carry an image part.")
+    _refuse_foreign_edit_controls(request)
+    if edit.mask is not None:
+        raise ImageEditParameterError("mask", "This model edits without a mask; omit mask.")
+    refuse_minimax_undersized(request)
+    for control in _MINIMAX_UNSUPPORTED_CONTROLS:
+        if getattr(request, control) is not None:
+            raise ImageEditParameterError(control, f"This model's edits take no {control}.")
+    # The request contract caps an edit at 16 images, MiniMax's own limit.
+    sources: list[JsonValue] = []
+    for encoded in edit.images:
+        media_type = image_media_type(encoded)
+        if media_type is None:
+            raise ImageEditParameterError("image", "Send each image as PNG, JPEG or WebP.")
+        sources.append({"image_url": f"data:{media_type};base64,{encoded}"})
+    body: JsonObject = {
+        "model": model_id,
+        "prompt": request.prompt,
+        "n": request.n,
+        "images": sources,
+    }
+    for name in ("size", "output_format", "response_format"):
+        value = getattr(request, name)
+        if value is not None:
+            body[name] = value
     return body

@@ -1,4 +1,4 @@
-"""Tests for the OpenAI multipart and xAI JSON image-edit wires."""
+"""Tests for the OpenAI multipart, xAI JSON and MiniMax JSON image-edit wires."""
 
 from __future__ import annotations
 
@@ -9,9 +9,12 @@ import pytest
 from exp.runtime.gateway.images_contracts import ImageEditInput, ImagesRequest
 from exp.runtime.models.providers.image_edits import (
     ImageEditParameterError,
+    edits_minimax_images,
     edits_xai_images,
     image_media_type,
     images_edits_url,
+    is_minimax_images_url,
+    minimax_image_edit_request,
     openai_image_edit_fields,
     xai_image_edit_request,
 )
@@ -115,6 +118,7 @@ def test_one_xai_source_rides_as_image_and_several_as_images() -> None:
     [
         ({"edit": ImageEditInput(image=_PNG, mask=_PNG)}, "mask"),
         ({"edit": ImageEditInput(image=_PNG, additional_images=(_PNG,) * 5)}, "image"),
+        ({"size": "512x512"}, "size"),
         ({"edit": ImageEditInput(image=base64.b64encode(b"GIF89a....").decode())}, "image"),
         ({"size": "1024x1024"}, "size"),
         ({"quality": "high"}, "quality"),
@@ -147,3 +151,69 @@ def test_image_media_types_are_read_from_leading_bytes() -> None:
     assert image_media_type(_JPEG) == "image/jpeg"
     assert image_media_type(_WEBP) == "image/webp"
     assert image_media_type("not base64!") is None
+
+
+def test_minimax_sources_ride_as_image_urls_with_the_generation_controls() -> None:
+    """Every source image is one ``images[].image_url`` data URI; size and formats pass through."""
+    body = minimax_image_edit_request(
+        "MiniMax-H3-Image",
+        _edit(
+            n=2,
+            size="1536x1024",
+            output_format="png",
+            response_format="url",
+            edit=ImageEditInput(image=_PNG, additional_images=(_JPEG, _WEBP)),
+        ),
+    )
+    assert body == {
+        "model": "MiniMax-H3-Image",
+        "prompt": "watercolor",
+        "n": 2,
+        "images": [
+            {"image_url": f"data:image/png;base64,{_PNG}"},
+            {"image_url": f"data:image/jpeg;base64,{_JPEG}"},
+            {"image_url": f"data:image/webp;base64,{_WEBP}"},
+        ],
+        "size": "1536x1024",
+        "output_format": "png",
+        "response_format": "url",
+    }
+    # Unset controls are left to MiniMax's defaults.
+    assert set(minimax_image_edit_request("MiniMax-H3-Image", _edit())) == {
+        "model",
+        "prompt",
+        "n",
+        "images",
+    }
+
+
+@pytest.mark.parametrize(
+    ("request_fields", "param"),
+    [
+        ({"prompt": ""}, "prompt"),
+        ({"edit": ImageEditInput(image=_PNG, mask=_PNG)}, "mask"),
+        ({"edit": ImageEditInput(image=base64.b64encode(b"GIF89a....").decode())}, "image"),
+        ({"quality": "high"}, "quality"),
+        ({"background": "transparent"}, "background"),
+        ({"style": "vivid"}, "style"),
+        ({"moderation": "low"}, "moderation"),
+    ],
+)
+def test_minimax_edits_refuse_what_the_wire_cannot_carry(
+    request_fields: dict[str, object], param: str
+) -> None:
+    """No mask, PNG/JPEG/WebP only, no OpenAI-only control."""
+    with pytest.raises(ImageEditParameterError) as refused:
+        minimax_image_edit_request("MiniMax-H3-Image", _edit(**request_fields))
+    assert refused.value.param == param
+
+
+def test_minimax_rungs_are_recognized_by_host_and_model() -> None:
+    """Only MiniMax's own generations endpoint and the H3-Image family edit as MiniMax."""
+    assert is_minimax_images_url("https://api.minimax.io/v1/images/generations")
+    assert not is_minimax_images_url("https://api.minimax.io/v1/chat/completions")
+    assert not is_minimax_images_url("https://api.x.ai/v1/images/generations")
+    assert not is_minimax_images_url("http://api.minimax.io/v1/images/generations")
+    assert edits_minimax_images("MiniMax-H3-Image")
+    assert edits_minimax_images("MiniMax-H3-Image-Highspeed")
+    assert not edits_minimax_images("MiniMax-M3")
