@@ -189,7 +189,23 @@ class BatchEngine:
             expires_at=created + timedelta(seconds=COMPLETION_WINDOW_SECONDS),
         )
         job = self._reserve(job)
-        self._store.create_job(job=job)
+        try:
+            self._store.create_job(job=job)
+        except Exception as exc:
+            _LOGGER.exception("batch %s could not be stored: %r", job.batch_id, exc)
+            stored = self._stored_after_failure(job)
+            if stored is True:
+                # The store raised after its write landed, so the poller can still
+                # find and dispatch this job: its holds must stay.
+                return job
+            if stored is False:
+                # The job never persisted, so no poll, expiry, or cancel path can
+                # find it: every hold taken above must be released here or it is
+                # stranded.
+                self._release(job, reason="submit_failed")
+            raise BatchSubmitError(
+                "the batch job could not be stored", code="internal_error"
+            ) from exc
         return job
 
     def _validate_lines(
@@ -371,6 +387,48 @@ class BatchEngine:
                     f"saw {', '.join(sorted(models))}"
                 )
         return lines, errors, binding
+
+    def _stored_after_failure(self, job: BatchJob) -> bool | None:
+        """Return whether a failed create_job still left the job readable.
+
+        A store can raise after its write landed - a lost acknowledgement, a
+        dropped connection - and a job the poller can see must keep the holds its
+        reservation took. Only a job the store cannot return is treated as never
+        stored.
+
+        Returns:
+            True when the job is readable, False when the store proves it absent,
+            and None when the store cannot be read at all. The holds stay on None:
+            a stranded hold can still be released by hand, while a job that
+            dispatches without its reservation cannot be re-reserved.
+        """
+        try:
+            return (
+                self._store.load_job(batch_id=job.batch_id, organization_id=job.organization_id)
+                is not None
+            )
+        except Exception:  # noqa: BLE001 - an unreadable store keeps the holds
+            _LOGGER.exception(
+                "batch %s could not be read back after a store failure; keeping its holds",
+                job.batch_id,
+            )
+            return None
+
+    def _release(self, job: BatchJob, *, reason: str) -> None:
+        """Release every reserved line, attempting each even when one release fails.
+
+        One failed release must not leave the rest of a stranded job's holds
+        behind, so the loop continues and the failure is logged.
+        """
+        for line in job.lines:
+            try:
+                self._ledger.release_line(job=job, line=line, reason=reason)
+            except Exception:  # noqa: BLE001 - the remaining lines still need releasing
+                _LOGGER.exception(
+                    "batch %s could not release line %s after a store failure",
+                    job.batch_id,
+                    line.custom_id,
+                )
 
     def _reserve(self, job: BatchJob) -> BatchJob:
         """Reserve every line's estimated cost, releasing all on any rejection.
