@@ -14,6 +14,21 @@ import { change, openThreadOf, threadActions, useTurnLimit } from "./thread-acti
 import { ThreadView, TitleField } from "./thread-view.js";
 import { useT } from "../../locales/use-locale.js";
 
+/**
+ * What is typed in a channel's "Start a thread" box, kept per channel outside the component: the feed can
+ * mount again just after it opens (or after a thread view), and the person's words must survive that.
+ */
+const feedDrafts = new Map<string, string>();
+function useFeedDraft(channelId: string): [string, (next: string | ((current: string) => string)) => void] {
+  const [draft, setState] = useState(() => feedDrafts.get(channelId) ?? "");
+  const setDraft = (next: string | ((current: string) => string)) => setState((current) => {
+    const value = typeof next === "function" ? next(current) : next;
+    if (value) feedDrafts.set(channelId, value); else feedDrafts.delete(channelId);
+    return value;
+  });
+  return [draft, setDraft];
+}
+
 /** How long making a thread may take before the feed says it did not open (the text stays in the box). */
 export const THREAD_CREATE_TIMEOUT_MS = 10_000;
 class TimedOut extends Error {}
@@ -99,7 +114,7 @@ export function RoomFeed({ view }: { view: CrewView }) {
   // "Pinned" shows only pinned threads; starting a thread clears it, so the new thread is in view.
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [folds, setFolds] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useFeedDraft(channel.id);
   const [width, setWidth] = useState(1200);
   const frame = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);

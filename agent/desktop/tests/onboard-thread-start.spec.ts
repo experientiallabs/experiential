@@ -32,6 +32,12 @@ test("Start a thread: a create that hangs or fails keeps the typed text, says so
     const box = page.getByRole("textbox", { name: "Start a thread" });
     const before = await threadCount(page);
 
+    // What is typed survives the threads view mounting again (switching views and back).
+    await box.fill("Half a thought");
+    await page.getByRole("button", { name: "Conversation", exact: true }).click();
+    await page.getByRole("button", { name: "Threads", exact: true }).click();
+    await expect(box).toHaveValue("Half a thought");
+
     // A create that never comes back: after the timeout one line says so and the text is back in the box.
     await makeThreads(app, "hang");
     await box.fill("Plan the launch page");
