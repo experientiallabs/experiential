@@ -9,7 +9,7 @@ const NAME = "Digest";
 /** Pre-creates "Digest" with the given state and opens it from the sidebar. */
 async function openDigest(page: Page): Promise<void> {
   await page.getByTestId("cloud-sidebar").getByRole("button", { name: new RegExp(`^${NAME}, cloud session`) }).click();
-  await expect(chat(page).getByTestId("cloud-empty")).toContainText("Runs in the cloud");
+  await expect(chat(page).getByTestId("cloud-empty")).toHaveText(NAME);
 }
 const digest = (state: Parameters<FakeCloudAgents["setAgentState"]>[1] = {}) => async (cloud: FakeCloudAgents) => {
   await createAgent(cloud, { name: NAME });

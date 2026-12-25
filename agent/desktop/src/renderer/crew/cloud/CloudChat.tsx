@@ -10,7 +10,7 @@ import type { CloudAgent } from "../../../cloud-types.js";
 import { ChatComposer } from "../../components/ChatComposer.js";
 import { TurnView } from "../../components/TurnView.js";
 import { Dialog as UiDialog, IconButton, Menu, useMenu } from "../../ui/index.js";
-import { CloudFiles, openCloudFiles, useFilesRequest } from "./files.js";
+import { CloudFiles, openCloudFiles, takeFilesRequest, useFilesRequest } from "./files.js";
 import { useT } from "../locales/use-locale.js";
 import { cloudState, cloudStateWord, lastRunLine, scheduleSummary, turnOf } from "./model.js";
 import { CloudMark, ProblemLine, whenText } from "./parts.js";
@@ -56,9 +56,8 @@ export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
   const menuAnchor = useMenu();
   const files = useFilesRequest();
   const [filesOpen, setFilesOpen] = useState<number | null>(null);
-  // Only a request made while this chat shows (a stale one from before must not reopen the sheet).
-  const mounted = useRef(Date.now());
-  useEffect(() => { if (files && files.agentId === agentId && files.at >= mounted.current) setFilesOpen(files.at); }, [files?.at]);
+  // A request opens the sheet once, also one made just before this chat mounted (a row's Files…).
+  useEffect(() => { if (bar && takeFilesRequest(files, agentId)) setFilesOpen(files!.at); }, [files?.at]);
   const menu = useCloudMenu(agent, { ...menuOptions, failed: setProblem });
   const names = useMemo(() => new Map((store.models ?? []).map((model) => [model.slug, model.name])), [store.models]);
   const modelName = (id: string) => names.get(id) ?? id;

@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
-import { startFakeCloudAgents, type CloudAgentsRequest, type FakeCloudAgents, type FakeCloudAgentsOptions } from "../../src/testing/fake-cloud-agents.js";
+import { startFakeCloudAgents, type CloudAgentsRequest, type FakeCloudAgents, type FakeCloudAgentsOptions, type FakeRunStep } from "../../src/testing/fake-cloud-agents.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { MODELS } from "./crew-helpers.js";
 
@@ -185,4 +185,41 @@ export const crewBotRow = (page: Page, name: string): Locator =>
 export async function localBot(page: Page, name: string): Promise<void> {
   await page.evaluate((botName) => window.desktop.crew.saveBot(null, { name: botName, role: "Analyst", personality: "You read the numbers and say what changed.", model: "experiential-large", color: "teal" }), name);
   await expect(crewBotRow(page, name)).toBeVisible();
+}
+
+/** Records what the app opens in the browser (headless opens nothing), read back with `openedUrls`. */
+export async function recordOpened(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ shell }) => {
+    const store = globalThis as unknown as { cloudOpened: string[] };
+    store.cloudOpened = [];
+    shell.openExternal = async (url: string) => { store.cloudOpened.push(url); };
+  });
+}
+export const openedUrls = (app: ElectronApplication): Promise<string[]> =>
+  app.evaluate(() => (globalThis as unknown as { cloudOpened?: string[] }).cloudOpened ?? []);
+
+/** Answers the next save dialogs with `path` (headless tests have no dialog to click). */
+export async function answerSave(app: ElectronApplication, path: string): Promise<void> {
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showSaveDialog = (async () => ({ canceled: false, filePath: target })) as typeof dialog.showSaveDialog;
+  }, path);
+}
+
+/** A 1x1 PNG, for an image preview. */
+export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+/** File requests the fake answered for an agent (the listing and the content route). */
+export const fileCalls = (cloud: FakeCloudAgents, agentId: string): CloudAgentsRequest[] =>
+  cloud.requests.filter((request) => request.method === "GET" && request.path.startsWith(`/api/cloud-agents/${agentId}/files`));
+
+/** Tool steps that wrote and edited a file in the workspace (absolute and `file_path` spellings). */
+export function fileToolScript(): FakeRunStep[] {
+  return [
+    { type: "tool_start", id: "w1", name: "write", args: { path: "/home/user/work/notes/today.md", content: "# Today\n" } },
+    { type: "tool_end", id: "w1", name: "write", isError: false, output: "Wrote notes/today.md", durationMs: 3 },
+    { type: "tool_start", id: "e1", name: "edit", args: { file_path: "/home/user/work/README.md", old_string: "a", new_string: "b" } },
+    { type: "tool_end", id: "e1", name: "edit", isError: false, output: "Edited README.md", durationMs: 3 },
+    { type: "text", delta: "Notes written." },
+    { type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 0 },
+  ];
 }

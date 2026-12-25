@@ -13,6 +13,7 @@ import { cloudState, cloudStateWord } from "./model.js";
 import { blockedReason, CloudError, loadCloud, useCloudBoot, useCloudStore } from "./store.js";
 import { CreateCloudDialog } from "./CreateCloud.js";
 import { CloudChat } from "./CloudChat.js";
+import { useFilesRequest } from "./files.js";
 
 function CloudRow({ agent, selected, select, deleted }: { agent: CloudAgent; selected: boolean; select(): void; deleted(agentId: string): void }) {
   const t = useT();
@@ -74,6 +75,9 @@ export function useClassicCloud(connected: boolean): {
   useCloudBoot(connected);
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // Files… from a row whose chat is not open opens that chat; it then shows the Files sheet.
+  const files = useFilesRequest();
+  useEffect(() => { if (files && store.agents.some((agent) => agent.agentId === files.agentId)) setOpenId(files.agentId); }, [files?.at]);
   const requests = store.createRequests;
   useEffect(() => { if (requests > 0) setCreating(true); }, [requests]);
   const open = openId && store.agents.some((agent) => agent.agentId === openId) ? openId : null;

@@ -70,8 +70,8 @@ test("Crew cloud menu: interval and cron schedules with the next run, a skipped 
     await chooseRepeat(page, dialog, "Every few minutes");
     await dialog.getByLabel("Every (minutes)").fill("120");
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(panel(page)).toContainText("Every 2 hours");
-    await expect(panel(page).getByTestId("cloud-panel-next")).toContainText("Next run");
+    await expect(panel(page).getByTestId("cloud-panel-next")).toHaveText(/^Next run /);
+    await expect(panel(page).getByRole("heading", { name: "Schedule" })).toHaveAttribute("title", "Every 2 hours");
     expect(patches(cloud).at(-1)).toEqual({ schedule: { intervalSeconds: 7200, prompt: "Triage the overnight queue", enabled: true } });
 
     await cloudMenuItem(page, NAME, "Edit schedule…", panel(page));
@@ -80,8 +80,8 @@ test("Crew cloud menu: interval and cron schedules with the next run, a skipped 
     await dialog.getByLabel("Cron (minute hour day month weekday)").fill("0 */4 * * *");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(panel(page)).toContainText("0 */4 * * * (");
-    await expect(panel(page).getByTestId("cloud-panel-next")).toContainText("Next run");
+    await expect(panel(page).getByTestId("cloud-panel-next")).toHaveText(/^Next run /);
+    await expect(panel(page).getByRole("heading", { name: "Schedule" })).toHaveAttribute("title", /^0 \*\/4 \* \* \* \(/);
     expect((patches(cloud).at(-1) as { schedule: Record<string, unknown> }).schedule).toMatchObject({ cron: "0 */4 * * *", prompt: "Triage the overnight queue", enabled: true });
 
     // A slot due while the previous turn still works is skipped, in words.

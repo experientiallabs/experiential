@@ -20,6 +20,13 @@ export function openCloudFiles(agentId: string, path: string | null = null): voi
   request = { agentId, path: path === null ? null : workspacePath(path) ?? path, at: Date.now() };
   for (const listener of listeners) listener();
 }
+const handled = new Set<number>();
+/** Takes a request once: the view that shows it marks it, so a later mount never reopens it. */
+export function takeFilesRequest(value: FilesRequest | null, agentId: string): FilesRequest | null {
+  if (!value || value.agentId !== agentId || handled.has(value.at)) return null;
+  handled.add(value.at);
+  return value;
+}
 export function useFilesRequest(): FilesRequest | null {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => request);
 }

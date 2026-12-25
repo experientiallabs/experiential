@@ -62,7 +62,8 @@ test("classic menu: Schedule saves an interval, then a cron, says when a slot wa
     await dialog.getByLabel("Every (minutes)").fill("30");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(chat(page).getByTestId("cloud-next-run")).toContainText("Every 30 minutes · Next run");
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveText(/^Next run /);
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveAttribute("title", "Every 30 minutes");
     expect(patches(cloud).at(-1)).toEqual({ schedule: { intervalSeconds: 1800, prompt: "Check for new issues", enabled: true } });
 
     // The saved schedule opens as Edit schedule, with its next run.
@@ -77,7 +78,8 @@ test("classic menu: Schedule saves an interval, then a cron, says when a slot wa
     await expect(dialog).toHaveCount(0);
     const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
     expect(patches(cloud).at(-1)).toEqual({ schedule: { cron: "15 6 * * 1,3", timezone: zone, prompt: "Check for new issues", enabled: true } });
-    await expect(chat(page).getByTestId("cloud-next-run")).toContainText(`15 6 * * 1,3 (${zone}) · Next run`);
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveText(/^Next run /);
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveAttribute("title", `15 6 * * 1,3 (${zone})`);
 
     // A slot that came due while a turn was still working is skipped, and the dialog says so.
     cloud.scriptNextRun(id(cloud), [{ type: "text", delta: "Busy. " }, { hold: true }]);
@@ -86,18 +88,22 @@ test("classic menu: Schedule saves an interval, then a cron, says when a slot wa
     expect(cloud.fireSchedule(id(cloud))).toBeNull();
     cloud.release(id(cloud));
     await expect(page.getByTestId("cloud-composer").getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 15_000 });
-    await expect(chat(page).getByTestId("cloud-next-run")).toHaveAttribute("title", /^Skipped .+: still working on the previous turn$/, { timeout: 15_000 });
+    // A skipped slot is what the bar says, with the schedule and that last run in its tooltip.
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveText(/^Skipped .+: still working on the previous turn$/, { timeout: 15_000 });
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveAttribute("title", new RegExp(`^15 6 \\* \\* 1,3 \\(${zone}\\)\nSkipped .+: still working on the previous turn$`));
     await cloudMenuItem(page, NAME, "Edit schedule…");
     dialog = page.getByRole("dialog", { name: `Schedule for ${NAME}` });
     await expect(dialog.locator('[data-cloud-outcome="skipped_busy"]')).toHaveText(/^Skipped .+: still working on the previous turn$/);
 
-    // Turned off in the dialog, the bar says so; then removed.
+    // Turned off in the dialog (the bar keeps saying the skipped slot, which outranks it); then removed.
     await dialog.getByRole("switch", { name: "Schedule on" }).uncheck();
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(chat(page).getByTestId("cloud-next-run")).toContainText("Schedule off");
+    await expect(dialog).toHaveCount(0);
     expect((patches(cloud).at(-1) as { schedule: { enabled: boolean } }).schedule.enabled).toBe(false);
     await cloudMenuItem(page, NAME, "Edit schedule…");
     dialog = page.getByRole("dialog", { name: `Schedule for ${NAME}` });
+    await expect(dialog.getByTestId("cloud-schedule-status")).toContainText("No run planned while the schedule is off");
+    await expect(dialog.getByRole("switch", { name: "Schedule on" })).not.toBeChecked();
     await dialog.getByRole("button", { name: "Remove schedule" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(chat(page).getByTestId("cloud-next-run")).toHaveCount(0);

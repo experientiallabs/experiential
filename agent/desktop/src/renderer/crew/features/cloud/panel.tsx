@@ -4,13 +4,13 @@
  * threads). The header names the bot with its machine's state; the panel holds the state, Keep on,
  * the schedule with its next and last run, usage in credits, and the session's actions.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { CloudAgent } from "../../../../cloud-types.js";
 import type { CrewBot } from "../../../../shared.js";
 import { BotAvatar } from "../../Avatar.js";
 import { Button, Credits, IconButton, Menu, Switch, TabPanel, Tabs, useMenu } from "../../../ui/index.js";
-import { CloudFiles, useFilesRequest } from "../../cloud/files.js";
+import { CloudFiles, takeFilesRequest, useFilesRequest } from "../../cloud/files.js";
 import { useCloudMenu, type CloudMenuOptions } from "../../cloud/menu.js";
 import { lastRunLine, scheduleSummary } from "../../cloud/model.js";
 import { CloudMark, idleLine, priceLine, ProblemLine, whenText } from "../../cloud/parts.js";
@@ -58,11 +58,10 @@ export function CloudPanel({ bot, agent, menuOptions }: { bot: CrewBot; agent: C
   // Files wakes the machine, so its tab loads only once chosen; a tool's file path in the chat opens it there.
   const [tab, setTab] = useState<"overview" | "files">("overview");
   const files = useFilesRequest();
-  const mounted = useRef(Date.now());
   const [filesAt, setFilesAt] = useState<{ path: string | null; at: number } | null>(null);
   useEffect(() => {
-    if (!files || files.agentId !== agent.agentId || files.at < mounted.current) return;
-    setTab("files"); setFilesAt({ path: files.path, at: files.at });
+    const taken = takeFilesRequest(files, agent.agentId);
+    if (taken) { setTab("files"); setFilesAt({ path: taken.path, at: taken.at }); }
   }, [files?.at]);
   return <aside className="cloud-panel" aria-label={t("cloud.panel.label", { name: bot.name })} data-testid="cloud-panel">
     <header className="flex items-center gap-3">
