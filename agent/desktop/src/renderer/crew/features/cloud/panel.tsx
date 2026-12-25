@@ -9,9 +9,10 @@ import { MoreHorizontal } from "lucide-react";
 import type { CloudAgent } from "../../../../cloud-types.js";
 import type { CrewBot } from "../../../../shared.js";
 import { BotAvatar } from "../../Avatar.js";
-import { Button, Credits, IconButton, Menu, Switch, useMenu } from "../../../ui/index.js";
+import { Button, Credits, IconButton, Menu, Switch, TabPanel, Tabs, useMenu } from "../../../ui/index.js";
+import { CloudFiles, takeFilesRequest, useFilesRequest } from "../../cloud/files.js";
 import { useCloudMenu, type CloudMenuOptions } from "../../cloud/menu.js";
-import { cloudProblem, lastRunLine, scheduleSummary } from "../../cloud/model.js";
+import { lastRunLine, scheduleSummary } from "../../cloud/model.js";
 import { CloudMark, idleLine, priceLine, ProblemLine, whenText } from "../../cloud/parts.js";
 import { cloudCall, CloudError, rememberAgent, useCloudStore } from "../../cloud/store.js";
 import { useT } from "../../locales/use-locale.js";
@@ -35,10 +36,11 @@ function useUsageTotal(agentId: string): number | null {
   return total;
 }
 
-function Row({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {
+/** One line of the panel: a title (its details in a tooltip), what is set, and its control. */
+function Row({ title, hint, children, action }: { title: string; hint?: string; children?: React.ReactNode; action?: React.ReactNode }) {
   return <section className="cloud-panel-row">
-    <div className="flex items-center gap-3"><h3 className="min-w-0 flex-1 text-[13px] font-medium">{title}</h3>{action}</div>
-    {children && <div className="mt-1 flex flex-col gap-0.5 text-xs text-muted">{children}</div>}
+    <div className="flex items-center gap-3"><h3 className="min-w-0 flex-1 text-[13px] font-medium" title={hint || undefined}>{title}</h3>{action}</div>
+    {children && <div className="mt-0.5 text-xs text-muted" title={hint || undefined}>{children}</div>}
   </section>;
 }
 
@@ -53,6 +55,14 @@ export function CloudPanel({ bot, agent, menuOptions }: { bot: CrewBot; agent: C
   const schedule = agent.schedule;
   const keepOn = (on: boolean) => void cloudCall(window.desktop.cloud.update(agent.agentId, { keepOn: on })).then(rememberAgent, setProblem);
   const capabilities = store.capabilities;
+  // Files wakes the machine, so its tab loads only once chosen; a tool's file path in the chat opens it there.
+  const [tab, setTab] = useState<"overview" | "files">("overview");
+  const files = useFilesRequest();
+  const [filesAt, setFilesAt] = useState<{ path: string | null; at: number } | null>(null);
+  useEffect(() => {
+    const taken = takeFilesRequest(files, agent.agentId);
+    if (taken) { setTab("files"); setFilesAt({ path: taken.path, at: taken.at }); }
+  }, [files?.at]);
   return <aside className="cloud-panel" aria-label={t("cloud.panel.label", { name: bot.name })} data-testid="cloud-panel">
     <header className="flex items-center gap-3">
       <BotAvatar bot={bot} size={36} />
@@ -65,22 +75,25 @@ export function CloudPanel({ bot, agent, menuOptions }: { bot: CrewBot; agent: C
       {anchor.anchor && <Menu entries={menu.entries} anchor={anchor.anchor} label={t("cloud.menu.label", { name: bot.name })} close={anchor.close} align="end" />}
     </header>
     {problem && <ProblemLine error={problem} dismiss={() => setProblem(null)} />}
-    <Row title={t("cloud.panel.state")}><CloudMark agent={agent} word /></Row>
-    <Row title={t("cloud.menu.keepOn")} action={<Switch checked={agent.keepOn} label={t("cloud.menu.keepOn")} onChange={(event) => keepOn(event.target.checked)} />}>
-      <span>{agent.keepOn ? t("cloud.idle.never") : idleLine(capabilities?.idleStopSeconds) ?? t("cloud.panel.sleepsWhenIdle")}</span>
-      {priceLine(capabilities?.pricePerMinuteCredits) && <span>{priceLine(capabilities?.pricePerMinuteCredits)}</span>}
-    </Row>
-    <Row title={t("cloud.panel.schedule")} action={<Button size="sm" variant="ghost" onClick={() => menu.open("schedule")}>{t(schedule ? "cloud.panel.edit" : "cloud.panel.add")}</Button>}>
-      {schedule ? <>
-        <span className="text-ink-soft">{scheduleSummary(schedule)}</span>
-        <span data-testid="cloud-panel-next">{schedule.enabled && schedule.nextAt ? t("cloud.schedule.next", { when: whenText(schedule.nextAt) }) : t("cloud.schedule.paused")}</span>
-        {schedule.lastRun && <span data-cloud-outcome={schedule.lastRun.outcome}>{lastRunLine(schedule.lastRun, whenText(schedule.lastRun.at))}</span>}
-      </> : <span>{t("cloud.panel.noSchedule")}</span>}
-    </Row>
-    <Row title={t("cloud.panel.usage")} action={<Button size="sm" variant="ghost" onClick={() => menu.open("usage")}>{t("cloud.panel.details")}</Button>}>
-      <span data-testid="cloud-panel-usage">{usage === null ? t("cloud.usage.loading") : <Credits credits={usage} />}</span>
-    </Row>
-    {agent.lastError && <p className="text-xs text-muted" title={agent.lastError}>{cloudProblem({ code: "failed", status: 0, message: agent.lastError }).text}</p>}
+    <Tabs label={t("cloud.panel.label", { name: bot.name })} idBase={`cloud-${agent.agentId}`} selected={tab} onSelect={(id) => setTab(id as "overview" | "files")}
+      tabs={[{ id: "overview", label: t("cloud.panel.overview") }, { id: "files", label: t("cloud.files.tab") }]} />
+    {tab === "overview" ? <TabPanel idBase={`cloud-${agent.agentId}`} id="overview" className="flex flex-col">
+      {/* One line each; what costs what and when it sleeps lives in the tooltips. */}
+      <Row title={t("cloud.menu.keepOn")} hint={[agent.keepOn ? t("cloud.idle.never") : idleLine(capabilities?.idleStopSeconds), priceLine(capabilities?.pricePerMinuteCredits)].filter(Boolean).join(" · ")}
+        action={<Switch checked={agent.keepOn} label={t("cloud.menu.keepOn")} onChange={(event) => keepOn(event.target.checked)} />} />
+      <Row title={t("cloud.panel.schedule")} hint={schedule ? [scheduleSummary(schedule), schedule.lastRun ? lastRunLine(schedule.lastRun, whenText(schedule.lastRun.at)) : ""].filter(Boolean).join("\n") : undefined}
+        action={<Button size="sm" variant="ghost" onClick={() => menu.open("schedule")}>{t(schedule ? "cloud.panel.edit" : "cloud.panel.add")}</Button>}>
+        {schedule ? <span data-testid="cloud-panel-next" data-cloud-outcome={schedule.lastRun?.outcome}>
+          {/* A skipped slot is the one thing worth reading at a glance; otherwise the next run. */}
+          {schedule.lastRun && schedule.lastRun.outcome.startsWith("skipped") ? lastRunLine(schedule.lastRun, whenText(schedule.lastRun.at))
+            : schedule.enabled && schedule.nextAt ? t("cloud.schedule.next", { when: whenText(schedule.nextAt) }) : t("cloud.schedule.paused")}
+        </span> : null}
+      </Row>
+      <Row title={t("cloud.panel.usage")} action={<Button size="sm" variant="ghost" data-testid="cloud-panel-usage" onClick={() => menu.open("usage")}>
+        {usage === null ? t("cloud.usage.loading") : <Credits credits={usage} />}</Button>} />
+    </TabPanel> : <TabPanel idBase={`cloud-${agent.agentId}`} id="files" className="flex min-h-0 flex-1 flex-col">
+      <CloudFiles key={filesAt?.at ?? "files"} agentId={agent.agentId} initialPath={filesAt?.path ?? null} />
+    </TabPanel>}
     {menu.dialogs}
   </aside>;
 }

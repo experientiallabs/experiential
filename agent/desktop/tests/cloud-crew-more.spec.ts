@@ -92,12 +92,15 @@ test("Crew: a cloud bot's header and panel are the cloud ones, with no call or f
     await expect(view).toBeVisible();
     await expect(view.getByRole("heading", { name: NAME })).toBeVisible();
     await expect(view).toContainText("Claude Fable 5.1");
-    await expect(view.getByRole("heading", { name: "State" })).toBeVisible();
-    await expect(view.locator('[role=img][aria-label="Cloud session, Sleeping"]')).toHaveCount(1);
-    await expect(view).toContainText("Sleeps after 5 minutes idle");
-    await expect(view).toContainText("About 2 credits a minute while running");
+    await expect(view.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    // No State row (the header says it) and no visible cost lines: those are the Keep on row's tooltip.
+    await expect(view.getByRole("heading", { name: "State" })).toHaveCount(0);
+    await expect(view.locator('[role=img][aria-label^="Cloud session"]')).toHaveCount(0);
+    const keepOnRow = view.getByRole("heading", { name: "Keep on" });
+    await expect(keepOnRow).toHaveAttribute("title", "Sleeps after 5 minutes idle · About 2 credits a minute while running");
+    await expect(view).not.toContainText("credits a minute");
     await expect(view.getByTestId("cloud-panel-usage")).toHaveText("312.4 credits");
-    await expect(view).toContainText("No schedule");
+    await expect(view.getByTestId("cloud-panel-next")).toHaveCount(0);
     const agentId = agentNamed(cloud, NAME).agentId;
 
     // Keep on, as a switch.
@@ -105,7 +108,7 @@ test("Crew: a cloud bot's header and panel are the cloud ones, with no call or f
     await expect(keep).not.toBeChecked();
     await keep.click();
     await expect(keep).toBeChecked();
-    await expect(view).toContainText("Never sleeps");
+    await expect(keepOnRow).toHaveAttribute("title", "Never sleeps · About 2 credits a minute while running");
     expect(cloud.calls("PATCH", `/api/cloud-agents/${agentId}`).map((call) => call.body)).toEqual([{ keepOn: true }]);
 
     // Schedule: Add, then Edit, with the next run in the panel.
@@ -116,12 +119,13 @@ test("Crew: a cloud bot's header and panel are the cloud ones, with no call or f
     await dialog.getByLabel("Every (minutes)").fill("45");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(view).toContainText("Every 45 minutes");
-    await expect(view.getByTestId("cloud-panel-next")).toContainText("Next run");
+    await expect(view.getByTestId("cloud-panel-next")).toHaveText(/^Next run /);
+    await expect(view.getByRole("heading", { name: "Schedule" })).toHaveAttribute("title", "Every 45 minutes");
     await expect(view.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
 
-    // Usage details, and the session's menu.
-    await view.getByRole("button", { name: "Details", exact: true }).click();
+    // The usage figure opens the usage dialog; then the session's menu.
+    await expect(view.getByRole("button", { name: "Details", exact: true })).toHaveCount(0);
+    await view.getByTestId("cloud-panel-usage").click();
     const usage = page.getByRole("dialog", { name: `Usage of ${NAME}` });
     await expect(usage.getByTestId("cloud-usage")).toContainText("312.4 credits");
     await usage.getByRole("button", { name: "Done" }).click();

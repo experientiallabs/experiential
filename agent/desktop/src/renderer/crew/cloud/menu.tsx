@@ -4,6 +4,7 @@ import type { CloudAgent } from "../../../cloud-types.js";
 import { ConfirmDialog, type MenuEntry } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 import { RenameDialog, ScheduleDialog, UsageDialog } from "./dialogs.js";
+import { openCloudFiles } from "./files.js";
 import { cloudCall, CloudError, cloudSnapshot, forgetAgent, rememberAgent } from "./store.js";
 import { priceLine } from "./parts.js";
 
@@ -32,6 +33,8 @@ export function useCloudMenu(agent: CloudAgent | undefined, options: CloudMenuOp
     { id: "keep-on", label: t("cloud.menu.keepOn"), checked: agent.keepOn, hint: priceLine(cloudSnapshot().capabilities?.pricePerMinuteCredits) ?? t("cloud.menu.keepOnHint"), run: () => change({ keepOn: !agent.keepOn }) },
     { id: "schedule", label: t(agent.schedule ? "cloud.menu.editSchedule" : "cloud.menu.schedule"), run: () => setOpen("schedule") },
     { id: "usage", label: t("cloud.menu.usage"), run: () => setOpen("usage") },
+    // Files wakes a sleeping machine: it loads only once opened.
+    { id: "files", label: t("cloud.menu.files"), run: () => openCloudFiles(agent.agentId) },
     agent.desired === "stopped"
       ? { id: "turn-on", label: t("cloud.menu.turnOn"), run: () => change({ desired: "running" }) }
       : { id: "turn-off", label: t("cloud.menu.turnOff"), run: () => change({ desired: "stopped" }) },

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { recommendedModel } from "../../../../../src/platform/cloud-agents-types.js";
 import type { CloudAgent, CreateCloudAgent } from "../../../cloud-types.js";
-import { Segmented, Select } from "../../ui/index.js";
+import { Button, Dialog as UiDialog, Segmented, Select } from "../../ui/index.js";
 import { areaClass, Dialog, Field, fieldClass } from "../automations/ui.js";
 import { useT } from "../locales/use-locale.js";
 import { CloudScheduleFields, freshScheduleForm } from "./dialogs.js";
@@ -63,6 +63,7 @@ export function CreateCloudDialog({ close, created, draft = {}, title, action }:
       rememberAgent(answer.agent);
       await created(answer.agent, answer.runId);
     } catch (error) {
+      if (error instanceof CloudError && error.code === "verification_required") { void loadCloud(true); return; }
       throw error instanceof CloudError ? new Error(cloudProblem(error.failure).text) : error;
     } finally { setBusy(false); }
   }
@@ -71,6 +72,8 @@ export function CreateCloudDialog({ close, created, draft = {}, title, action }:
     .filter(Boolean).join(" · ");
   const blocked = store.capabilities?.canCreate === false && store.capabilities.createBlockedReason
     ? cloudProblem({ code: store.capabilities.createBlockedReason, status: 403, message: "" }).text : null;
+  // A card verification stands in the way: one step, then the form once the window comes back verified.
+  if (store.capabilities?.verificationRequired) return <VerifyStep close={close} />;
   return <Dialog title={title ?? t("cloud.create.title")} close={close} action={action ?? t("cloud.create.action")} busy={busy || !!blocked} dirty={!!name || !!task} submit={submit}>
     {blocked && <p role="alert" className="text-xs text-danger" data-cloud-problem={store.capabilities?.createBlockedReason}>{blocked}</p>}
     <Field label={t("cloud.create.name")}><input className={fieldClass} value={name} autoFocus maxLength={limits?.nameChars ?? 80} placeholder={t("cloud.create.namePlaceholder")} onChange={(event) => setName(event.target.value)} /></Field>
@@ -78,10 +81,10 @@ export function CreateCloudDialog({ close, created, draft = {}, title, action }:
       <textarea className={areaClass()} rows={4} value={task} maxLength={limits?.instructionsChars ?? 20_000} placeholder={t("cloud.create.taskPlaceholder")} onChange={(event) => setTask(event.target.value)} />
     </Field>
     {/* Not a Field: its <label> would name (and click) the first segment instead of the group. */}
-    <div className="flex min-w-0 flex-col gap-1.5">
+    {/* What a choice costs and when it sleeps: in the tooltip, not a line under it. */}
+    <div className="flex min-w-0 flex-col gap-1.5" data-testid="cloud-runs-line" title={runsLine || undefined}>
       <span className="text-xs font-medium text-ink-soft" aria-hidden="true">{t("cloud.create.runs")}</span>
       <Segmented<CloudRunMode> label={t("cloud.create.runs")} value={mode} onChange={setMode} options={MODES.map((value) => ({ value, label: t(`cloud.create.mode.${value}`) }))} />
-      {runsLine && <span className="text-xs text-muted" data-testid="cloud-runs-line">{runsLine}</span>}
     </div>
     {mode === "scheduled" && <CloudScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} />}
     <Field label={t("cloud.create.model")}>
@@ -89,4 +92,18 @@ export function CreateCloudDialog({ close, created, draft = {}, title, action }:
         onChange={setModel} options={models.map((entry) => ({ value: entry.slug, label: entry.name }))} />
     </Field>
   </Dialog>;
+}
+
+/** "Verify a card to create cloud agents.": opens the platform's card verification, and reads again when the window returns. */
+function VerifyStep({ close }: { close(): void }) {
+  const t = useT();
+  useEffect(() => {
+    const again = () => void loadCloud(true);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, []);
+  return <UiDialog title={t("cloud.verify.title")} onClose={close} footer={<>
+    <Button onClick={close}>{t("common.cancel")}</Button>
+    <Button variant="primary" data-testid="cloud-verify" onClick={() => void window.desktop.cloud.openVerification()}>{t("cloud.verify.action")}</Button>
+  </>}><span /></UiDialog>;
 }

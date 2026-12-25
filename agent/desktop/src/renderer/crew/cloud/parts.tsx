@@ -44,12 +44,13 @@ export function runFix(fix: CloudFix, extra: { retry?(): void; turnOn?(): void; 
     case "retry": extra.retry?.(); return;
     case "turnOn": extra.turnOn?.(); return;
     case "pickModel": extra.pickModel?.(); return;
+    case "verify": void window.desktop.cloud.openVerification(); return;
     case null: return;
   }
 }
 
 const FIX_WORD: Record<Exclude<CloudFix, null>, string> = {
-  buyCredits: "cloud.fix.buyCredits", signIn: "cloud.fix.signIn", retry: "cloud.fix.retry", turnOn: "cloud.fix.turnOn", pickModel: "cloud.fix.pickModel",
+  buyCredits: "cloud.fix.buyCredits", verify: "cloud.verify.action", signIn: "cloud.fix.signIn", retry: "cloud.fix.retry", turnOn: "cloud.fix.turnOn", pickModel: "cloud.fix.pickModel",
 };
 
 /** One line saying what went wrong and the one thing to do about it. */

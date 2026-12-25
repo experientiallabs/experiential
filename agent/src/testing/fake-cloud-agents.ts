@@ -7,6 +7,8 @@
  * `seq` from 1 and `ts`) over SSE with resume (`?after=` wins over `Last-Event-ID`). A script step
  * may also wait, hold until `release`, or close every open stream of the run without `run_end`
  * (the edge's ~100 s bound). Every request is recorded; `failNext` makes one request fail.
+ * The Files routes read a per-agent in-memory workspace (fake-cloud-agents-files.ts) and, like a
+ * run, wake a stopped container first (recorded in `wakes`).
  */
 
 import { randomUUID } from "node:crypto";
@@ -14,6 +16,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import type { RunEndStatus, RunEvent, RunEventBody } from "../runner/protocol.js";
 import { nextCronSlot, nextIntervalSlot, parseCron, validTimezone } from "./fake-cloud-agents-cron.js";
+import { createFakeWorkspace, validateFilePaths } from "./fake-cloud-agents-files.js";
+
+export { FAKE_FILE_MAX_BYTES, FAKE_FILE_LIST_LIMIT, guessContentType } from "./fake-cloud-agents-files.js";
 
 export interface CloudAgentsRequest {
   method: string;
@@ -63,7 +68,12 @@ export interface FakeCloudAgentsOptions {
   stepMs?: number;
   /** Whether the key's member is an organization admin (`?scope=org`; default false). */
   orgAdmin?: boolean;
+  /** The largest file `/files/content` uploads (default 25 MiB). */
+  fileMaxBytes?: number;
 }
+
+/** A container start: by a run (a message or a scheduled turn) or by a file request. */
+export interface FakeWake { agentId: string; reason: "run" | "files"; at: number }
 
 export interface FakeLastRun { at: string; outcome: string; runStatus: string | null }
 
@@ -85,7 +95,8 @@ export interface FakeCloudAgents {
   agents(): Record<string, unknown>[];
   /** One agent's runs, oldest first, with their recorded events. */
   runs(agentId: string): { run: Record<string, unknown>; events: RunEvent[] }[];
-  setCapabilities(partial: Partial<FakeCapabilities> & { status?: 200 | 404 }): void;
+  /** `verificationRequired: true` is `createBlockedReason: "verification_required"` (false clears that reason). */
+  setCapabilities(partial: Partial<FakeCapabilities> & { status?: 200 | 404; verificationRequired?: boolean }): void;
   setModels(rows: FakeModelRow[]): void;
   setAgentState(agentId: string, partial: Partial<FakeAgentState>): void;
   setUsage(agentId: string, usage: Partial<FakeUsage>): void;
@@ -103,6 +114,18 @@ export interface FakeCloudAgents {
   release(agentId: string): void;
   /** Fires the agent's schedule now: starts a run with source `schedule`, or records why it skipped. Returns the run id. */
   fireSchedule(agentId: string): string | null;
+  /** Every container start, in order. */
+  wakes: FakeWake[];
+  /** Replaces the agent's workspace: relative `/`-separated paths, directories implied; a key ending in "/" is an empty directory. */
+  setFiles(agentId: string, files: Record<string, string | Uint8Array>, mtimeMs?: number): void;
+  /** Reports `bytes` as the file's size without allocating them (over `fileMaxBytes` is 413 too_large). */
+  setFileSize(agentId: string, path: string, bytes: number): void;
+  /** These paths and everything below them resolve outside the workspace: 400 outside_workspace. */
+  setOutsideWorkspace(agentId: string, paths: string[]): void;
+  /** The next storage download of one of the agent's files serves different bytes (a checksum mismatch). */
+  corruptNextDownload(agentId: string): void;
+  /** Every download link handed out so far answers 403 (past its `expiresAt`). */
+  expireLinks(): void;
   close(): Promise<void>;
 }
 
@@ -261,6 +284,9 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
   const failures: { method: string; pattern: string | RegExp; status: number; body: unknown }[] = [];
   const wildcardScripts: FakeRunStep[][] = [];
   const hostWaiters = new Set<() => void>();
+  const wakes: FakeWake[] = [];
+  const workspace = createFakeWorkspace({ maxBytes: options.fileMaxBytes });
+  let origin = "";
   let closed = false;
 
   const findAgent = (agentId: string): FakeAgent => {
@@ -329,6 +355,7 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
       await Promise.race([new Promise<void>((resolve) => hostWaiters.add(resolve)), untilAborted(run)]);
     }
     if (agent.container !== "running") {
+      if (agent.container !== "starting") wakes.push({ agentId: agent.agentId, reason: "run", at: Date.now() });
       agent.container = "starting"; agent.process = "starting"; touch(agent);
       await pause(run, wakeMs);
       if (run.endedAt !== null || closed) return;
@@ -392,6 +419,8 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
     if (!models.some((row) => row.slug === fields.model && row.playground_agent_allowed)) {
       throw refuse(403, "agent_model_restricted", `The model ${fields.model} cannot run as an agent.`);
     }
+    if (caps.createBlockedReason === "verification_required") throw refuse(402, "verification_required", "Verify a card to create cloud agents.");
+    if (caps.createBlockedReason === "no_host_capacity") throw refuse(409, "no_host_capacity", "No machine has room for another agent right now.");
     if (caps.createBlockedReason !== null) throw refuse(403, caps.createBlockedReason, `Cannot create an agent: ${caps.createBlockedReason}.`);
     const agent: FakeAgent = {
       agentId: randomUUID(), sessionId: randomUUID(), name, model: fields.model, desired: "running", process: null, container: "stopped",
@@ -441,17 +470,41 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
 
   function capabilities(): Record<string, unknown> {
     if (!caps.enabled) {
-      return { enabled: false, canCreate: false, createBlockedReason: null, pricePerMinuteCredits: null, idleStopSeconds: null, models: null, limits: null };
+      return { enabled: false, canCreate: false, createBlockedReason: null, verificationRequired: false, pricePerMinuteCredits: null, idleStopSeconds: null, models: null, limits: null };
     }
     return {
       enabled: true, canCreate: caps.createBlockedReason === null, createBlockedReason: caps.createBlockedReason,
+      verificationRequired: caps.createBlockedReason === "verification_required",
       pricePerMinuteCredits: caps.pricePerMinuteCredits, idleStopSeconds: caps.idleStopSeconds,
       models: { source: "/api/models", eligible: "a model whose playground_agent_allowed is true" }, limits: LIMITS,
     };
   }
 
+  /** Starts a stopped container for a file request (a request arriving while it starts waits for it). */
+  async function wakeForFiles(agent: FakeAgent) {
+    if (agent.container !== "running" && agent.container !== "starting") {
+      wakes.push({ agentId: agent.agentId, reason: "files", at: Date.now() });
+      agent.container = "starting"; agent.process = "starting"; touch(agent);
+      await new Promise((resolve) => setTimeout(resolve, wakeMs));
+      if (agent.container === "starting") { agent.container = "running"; agent.process = agent.activeRunId === null ? "idle" : "busy"; touch(agent); }
+    }
+    while (agent.container === "starting" && !closed) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+
+  /** The Files routes: path checks, then the agent's state, then the wake, then the machine's answer. */
+  async function files(agent: FakeAgent, section: "files" | "content", query: Record<string, string>): Promise<[number, unknown]> {
+    const malformed = validateFilePaths(section, query);
+    if (malformed) return malformed;
+    if (agent.desired === "stopped") throw refuse(409, "agent_stopped", "The agent is turned off. Turn it on to see its files.");
+    if (!agent.hostOnline) throw refuse(409, "host_offline", "The agent's machine is not reporting right now. Try again shortly.");
+    await wakeForFiles(agent);
+    // Turned off while the container started: the machine is not asked.
+    if ((agent as FakeAgentState).desired === "stopped") throw refuse(409, "agent_stopped", "The agent is turned off. Turn it on to see its files.");
+    return section === "files" ? workspace.listFiles(agent.agentId, query) : workspace.fileContent(agent.agentId, query, origin);
+  }
+
   /** Answers one request: a `[status, body]` to send as JSON, or "sse" when the stream took the response. */
-  function route(method: string, path: string, query: Record<string, string>, body: unknown, request: IncomingMessage, response: ServerResponse): [number, unknown] | "sse" {
+  async function route(method: string, path: string, query: Record<string, string>, body: unknown, request: IncomingMessage, response: ServerResponse): Promise<[number, unknown] | "sse"> {
     if (path === "/api/models" && method === "GET") return [200, { models }];
     const base = "/api/cloud-agents";
     if (path !== base && !path.startsWith(`${base}/`)) return [404, { error: "Not found" }];
@@ -480,8 +533,11 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
         const live = agent.runs.find((run) => run.runId === agent.activeRunId);
         if (live) stopRun(agent, live);
         agents.delete(agent.agentId);
+        workspace.drop(agent.agentId);
         return [204, null];
       }
+    } else if (section === "files" && method === "GET" && (runId === undefined || (runId === "content" && action === undefined))) {
+      return files(agent, runId === "content" ? "content" : "files", query);
     } else if (section === "history" && runId === undefined && method === "GET") {
       return [200, history(agent, query)];
     } else if (section === "usage" && runId === undefined && method === "GET") {
@@ -510,6 +566,11 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
 
   const sockets = new Set<import("node:net").Socket>();
   const server: Server = createServer((incoming, response) => {
+    if (incoming.method === "GET" && workspace.serveStorage(new URL(incoming.url ?? "/", "http://fake").pathname, response)) {
+      // Storage is another host in production: no key, no failNext, not recorded as an API request.
+      incoming.resume();
+      return;
+    }
     const chunks: Buffer[] = [];
     incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
     incoming.on("end", () => {
@@ -535,21 +596,22 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
         send(401, { error: "An organization API key (Bearer xpl_...) is required.", code: "key_required" });
         return;
       }
-      try {
-        const answer = route(method, url.pathname, query, body, incoming, response);
-        if (answer !== "sse") send(answer[0], answer[1]);
-      } catch (error) {
-        if (error instanceof Refusal) send(error.status, error.body);
-        else send(500, { error: (error as Error).message, code: "internal" });
-      }
+      route(method, url.pathname, query, body, incoming, response).then(
+        (answer) => { if (answer !== "sse" && !response.writableEnded) send(answer[0], answer[1]); },
+        (error: unknown) => {
+          if (response.writableEnded) return;
+          if (error instanceof Refusal) send(error.status, error.body);
+          else send(500, { error: (error as Error).message, code: "internal" });
+        });
     });
   });
   server.on("connection", (socket) => { sockets.add(socket); socket.on("close", () => sockets.delete(socket)); });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
+  origin = `http://127.0.0.1:${port}`;
 
   return {
-    origin: `http://127.0.0.1:${port}`,
+    origin,
     requests,
     calls: (method, path) => requests.filter((request) => request.method === method && request.path === path),
     agents: () => [...agents.values()].reverse().map((agent) => agentView(agent, true)),
@@ -560,6 +622,8 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
       if (partial.pricePerMinuteCredits !== undefined) caps.pricePerMinuteCredits = partial.pricePerMinuteCredits;
       if (partial.idleStopSeconds !== undefined) caps.idleStopSeconds = partial.idleStopSeconds;
       if (partial.status !== undefined) caps.status = partial.status;
+      if (partial.verificationRequired === true) caps.createBlockedReason = "verification_required";
+      if (partial.verificationRequired === false && caps.createBlockedReason === "verification_required") caps.createBlockedReason = null;
     },
     setModels(rows) { models = rows; },
     setAgentState(agentId, partial) {
@@ -601,6 +665,12 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
       agent.lastRun = { at, outcome, runStatus: run.state, runId: run.runId };
       return run.runId;
     },
+    wakes,
+    setFiles(agentId, files, mtimeMs) { mustAgent(agentId); workspace.setFiles(agentId, files, mtimeMs); },
+    setFileSize(agentId, path, bytes) { mustAgent(agentId); workspace.setFileSize(agentId, path, bytes); },
+    setOutsideWorkspace(agentId, paths) { mustAgent(agentId); workspace.setOutsideWorkspace(agentId, paths); },
+    corruptNextDownload(agentId) { mustAgent(agentId); workspace.corruptNextDownload(agentId); },
+    expireLinks() { workspace.expireLinks(); },
     async close() {
       closed = true;
       for (const agent of agents.values()) for (const run of agent.runs) { run.abort.abort(); for (const resolve of run.holds.splice(0)) resolve(); }

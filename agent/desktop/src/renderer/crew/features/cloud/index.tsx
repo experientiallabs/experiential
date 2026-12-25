@@ -12,7 +12,7 @@ import { crewColors, type CrewBot } from "../../../../shared.js";
 import { CloudChat } from "../../cloud/CloudChat.js";
 import { CreateCloudDialog, type CloudDraft } from "../../cloud/CreateCloud.js";
 import { cloudProblem, cloudState, cloudStateWord } from "../../cloud/model.js";
-import { cloudCall, cloudCanCreate, cloudEnabled, CloudError, loadCloud, useCloudBoot, useCloudStore } from "../../cloud/store.js";
+import { blockedReason, cloudCall, cloudCanCreate, cloudEnabled, CloudError, loadCloud, useCloudBoot, useCloudStore } from "../../cloud/store.js";
 import { CloudMark, ProblemLine } from "../../cloud/parts.js";
 import { CloudHeader, CloudPanel } from "./panel.js";
 import { Section } from "../../sidebar/Section.js";
@@ -117,7 +117,7 @@ function UnlinkedCloud({ view }: { view: CrewView }) {
   if (store.capabilities?.enabled !== true) return null;
   const linked = new Set(view.roster.bots.flatMap((bot) => { const link = cloudLinkOf(bot); return link ? [link.agentId] : []; }));
   const loose = store.agents.filter((agent) => !linked.has(agent.agentId));
-  const blocked = !store.capabilities.canCreate && store.capabilities.createBlockedReason;
+  const blocked = blockedReason(store.capabilities);
   if (!loose.length && !blocked) return null;
   async function add(agent: CloudAgent) {
     setAdding(agent.agentId);

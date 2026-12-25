@@ -10,9 +10,10 @@ import { useT } from "../locales/use-locale.js";
 import { CloudMark, ProblemLine } from "./parts.js";
 import { useCloudMenu } from "./menu.js";
 import { cloudState, cloudStateWord } from "./model.js";
-import { CloudError, loadCloud, useCloudBoot, useCloudStore } from "./store.js";
+import { blockedReason, CloudError, loadCloud, useCloudBoot, useCloudStore } from "./store.js";
 import { CreateCloudDialog } from "./CreateCloud.js";
 import { CloudChat } from "./CloudChat.js";
+import { useFilesRequest } from "./files.js";
 
 function CloudRow({ agent, selected, select, deleted }: { agent: CloudAgent; selected: boolean; select(): void; deleted(agentId: string): void }) {
   const t = useT();
@@ -50,12 +51,12 @@ export function CloudSidebarGroup({ selectedId, select, create, deleted }: {
           <button type="button" aria-expanded={expanded} aria-controls="cloud-list" className="flex min-h-8 w-full items-center gap-1.5 rounded-control text-start hover:text-ink"
             onClick={() => setExpanded(!expanded)}><Chevron size={13} aria-hidden="true" />{t("cloud.sidebar.heading")}</button>
         </h2>
-        {store.capabilities.canCreate && <button type="button" className="icon-button" aria-label={t("cloud.sidebar.new")} title={t("cloud.sidebar.new")} onClick={create}><Plus size={16} /></button>}
+        {(store.capabilities.canCreate || store.capabilities.verificationRequired) && <button type="button" className="icon-button" aria-label={t("cloud.sidebar.new")} title={t("cloud.sidebar.new")} onClick={create}><Plus size={16} /></button>}
       </div>
       <div id="cloud-list" className="sidebar-group-list" hidden={!expanded}>
         {/* Why this key cannot make one, with its fix (sign in again for a key that acts for no member). */}
-        {!store.capabilities.canCreate && store.capabilities.createBlockedReason && <div className="px-2 pb-1">
-          <ProblemLine error={new CloudError({ code: store.capabilities.createBlockedReason, status: 403, message: "" })} retry={() => void loadCloud(true)} /></div>}
+        {blockedReason(store.capabilities) && <div className="px-2 pb-1">
+          <ProblemLine error={new CloudError({ code: blockedReason(store.capabilities)!, status: 403, message: "" })} retry={() => void loadCloud(true)} /></div>}
         {store.agents.length > 0 && <ul aria-label={t("cloud.sidebar.heading")}>
           {store.agents.map((agent) => <CloudRow key={agent.agentId} agent={agent} selected={agent.agentId === selectedId} select={() => select(agent.agentId)} deleted={deleted} />)}
         </ul>}
@@ -74,6 +75,9 @@ export function useClassicCloud(connected: boolean): {
   useCloudBoot(connected);
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // Files… from a row whose chat is not open opens that chat; it then shows the Files sheet.
+  const files = useFilesRequest();
+  useEffect(() => { if (files && store.agents.some((agent) => agent.agentId === files.agentId)) setOpenId(files.agentId); }, [files?.at]);
   const requests = store.createRequests;
   useEffect(() => { if (requests > 0) setCreating(true); }, [requests]);
   const open = openId && store.agents.some((agent) => agent.agentId === openId) ? openId : null;

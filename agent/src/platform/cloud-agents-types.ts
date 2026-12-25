@@ -34,8 +34,10 @@ export interface CloudLimits {
 export interface CloudCapabilities {
   enabled: boolean;
   canCreate: boolean;
-  /** `key_has_no_owner`, `no_host_capacity`, or another code a newer server sends; null when creating is open. */
+  /** `key_has_no_owner`, `no_host_capacity`, `verification_required`, or a newer code; null when creating is open. */
   createBlockedReason: string | null;
+  /** The organization has no verified card: show the verify step instead of the create form. */
+  verificationRequired: boolean;
   pricePerMinuteCredits: number | null;
   idleStopSeconds: number | null;
   limits: CloudLimits | null;
@@ -122,6 +124,29 @@ export interface CloudUsage {
   tokens: { credits: number; inputTokens: number; outputTokens: number; requests: number } | null;
 }
 
+/** One entry of an agent's workspace (`GET /{agentId}/files`). `path` is relative to the workspace. */
+export interface CloudFileEntry { path: string; type: "file" | "dir" | "symlink" | "other"; size: number; mtimeMs: number }
+export interface CloudFileList { dir: string; recursive: boolean; entries: CloudFileEntry[]; truncated: boolean }
+/** A file the machine uploaded for download (`GET /{agentId}/files/content`): `url` works for five minutes. */
+export interface CloudFileContent { path: string; name: string; size: number; sha256: string; contentType: string; url: string; expiresAt: string }
+
+const FILE_TYPES = new Set(["file", "dir", "symlink", "other"]);
+export function parseFileList(value: unknown): CloudFileList {
+  if (!isObject(value) || !Array.isArray(value.entries)) throw unreadable("file list");
+  const entries = value.entries.map((entry) => {
+    if (!isObject(entry) || !str(entry.path) || !num(entry.size) || !num(entry.mtimeMs)) throw unreadable("file list");
+    const type = FILE_TYPES.has(entry.type as string) ? entry.type as CloudFileEntry["type"] : "other";
+    return { path: entry.path, type, size: entry.size, mtimeMs: entry.mtimeMs };
+  });
+  return { dir: str(value.dir) ? value.dir : "", recursive: value.recursive === true, entries, truncated: value.truncated === true };
+}
+export function parseFileContent(value: unknown): CloudFileContent {
+  if (!isObject(value) || !str(value.path) || !str(value.url) || !str(value.sha256) || !/^[0-9a-f]{64}$/i.test(value.sha256) || !num(value.size)) throw unreadable("file answer");
+  return { path: value.path, name: str(value.name) && value.name ? value.name : value.path.split("/").pop() ?? value.path, size: value.size,
+    sha256: value.sha256.toLowerCase(), contentType: str(value.contentType) ? value.contentType : "application/octet-stream", url: value.url,
+    expiresAt: str(value.expiresAt) ? value.expiresAt : "" };
+}
+
 /** A model the picker offers: `/api/models` rows whose `playground_agent_allowed` is true. */
 export interface CloudModel { slug: string; name: string; rank: number | null }
 
@@ -166,6 +191,7 @@ export function parseCapabilities(value: unknown): CloudCapabilities {
     enabled: value.enabled,
     canCreate: value.canCreate === true,
     createBlockedReason: str(value.createBlockedReason) ? value.createBlockedReason : null,
+    verificationRequired: value.verificationRequired === true || value.createBlockedReason === "verification_required",
     pricePerMinuteCredits: num(value.pricePerMinuteCredits) ? value.pricePerMinuteCredits : null,
     idleStopSeconds: num(value.idleStopSeconds) ? value.idleStopSeconds : null,
     limits: parseLimits(value.limits),

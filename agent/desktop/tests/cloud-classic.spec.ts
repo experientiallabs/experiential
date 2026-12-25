@@ -75,7 +75,8 @@ test("classic: New cloud session on demand presets the recommended model and lan
     await expect(dialog.getByRole("button", { name: "Model: Claude Fable 5.1" })).toBeVisible();
     await expect(dialog.getByRole("radio", { name: "On demand" })).toHaveAttribute("aria-checked", "true");
     // Container time is free here: the line says only when it sleeps.
-    await expect(dialog.getByTestId("cloud-runs-line")).toHaveText("Sleeps after 5 minutes idle");
+    await expect(dialog.getByTestId("cloud-runs-line")).toHaveAttribute("title", "Sleeps after 5 minutes idle");
+    await expect(dialog.getByTestId("cloud-runs-line")).not.toContainText("Sleeps");
     // Only models that may run as an agent are offered.
     await dialog.getByRole("button", { name: "Model: Claude Fable 5.1" }).click();
     const models = page.getByRole("menu", { name: "Model" });
@@ -90,7 +91,8 @@ test("classic: New cloud session on demand presets the recommended model and lan
     await dialog.getByRole("button", { name: "Create" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(chat(page).getByTestId("cloud-empty")).toContainText("Daily digest");
-    await expect(chat(page).getByTestId("cloud-empty")).toContainText("Runs in the cloud, even while this computer sleeps.");
+    // The empty chat shows only the name.
+    await expect(chat(page).getByTestId("cloud-empty")).toHaveText("Daily digest");
     await expect(sidebar(page).getByRole("button", { name: "Daily digest, cloud session, Sleeping" })).toHaveAttribute("aria-current", "page");
     expect(cloud.calls("POST", "/api/cloud-agents").map((call) => call.body)).toEqual([{ name: "Daily digest", model: "claude-fable-5.1", instructions: "Summarize new issues." }]);
     // The chat works from there.
@@ -132,7 +134,8 @@ test("classic: Always on and On a schedule send keepOn, an interval and a weekda
     });
     expect(interval).toEqual({ name: "Pinger", model: "claude-fable-5.1", instructions: "Check the status page",
       schedule: { intervalSeconds: 900, prompt: "Check the status page", enabled: true } });
-    await expect(chat(page).getByTestId("cloud-next-run")).toContainText("Every 15 minutes · Next run");
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveText(/^Next run /);
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveAttribute("title", "Every 15 minutes");
 
     const weekdays = await create("Standup", async (dialog) => {
       await dialog.getByLabel("What it should do").fill("Write the standup");
@@ -143,7 +146,8 @@ test("classic: Always on and On a schedule send keepOn, an interval and a weekda
     });
     expect(weekdays).toEqual({ name: "Standup", model: "claude-fable-5.1", instructions: "Write the standup",
       schedule: { cron: "30 7 * * 1-5", timezone: "Asia/Tokyo", prompt: "Write the standup", enabled: true } });
-    await expect(chat(page).getByTestId("cloud-next-run")).toContainText("Weekdays at 07:30 (Asia/Tokyo) · Next run");
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveText(/^Next run /);
+    await expect(chat(page).getByTestId("cloud-next-run")).toHaveAttribute("title", "Weekdays at 07:30 (Asia/Tokyo)");
   });
 });
 
@@ -218,11 +222,13 @@ test("classic: a price per minute shows in the create dialog, the Keep on hint a
     await page.getByRole("button", { name: "New cloud session" }).click();
     const dialog = createDialog(page);
     const runs = dialog.getByTestId("cloud-runs-line");
-    await expect(runs).toHaveText("Sleeps after 10 minutes idle · About 2.5 credits a minute while running");
+    // In the tooltip of Runs, not a line of its own.
+    await expect(runs).toHaveAttribute("title", "Sleeps after 10 minutes idle · About 2.5 credits a minute while running");
+    await expect(runs).not.toContainText("credits");
     await dialog.getByRole("radio", { name: "Always on" }).click();
-    await expect(runs).toHaveText("Never sleeps · About 2.5 credits a minute while running");
+    await expect(runs).toHaveAttribute("title", "Never sleeps · About 2.5 credits a minute while running");
     await dialog.getByRole("radio", { name: "On a schedule" }).click();
-    await expect(runs).toHaveText("Sleeps after 10 minutes idle · About 2.5 credits a minute while running");
+    await expect(runs).toHaveAttribute("title", "Sleeps after 10 minutes idle · About 2.5 credits a minute while running");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -231,7 +237,8 @@ test("classic: a price per minute shows in the create dialog, the Keep on hint a
     await expect(menu.getByRole("menuitemcheckbox", { name: /^Keep on/ })).toContainText("About 2.5 credits a minute while running");
     await page.keyboard.press("Escape");
     await cloudMenuItem(page, "Priced", "Schedule…");
-    await expect(page.getByRole("dialog", { name: "Schedule for Priced" }).getByTestId("cloud-schedule-cost"))
-      .toHaveText("Sleeps after 10 minutes idle · About 2.5 credits a minute while running");
+    const cost = page.getByRole("dialog", { name: "Schedule for Priced" }).getByTestId("cloud-schedule-cost");
+    await expect(cost).toHaveAttribute("title", "Sleeps after 10 minutes idle · About 2.5 credits a minute while running");
+    await expect(cost).toHaveText("Schedule on");
   });
 });

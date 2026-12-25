@@ -9,7 +9,8 @@ import { ArrowUp, MoreHorizontal } from "lucide-react";
 import type { CloudAgent } from "../../../cloud-types.js";
 import { ChatComposer } from "../../components/ChatComposer.js";
 import { TurnView } from "../../components/TurnView.js";
-import { IconButton, Menu, useMenu } from "../../ui/index.js";
+import { Dialog as UiDialog, IconButton, Menu, useMenu } from "../../ui/index.js";
+import { CloudFiles, openCloudFiles, takeFilesRequest, useFilesRequest } from "./files.js";
 import { useT } from "../locales/use-locale.js";
 import { cloudState, cloudStateWord, lastRunLine, scheduleSummary, turnOf } from "./model.js";
 import { CloudMark, ProblemLine, whenText } from "./parts.js";
@@ -53,6 +54,10 @@ export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
   const composer = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const menuAnchor = useMenu();
+  const files = useFilesRequest();
+  const [filesOpen, setFilesOpen] = useState<number | null>(null);
+  // A request opens the sheet once, also one made just before this chat mounted (a row's Files…).
+  useEffect(() => { if (bar && takeFilesRequest(files, agentId)) setFilesOpen(files!.at); }, [files?.at]);
   const menu = useCloudMenu(agent, { ...menuOptions, failed: setProblem });
   const names = useMemo(() => new Map((store.models ?? []).map((model) => [model.slug, model.name])), [store.models]);
   const modelName = (id: string) => names.get(id) ?? id;
@@ -102,8 +107,11 @@ export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
   return <div className="cloud-chat" data-testid="cloud-chat" data-agent={agent.agentId}>
     {bar && <div className="cloud-bar">
       <CloudMark agent={agent} word />
-      {schedule && <span className="cloud-bar-schedule" data-testid="cloud-next-run" title={schedule.lastRun ? lastRunLine(schedule.lastRun, whenText(schedule.lastRun.at)) : undefined}>
-        {scheduleSummary(schedule)}{schedule.enabled && schedule.nextAt ? ` · ${t("cloud.schedule.next", { when: whenText(schedule.nextAt) })}` : !schedule.enabled ? ` · ${t("cloud.schedule.paused")}` : ""}
+      {/* One line: a skipped slot, else the next run; the schedule and the last run sit in its tooltip. */}
+      {schedule && <span className="cloud-bar-schedule" data-testid="cloud-next-run" data-cloud-outcome={schedule.lastRun?.outcome}
+        title={[scheduleSummary(schedule), schedule.lastRun ? lastRunLine(schedule.lastRun, whenText(schedule.lastRun.at)) : ""].filter(Boolean).join("\n")}>
+        {schedule.lastRun?.outcome.startsWith("skipped") ? lastRunLine(schedule.lastRun, whenText(schedule.lastRun.at))
+          : schedule.enabled && schedule.nextAt ? t("cloud.schedule.next", { when: whenText(schedule.nextAt) }) : t("cloud.schedule.paused")}
       </span>}
       <IconButton size={28} className="ms-auto" label={t("cloud.menu.label", { name: agent.name })} aria-haspopup="menu" aria-expanded={menuAnchor.anchor !== null}
         onClick={(event) => menuAnchor.toggle(event.currentTarget)} icon={<MoreHorizontal size={16} aria-hidden="true" />} />
@@ -114,11 +122,11 @@ export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
         {session?.hasEarlier && <button type="button" className="mb-6 self-center text-xs text-muted hover:text-ink" onClick={() => void loadEarlier(agent.agentId).catch(setProblem)}>{t("cloud.chat.earlier")}</button>}
         {!turns.length ? <div className="pb-6" data-testid="cloud-empty">
           <h1 className="text-title font-semibold tracking-[-0.02em]">{agent.name}</h1>
-          <p className="mt-1 text-body text-muted">{session?.loaded ? t("cloud.chat.empty") : t("cloud.chat.loading")}</p>
+          {!session?.loaded && <p className="mt-1 text-body text-muted" role="status">{t("cloud.chat.loading")}</p>}
         </div> : <div className="space-y-10">{turns.map((entry, index) => {
           const { turn, unsupported } = turnOf(entry, index);
           return <div key={turn.id} data-cloud-run={turn.id}>
-            <TurnView turn={turn} running={entry.run.live} answer={(value) => { setPrompt(value); composer.current?.focus(); }} modelName={modelName}
+            <TurnView turn={turn} running={entry.run.live} openPath={(path) => openCloudFiles(agent.agentId, path)} answer={(value) => { setPrompt(value); composer.current?.focus(); }} modelName={modelName}
               latest={index === turns.length - 1 && !running} models={[]} retry={() => void send(entry.run.prompt)} switchModel={() => {}} openCredits={() => void window.desktop.openCredits()} />
             {unsupported > 0 && <p className="mt-3 text-xs text-muted" data-testid="cloud-unsupported">{t("cloud.chat.unsupported", { count: unsupported })}</p>}
           </div>;
@@ -140,5 +148,9 @@ export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
         status={<span className="sr-only">{running ? t("cloud.chat.working") : cloudStateWord(state)}</span>} />
     </div>
     {menu.dialogs}
+    {/* Crew shows Files in the bot's panel; the classic app in a sheet over the chat. */}
+    {bar && files?.agentId === agent.agentId && filesOpen === files.at && <UiDialog title={t("cloud.files.title", { name: agent.name })} width="wide" onClose={() => setFilesOpen(null)}>
+      <CloudFiles key={files.at} agentId={agent.agentId} initialPath={files.path} />
+    </UiDialog>}
   </div>;
 }

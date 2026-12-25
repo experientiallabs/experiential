@@ -5,11 +5,11 @@
  * bridge keeps only its message).
  */
 import type {
-  CloudAgent, CloudCapabilities, CloudModel, CloudRun, CloudRunEvent, CloudUsage, CloudUsageWindow, CreateCloudAgent, UpdateCloudAgent
+  CloudAgent, CloudCapabilities, CloudFileList, CloudModel, CloudRun, CloudRunEvent, CloudUsage, CloudUsageWindow, CreateCloudAgent, UpdateCloudAgent
 } from "../../src/platform/cloud-agents-types.js";
 
 export type {
-  CloudAgent, CloudCapabilities, CloudLastRun, CloudModel, CloudRun, CloudRunEvent, CloudSchedule, CloudScheduleBody, CloudUsage, CloudUsageWindow,
+  CloudAgent, CloudCapabilities, CloudFileEntry, CloudFileList, CloudLastRun, CloudModel, CloudRun, CloudRunEvent, CloudSchedule, CloudScheduleBody, CloudUsage, CloudUsageWindow,
   CreateCloudAgent, UpdateCloudAgent
 } from "../../src/platform/cloud-agents-types.js";
 
@@ -20,6 +20,9 @@ export type CloudResult<T> = { ok: true; value: T } | { ok: false; error: CloudF
 /** One turn of a cloud session as the transcript shows it. */
 export interface CloudTurn { run: CloudRun; events: CloudRunEvent[] }
 export interface CloudHistoryPage { turns: CloudTurn[]; hasEarlier: boolean; before: string | null }
+
+/** A cloud file read for viewing: text or a picture when the app can show it, else only its facts (Download saves it). */
+export interface CloudFilePreview { path: string; name: string; size: number; contentType: string; text?: string; image?: string }
 
 export interface CloudApi {
   /** Whether this account has cloud sessions; `refresh` reads the server again instead of the last answer. */
@@ -37,6 +40,14 @@ export interface CloudApi {
   stop(agentId: string, runId: string): Promise<CloudResult<null>>;
   history(agentId: string, before?: string | null): Promise<CloudResult<CloudHistoryPage>>;
   usage(agentId: string, window: CloudUsageWindow): Promise<CloudResult<CloudUsage>>;
+  /** A directory of the agent's workspace. Wakes a sleeping machine (billed): only when the person opens Files. */
+  files(agentId: string, dir?: string, recursive?: boolean): Promise<CloudResult<CloudFileList>>;
+  /** Downloads one file (checked against its sha256) for viewing. */
+  openFile(agentId: string, path: string): Promise<CloudResult<CloudFilePreview>>;
+  /** Downloads one file (checked) and saves it where the person chooses; the saved path, or null when cancelled. */
+  saveFile(agentId: string, path: string): Promise<CloudResult<string | null>>;
+  /** Opens the platform's card verification in the browser (creating cloud agents needs a verified card). */
+  openVerification(): Promise<CloudResult<null>>;
   /** Streams the run from after `after` (the open chat's turn in progress); idempotent. */
   watch(agentId: string, runId: string, after: number): Promise<CloudResult<null>>;
 }

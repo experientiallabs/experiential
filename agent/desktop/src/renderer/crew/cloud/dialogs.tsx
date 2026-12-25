@@ -60,9 +60,8 @@ export function ScheduleDialog({ agent, close }: { agent: CloudAgent; close(): v
       <textarea className={areaClass()} rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={t("cloud.schedule.promptPlaceholder")} />
     </Field>
     <CloudScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} />
-    {(() => { const line = [idleLine(cloudSnapshot().capabilities?.idleStopSeconds), priceLine(cloudSnapshot().capabilities?.pricePerMinuteCredits)].filter(Boolean).join(" · ");
-      return line && <p className="text-xs text-muted" data-testid="cloud-schedule-cost">{line}</p>; })()}
-    <label className="flex items-center justify-between gap-3 text-[13px]"><span>{t("cloud.schedule.enabled")}</span>
+    <label className="flex items-center justify-between gap-3 text-[13px]" data-testid="cloud-schedule-cost"
+      title={[idleLine(cloudSnapshot().capabilities?.idleStopSeconds), priceLine(cloudSnapshot().capabilities?.pricePerMinuteCredits)].filter(Boolean).join(" · ") || undefined}><span>{t("cloud.schedule.enabled")}</span>
       <Switch checked={enabled} onChange={(event) => setEnabled(event.target.checked)} label={t("cloud.schedule.enabled")} /></label>
   </Dialog>;
 }

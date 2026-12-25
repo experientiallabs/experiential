@@ -55,9 +55,16 @@ export function useCloudStore(): Snapshot { return useSyncExternalStore(subscrib
 /** Whether cloud sessions show at all: the account has early access (`capabilities.enabled`). */
 export function cloudEnabled(): boolean { return snapshot.capabilities?.enabled === true; }
 export function useCloudEnabled(): boolean { return useCloudStore().capabilities?.enabled === true; }
-/** Whether this key may make a cloud agent: create actions hide otherwise (the list still shows). */
-export function cloudCanCreate(): boolean { return cloudEnabled() && snapshot.capabilities?.canCreate === true; }
-export function useCloudCanCreate(): boolean { const store = useCloudStore(); return store.capabilities?.enabled === true && store.capabilities.canCreate; }
+/**
+ * Whether create actions show: the key may make a cloud agent, or only a card verification stands in
+ * the way (they then lead to the verify step). Other refusals hide them; the list still shows.
+ */
+export function cloudCanCreate(): boolean { const caps = snapshot.capabilities; return cloudEnabled() && (caps?.canCreate === true || caps?.verificationRequired === true); }
+export function useCloudCanCreate(): boolean { const caps = useCloudStore().capabilities; return caps?.enabled === true && (caps.canCreate || caps.verificationRequired); }
+/** A refusal to show beside the list (the verify step is reached from the create actions instead). */
+export function blockedReason(caps: CloudCapabilities | null): string | null {
+  return caps?.enabled && !caps.canCreate && !caps.verificationRequired ? caps.createBlockedReason : null;
+}
 export function agentOf(agentId: string | null | undefined): CloudAgent | undefined {
   return agentId ? snapshot.agents.find((agent) => agent.agentId === agentId) : undefined;
 }
