@@ -103,11 +103,22 @@ def test_percentile_matches_nearest_rank() -> None:
     """Nearest-rank p50/p95/p99 select the expected sorted samples."""
     values = tuple(float(index) for index in range(1, 11))
     assert percentile((), 50) == 0.0
-    assert percentile(values, 50) == 6.0
+    assert percentile(values, 0) == 1.0
+    assert percentile(values, 50) == 5.0
+    assert percentile(values, 90) == 9.0
     assert percentile(values, 95) == 10.0
     assert percentile(values, 99) == 10.0
+    assert percentile(values, 100) == 10.0
     with pytest.raises(ValueError, match="between 0 and 100"):
         percentile(values, 120)
+
+
+def test_percentile_does_not_skip_a_rank_on_exact_boundaries() -> None:
+    """When ``n * pct / 100`` is whole, nearest rank is that sample, not the next one up."""
+    twenty = tuple(float(index) for index in range(1, 21))
+    assert percentile(twenty, 95) == 19.0
+    assert percentile(twenty, 50) == 10.0
+    assert percentile((7.0, 3.0), 50) == 3.0
 
 
 def test_summarize_samples_reports_failures_and_throughput() -> None:
@@ -122,7 +133,7 @@ def test_summarize_samples_reports_failures_and_throughput() -> None:
     assert stats.failures == 1
     assert stats.failure_rate == pytest.approx(1 / 3)
     assert stats.rps == pytest.approx(1.0)
-    assert stats.p50_ms == 20.0
+    assert stats.p50_ms == 10.0
     assert stats.p95_ms == 20.0
     assert stats.p99_ms == 20.0
 

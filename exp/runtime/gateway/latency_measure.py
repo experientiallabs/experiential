@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import signal
 import socket
@@ -233,7 +234,8 @@ def percentile(values: tuple[float, ...], pct: float) -> float:
     if not values:
         return 0.0
     ordered = sorted(values)
-    index = min(int(len(ordered) * pct / 100.0), len(ordered) - 1)
+    # Nearest rank is ceil(n * p / 100), one-based; p0 selects the minimum.
+    index = max(math.ceil(len(ordered) * pct / 100.0) - 1, 0)
     return ordered[index]
 
 
