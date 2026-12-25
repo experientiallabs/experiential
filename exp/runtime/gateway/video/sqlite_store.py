@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from exp.common.sqlite.connection import persistent_connection
@@ -108,6 +109,32 @@ class SQLiteVideoJobStore:
                 WHERE video_id = ? AND settled = 0
                 """,
                 (job.model_dump_json(), int(job.settled), int(job.deleted), job.video_id),
+            )
+        return cursor.rowcount == 1
+
+    def claim_poll(self, *, video_id: str, polled_at: datetime, stale_before: datetime) -> bool:
+        """Claim one provider poll in a single conditional UPDATE (see ``VideoJobStore``).
+
+        Args:
+            video_id: Public job id.
+            polled_at: The claim's time, written as the job's ``last_polled_at``.
+            stale_before: Claim only when the last poll was at or before this.
+
+        Returns:
+            Whether this caller won the claim.
+        """
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE gateway_video_jobs
+                SET job = json_set(job, '$.last_polled_at', ?)
+                WHERE video_id = ? AND settled = 0
+                  AND (
+                    json_extract(job, '$.last_polled_at') IS NULL
+                    OR julianday(json_extract(job, '$.last_polled_at')) <= julianday(?)
+                  )
+                """,
+                (polled_at.isoformat(), video_id, stale_before.isoformat()),
             )
         return cursor.rowcount == 1
 

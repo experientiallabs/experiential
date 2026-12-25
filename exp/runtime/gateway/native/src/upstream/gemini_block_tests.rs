@@ -1,5 +1,6 @@
-//! A relay's HTTP 502 naming Gemini's output block is the content's refusal;
-//! any other 502 keeps the provider-internal class.
+//! A relay's HTTP error naming an upstream content verdict (Gemini's block
+//! under 502, Alibaba's data inspection under 403) is the content's refusal;
+//! any other 502 or 403 keeps its provider class.
 
 use super::tests::open_dialect_against_body;
 use super::*;
@@ -79,4 +80,35 @@ async fn any_other_502_stays_a_provider_failure() {
             "{body}"
         );
     }
+}
+
+/// The exact production body (OpenRouter, qwen3.7-flash, 2026-12-23).
+const ALIBABA_INSPECTION: &str =
+    r#"{"error":{"code":403,"message":"Output data may contain inappropriate content."}}"#;
+
+#[tokio::test]
+async fn a_relayed_alibaba_inspection_under_403_is_a_refusal_and_a_real_403_is_not() {
+    for dialect in [Dialect::OpenAiCompatible, Dialect::OpenAiResponses] {
+        let failure = open_dialect_against_body(
+            "403 Forbidden",
+            ALIBABA_INSPECTION,
+            "qwen/qwen-test",
+            dialect,
+        )
+        .await;
+        assert_eq!(failure.failure_class, FailureClass::Refusal, "{dialect:?}");
+        assert_eq!(failure.refusal_reason, Some(RefusalReason::DataInspection));
+        assert!(!failure.retryable_same_deployment && !failure.failover_eligible);
+        let public = failure.public_error();
+        assert_eq!(public.status_code, 400);
+        assert_eq!(public.code, "refusal");
+    }
+    let failure = open_dialect_against_body(
+        "403 Forbidden",
+        r#"{"error":{"code":403,"message":"No auth credentials found"}}"#,
+        "qwen/qwen-test",
+        Dialect::OpenAiCompatible,
+    )
+    .await;
+    assert_eq!(failure.failure_class, FailureClass::ProviderAuthentication);
 }

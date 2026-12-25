@@ -260,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "exp-gateway-native"
-version = "0.3.226"
+version = "0.3.227"
 dependencies = [
  "axum",
  "base64",

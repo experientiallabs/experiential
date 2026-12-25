@@ -334,14 +334,13 @@ impl Normalizer {
             && crate::rejection_shapes::refuses_encrypted_reasoning(code, message))
             || (dialect == crate::thought_signature_repair::GEMINI_DIALECT
                 && message.is_some_and(crate::thought_signature_repair::refuses_thought_signature));
-        // A typed content-policy code (or the relayed Gemini verdict) is the
+        // A typed content-policy code (or a relayed provider verdict) is the
         // provider's filter; a refusal read only from the sentence (save the
         // worded verdicts `provider_refusal` lists, below), or one ending a
         // turn the model already refused in its own words, is not.
         let typed_verdict = !self.model_refusal_seen
             && (crate::content_filter::is_content_policy_code(code)
-                || crate::relayed_gemini_block::relayed_gemini_refusal(code, raw_message)
-                    .is_some());
+                || crate::relayed_refusal::relayed_refusal(code, raw_message).is_some());
         let failure = crate::stream_errors::stream_failure(kind, detail)
             .with_encrypted_reasoning_rejected(encrypted_reasoning_rejected);
         // A context-window refusal inside the stream (a relay that answers
