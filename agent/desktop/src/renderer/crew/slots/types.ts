@@ -121,6 +121,8 @@ export interface TurnDecoration {
   text?(text: string, props: TurnProps): string;
   above?(props: TurnProps): ReactNode;
   below?(props: TurnProps): ReactNode;
+  /** A small mark in the reply's header, beside its time (an icon with its tooltip, never a line). */
+  head?(props: TurnProps): ReactNode;
 }
 /** Rows of the open chat's transcript that belong to no turn (a skipped member, a queued message), placed by time. */
 export interface TimelineSource { id: string; order?: number; rows(view: CrewView): readonly { key: string; at: number; node: ReactNode }[] }

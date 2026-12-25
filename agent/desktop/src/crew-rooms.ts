@@ -30,6 +30,10 @@ export const COALESCE_MS = 120_000;
 /** The router's answer counts only at or above this probability. */
 export const ROUTING_THRESHOLD = 0.6;
 export const ROUTING_BUDGET_MS = 1500;
+/** The routing budget when the gateway connection is cold: the session's first routing call, or the first after a pause. */
+export const ROUTING_COLD_BUDGET_MS = 4000;
+/** A pause this long between routing calls makes the next one cold. */
+export const ROUTING_COLD_AFTER_MS = 5 * 60_000;
 /** Recent channel lines each member reads before its turn. */
 export const ROOM_CONTEXT_LINES = 30;
 
@@ -51,6 +55,8 @@ export interface RoomRunMeta {
   of?: number;
   /** What the router answered, when it picked this member. */
   routed?: { probability: number };
+  /** Picked automatically ran out of time, so the lead answered: the reply's header says so quietly. */
+  routingTimedOut?: true;
   goalId?: string;
   /** The members its reply @mentions, filled in when the reply ends. */
   addressees?: string[];

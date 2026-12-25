@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { TimerOff } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
 import { MAX_GOAL_TURNS, type GoalRun, type RoomQueued, type RoomRow, type RoomRunMeta, type RoomState } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
@@ -45,6 +46,16 @@ function AfterTurn({ props }: { props: TurnProps }) {
 export const passedTurn = (props: TurnProps) => !props.running && !!props.view.channel && passed(replyText(props.turn.events));
 export const relayAbove = (props: TurnProps) => props.view.channel && !passedTurn(props) ? <RelayLine view={props.view} runId={props.turn.id} /> : null;
 export const afterTurn = (props: TurnProps) => props.view.channel ? <AfterTurn props={props} /> : null;
+
+/** Picked automatically ran out of time, so the lead answered: one quiet mark in the reply's header, its words in the tooltip. */
+function RoutingTimedOut({ props }: { props: TurnProps }) {
+  const t = useT();
+  const meta = useRoomState(props.view.channel?.id, openThread(props.view))?.runs[props.turn.id];
+  if (!meta?.routingTimedOut) return null;
+  const words = t("onboard.routing.timedOut");
+  return <span className="crew-msg-mark" role="img" aria-label={words} title={words} data-mark="routing-timeout"><TimerOff size={12} aria-hidden="true" /></span>;
+}
+export const routingHead = (props: TurnProps) => props.view.channel ? <RoutingTimedOut props={props} /> : null;
 
 function Row({ view, row }: { view: CrewView; row: RoomRow }) {
   const t = useT();

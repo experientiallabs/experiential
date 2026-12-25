@@ -805,6 +805,7 @@ export const nlLate: Record<string, string> = {
   "onboard.server.whichBots": "Welke bots mogen {name} gebruiken?",
   "onboard.server.turnOn": "Aanzetten",
   "onboard.server.giveAccess": "Toegang geven",
+  "onboard.routing.timedOut": "Automatisch kiezen duurde te lang, dus de leider antwoordde",
   // End of onboarding fixes.
   "cloud.state.sleeping": "Slaapt",
   "cloud.state.waking": "Wordt wakker",
