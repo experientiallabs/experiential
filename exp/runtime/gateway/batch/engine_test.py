@@ -391,6 +391,78 @@ def test_submit_rolls_back_reservations_on_rejection() -> None:
     assert ledger.released == [("a", "submit_rejected")]
 
 
+class FailingStore(MemoryStore):
+    """In-memory store whose job persistence always fails."""
+
+    def create_job(self, *, job: BatchJob) -> None:
+        """Fail the way a locked database does."""
+        raise RuntimeError("database is locked")
+
+
+class FlakyReleaseLedger(MemoryLedger):
+    """Ledger whose first release raises instead of releasing."""
+
+    def __init__(self) -> None:
+        """Record attempts separately from successful releases."""
+        super().__init__()
+        self.attempts: list[str] = []
+
+    def release_line(self, *, job: BatchJob, line: BatchLine, reason: str) -> None:
+        """Fail the first release, then release normally."""
+        self.attempts.append(line.custom_id)
+        if len(self.attempts) == 1:
+            raise RuntimeError("release failed")
+        super().release_line(job=job, line=line, reason=reason)
+
+
+def _engine_over_store(store: MemoryStore, ledger: MemoryLedger) -> BatchEngine:
+    """Compose one engine over a chosen store and ledger."""
+    client = ScriptedClient(
+        [ProviderBatchSnapshot(status=BatchStatus.COMPLETED, results_ready=True)], []
+    )
+    return BatchEngine(
+        store=store,
+        files=MemoryFiles(),
+        catalog=MemoryCatalog(),
+        ledger=ledger,
+        secrets_resolver=MemorySecrets(),
+        clients={"openrouter": client, "openai": client},
+    )
+
+
+def test_store_failure_releases_every_reservation_as_an_internal_error() -> None:
+    """A job that cannot be persisted must not strand its budget holds."""
+    ledger = MemoryLedger()
+    engine = _engine_over_store(FailingStore(), ledger)
+    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
+    with pytest.raises(BatchSubmitError) as raised:
+        engine.submit(
+            organization_id="org_a",
+            identity_id="id_a",
+            input_file_id=file_id,
+            endpoint="/v1/chat/completions",
+        )
+    assert raised.value.code == "internal_error"
+    assert "database is locked" not in str(raised.value)
+    assert ledger.released == [("a", "submit_failed"), ("b", "submit_failed")]
+
+
+def test_store_failure_keeps_releasing_after_one_release_raises() -> None:
+    """One failed release must not abandon the rest of a stranded job's holds."""
+    ledger = FlakyReleaseLedger()
+    engine = _engine_over_store(FailingStore(), ledger)
+    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
+    with pytest.raises(BatchSubmitError):
+        engine.submit(
+            organization_id="org_a",
+            identity_id="id_a",
+            input_file_id=file_id,
+            endpoint="/v1/chat/completions",
+        )
+    assert ledger.attempts == ["a", "b"]
+    assert ledger.released == [("b", "submit_failed")]
+
+
 def test_poller_submits_polls_and_settles_idempotently() -> None:
     """The full lifecycle settles once per line and renders output files."""
     results = [
