@@ -9,7 +9,12 @@ import { openChannelSettings } from "./crew-profile-tabs.js";
 
 const sidebar = (page: Page) => page.getByRole("navigation", { name: "Crew" });
 const openSettings = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-async function say(page: Page, text: string) { const box = page.getByRole("textbox", { name: "Message" }); await box.fill(text); await box.press("Enter"); }
+async function say(page: Page, text: string) {
+  const box = page.getByRole("textbox", { name: "Message" });
+  // The channel's settings save just before this can re-render the box and drop a fill made in that moment: fill until it holds.
+  await expect(async () => { await box.fill(text); await expect(box).toHaveValue(text, { timeout: 500 }); }).toPass({ timeout: 10_000 });
+  await box.press("Enter");
+}
 const idle = (page: Page) => expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 30_000 });
 
 test("Crew settings: helper and backup models, page scope lines, a page that failed to load, the account glance", async ({}, testInfo) => {
@@ -69,10 +74,11 @@ test("Crew settings: helper and backup models, page scope lines, a page that fai
     let before = gateway.completions().length;
     gateway.script([{ text: '{"choice":"__lead__","probability":0.9}' }, { text: "Lead answers." }]);
     await say(page, "anything new?");
+    // The routing request (it lists the "__everyone__" choice); a title request may land beside it. Wait for
+    // it rather than for an idle chat: the run may not have started when the Stop button is first looked for.
+    const routerOf = () => gateway.completions().slice(before).find((body) => JSON.stringify(body.messages).includes("__everyone__"));
+    await expect.poll(() => routerOf()?.model, { timeout: 30_000 }).toBe("experiential-large");
     await idle(page);
-    // The routing request (it lists the "__everyone__" choice); a title request may land beside it.
-    const router = gateway.completions().slice(before).find((body) => JSON.stringify(body.messages).includes("__everyone__"));
-    expect(router?.model).toBe("experiential-large");
 
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });

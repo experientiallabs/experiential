@@ -47,7 +47,18 @@ interface Snapshot {
 
 let snapshot: Snapshot = { capabilities: null, agents: [], models: null, problem: null, sessions: {}, createRequests: 0, listed: false };
 const listeners = new Set<() => void>();
-const set = (change: Partial<Snapshot>) => { snapshot = { ...snapshot, ...change }; for (const listener of listeners) listener(); };
+/** Changes the store, waking its readers only when something actually changed (a re-read that found the same answer wakes nobody). */
+const same = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (a instanceof CloudError || b instanceof CloudError) return a instanceof CloudError && b instanceof CloudError && JSON.stringify(a.failure) === JSON.stringify(b.failure);
+  return JSON.stringify(a) === JSON.stringify(b);
+};
+const set = (change: Partial<Snapshot>) => {
+  const keys = Object.keys(change) as (keyof Snapshot)[];
+  if (keys.every((key) => key === "sessions" ? change.sessions === snapshot.sessions : same(change[key], snapshot[key]))) return;
+  snapshot = { ...snapshot, ...change };
+  for (const listener of listeners) listener();
+};
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
 
 export function cloudSnapshot(): Snapshot { return snapshot; }

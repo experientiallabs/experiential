@@ -51,7 +51,7 @@ describe("Crew cloud bots run in the cloud", () => {
     expect(await cloud.holdSend!(plan, {} as never)).toBe(true);
     expect(fake!.requests.find((request) => request.method === "POST" && request.path.endsWith("/runs"))?.body).toEqual({ prompt: "Morning digest" });
     expect(await cloud.holdSend!({ ...plan, speaker: fakeBot("n", "Nova") }, {} as never)).toBe(false);
-    await expect(cloud.holdSend!({ ...plan, channel: { id: "ch" } } as unknown as CrewRunPlan, {} as never)).rejects.toThrow(/cannot answer in a channel/);
+    expect(() => cloud.holdSend!({ ...plan, channel: { id: "ch" } } as unknown as CrewRunPlan, {} as never)).toThrow(/cannot answer in a channel/);
   });
 
   it("gives other bots a tool that runs the cloud bot's turn in the cloud and returns its answer", async () => {

@@ -113,15 +113,17 @@ export const cloud = defineCrewFeature<CloudFeatureApi>({
   tools: (plan, ctx) => { const tool = askTool(plan, ctx.roster()); return tool ? [tool] : []; },
   // A message for a cloud bot from anywhere but its cloud chat (an automation, the Bot API, a thread) runs
   // on its cloud machine, never here. Channels refuse cloud members, so a channel never reaches this.
-  holdSend: async (plan) => {
+  // Answers at once for every other bot, so a local message's start is never held a tick by this feature.
+  holdSend: (plan) => {
     const link = linkOf(plan.speaker);
     if (!link) return false;
     if (plan.channel) throw new Error(`${plan.speaker.name} runs in the cloud and cannot answer in a channel.`);
     const sessions = cloudSessionsNow();
     if (!sessions) throw new Error("Cloud sessions are not available right now.");
-    const sent = await sessions.api().send(link.agentId, plan.prompt);
-    if (!sent.ok) throw new Error(sent.error.message);
-    return true;
+    return sessions.api().send(link.agentId, plan.prompt).then((sent) => {
+      if (!sent.ok) throw new Error(sent.error.message);
+      return true;
+    });
   },
   onRemoved: async (kind, record) => {
     if (kind !== "bot") return;
