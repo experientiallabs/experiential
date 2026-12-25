@@ -90,10 +90,10 @@ class BatchControlPlane:
             if 400 <= exc.status_code < 500:
                 raise BatchSubmitError(exc.message, code=exc.code, status=exc.status_code) from exc
             _LOGGER.exception("batch grant lookup failed")
-            raise BatchSubmitError("the gateway request failed", code="internal_error") from exc
+            raise BatchSubmitError(_INTERNAL_MESSAGE, code="internal_error") from exc
         except Exception as exc:
             _LOGGER.exception("batch grant lookup failed")
-            raise BatchSubmitError("the gateway request failed", code="internal_error") from exc
+            raise BatchSubmitError(_INTERNAL_MESSAGE, code="internal_error") from exc
 
     @staticmethod
     def _decode(argument: str) -> JsonObject:

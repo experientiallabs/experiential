@@ -392,6 +392,36 @@ def test_batch_create_rejects_ungranted_models_and_empty_grants() -> None:
     assert "not granted" in body["error"]["message"]
 
 
+@pytest.mark.parametrize("name", ["m" * 5_000, "\U000e0001" * 5_000])
+def test_an_overlong_ungranted_model_rejects_only_its_own_line(name: str) -> None:
+    """The refusal quotes a bounded part of the name, so the valid line still submits."""
+    plane = _plane()
+    content = "\n".join(
+        [_chat_line("allowed", model="gpt-oss-120b-batch"), _chat_line("long", model=name)]
+    ).encode("utf-8")
+    _, file_obj = _call(
+        plane,
+        "file_create",
+        filename="long.jsonl",
+        purpose="batch",
+        content_b64=base64.b64encode(content).decode("ascii"),
+    )
+    status, batch_obj = _call(
+        plane,
+        "batch_create",
+        input_file_id=file_obj["id"],
+        endpoint="/v1/chat/completions",
+    )
+    assert status == 200
+    stored_job = plane._engine.retrieve(organization_id="org_a", batch_id=batch_obj["id"])  # noqa: SLF001
+    assert stored_job is not None
+    assert [line.custom_id for line in stored_job.lines] == ["allowed"]
+    [error] = stored_job.line_errors
+    assert (error.custom_id, error.code) == ("long", "model_not_granted")
+    assert "... is not granted to this key" in error.message
+    assert "ask the gateway operator to grant" in error.message
+
+
 def test_batch_create_fails_closed_when_grant_lookup_errors() -> None:
     """A failing granted_aliases lookup returns 500 internal_error and never submits."""
     plane = _plane()
@@ -405,3 +435,6 @@ def test_batch_create_fails_closed_when_grant_lookup_errors() -> None:
     parsed = json.loads(plane.batch_create(argument))
     assert parsed["status"] == 500
     assert parsed["body"]["error"]["code"] == "internal_error"
+    message = parsed["body"]["error"]["message"]
+    assert "Retry the request" in message
+    assert "ask the gateway operator" in message

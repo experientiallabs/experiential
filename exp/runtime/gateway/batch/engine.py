@@ -53,6 +53,9 @@ _LIST_LIMIT_MAXIMUM = 100
 # reservation reads them: Chat Completions (legacy and current names), then
 # Responses. The first positive integer present is the line's ceiling.
 _OUTPUT_CEILING_KEYS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
+# Characters of a caller's quoted model name a rejection repeats: the name is
+# unbounded here, while a line error's message is not.
+_SHOWN_MODEL_CHARACTERS = 256
 
 
 def _now() -> datetime:
@@ -68,6 +71,14 @@ def _new_id(prefix: str) -> str:
 def _approximate_tokens(body: JsonObject) -> int:
     """Approximate one line's input tokens as serialized bytes over four."""
     return max(1, len(json.dumps(body).encode("utf-8")) // 4)
+
+
+def _shown(model: str) -> str:
+    """Quote a caller's model name for an error message, cut when it is overlong."""
+    quoted = repr(model)
+    if len(quoted) <= _SHOWN_MODEL_CHARACTERS:
+        return quoted
+    return quoted[: _SHOWN_MODEL_CHARACTERS - 3] + "..."
 
 
 class BatchEngine:
@@ -273,8 +284,8 @@ class BatchEngine:
                         custom_id=custom_id,
                         code="model_not_granted",
                         message=(
-                            f"model {model!r} is not granted to this key; use a model the key "
-                            "can access, or ask the gateway operator to grant this one"
+                            f"model {_shown(model)} is not granted to this key; use a model the "
+                            "key can access, or ask the gateway operator to grant this one"
                         ),
                     )
                 )
