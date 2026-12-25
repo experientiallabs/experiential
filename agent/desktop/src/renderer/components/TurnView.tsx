@@ -22,12 +22,14 @@ function filePathOf(name: string, args: Record<string, unknown>): string | null 
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-export function TurnView({ turn, running, awaitingApproval = false, answer, modelName = (id) => id, latest, models, retry, switchModel, openCredits, openPath }: {
+export function TurnView({ turn, running, awaitingApproval = false, answer, modelName = (id) => id, latest, models, retry, switchModel, openCredits, openPath, filePath = (path) => path }: {
   turn: Turn; running: boolean; awaitingApproval?: boolean; answer: (value: string) => void; modelName?: (id: string) => string;
   /** The conversation's latest turn, with nothing running: its ending offers Retry. */
   latest: boolean; models: DesktopModel[]; retry(): void; switchModel(model: string): void; openCredits(): void;
-  /** Makes a file tool's path a button that opens the file (a cloud session's Files). */
+  /** Makes a file tool's path a button that opens the file (a cloud session's Files), with the path `filePath` gives. */
   openPath?(path: string): void;
+  /** The path `openPath` takes for a tool's path, or null when it cannot be opened (outside the workspace). */
+  filePath?(path: string): string | null;
 }) {
   const view = turnView(turn.events);
   // The reply split where the person steered the running turn, as Crew's transcript shows it.
@@ -46,8 +48,9 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
         <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm text-muted"><Terminal size={15} />{awaitingApproval ? t("classic.turn.waitingApproval") : running ? t("classic.turn.working") : t("classic.turn.done")}<span className="ms-auto text-xs">{t("classic.turn.steps", { count: view.tools.length })}</span><ChevronDown size={14} /></summary>
         <div className="px-4 pb-2">{view.tools.map(([id, tool]) => <details key={id} className="py-2">
           <summary className="flex cursor-pointer items-center gap-2 text-sm">{tool.error ? <X size={14} className="text-danger" /> : tool.done ? <Check size={14} /> : <LoaderCircle size={14} className={running && !awaitingApproval ? "animate-spin" : ""} />}<span className="shrink-0" title={tool.name}>{toolPhrase(t, tool.name, {}, tool.done || tool.error ? "past" : "now")}</span>{(() => {
-            const file = openPath && tool.done && !tool.error ? filePathOf(tool.name, tool.args) : null;
-            if (file) return <button type="button" className="tool-step-target tool-step-file" title={file} onClick={(event) => { event.preventDefault(); openPath!(file); }}>{file}</button>;
+            const raw = openPath && tool.done && !tool.error ? filePathOf(tool.name, tool.args) : null;
+            const file = raw ? filePath(raw) : null;
+            if (file) return <button type="button" className="tool-step-target tool-step-file" title={file} onClick={(event) => { event.preventDefault(); openPath!(file); }}>{raw}</button>;
             const target = requestTarget(tool.args); return target && <span className="tool-step-target" title={target}>{target}</span>;
           })()}</summary>
           <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface p-3 text-xs">{JSON.stringify(tool.args, null, 2)}</pre>

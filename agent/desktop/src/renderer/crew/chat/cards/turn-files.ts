@@ -16,7 +16,7 @@ const clean = (path: string) => path.replace(/^\.\//, "");
  * previous turn's, plus every path a write or edit call touched. Dot folders (secrets) never show.
  * Files the person attached to this turn's message are theirs: they count only when the bot then wrote them.
  */
-export function turnFileChanges(turn: Turn, previous: Turn | undefined): TurnFileChange[] {
+export function turnFileChanges(turn: Turn, previous: Turn | undefined, normalizePath?: (raw: string) => string | null): TurnFileChange[] {
   const now = lastFiles(turn);
   const before = lastFiles(previous);
   const sizes = new Map(now?.files.map((file) => [file.path, file.size]) ?? []);
@@ -32,12 +32,14 @@ export function turnFileChanges(turn: Turn, previous: Turn | undefined): TurnFil
   }
   const started = new Map<string, Record<string, unknown>>();
   for (const event of turn.events) {
-    if (event.type === "tool_start" && WRITING_TOOLS.has(event.name)) started.set(event.id, event.args);
+    if (event.type === "tool_start" && WRITING_TOOLS.has(event.name.toLowerCase())) started.set(event.id, event.args);
     if (event.type !== "tool_end" || event.isError) continue;
     const args = started.get(event.id);
     const raw = args?.path ?? args?.file_path;
-    if (typeof raw !== "string" || !raw || raw.startsWith("/")) continue;
-    const path = clean(raw);
+    // A cloud session names its files under its workspace root: `normalizePath` makes them workspace paths.
+    const named = typeof raw === "string" && raw ? normalizePath ? normalizePath(raw) : raw.startsWith("/") ? null : raw : null;
+    if (!named) continue;
+    const path = clean(named);
     if (changes.has(path) || (now && !sizes.has(path) && !hidden(path))) continue;
     changes.set(path, { path, size: sizes.get(path) ?? null, status: earlier.has(path) || attached.has(path) ? "changed" : before ? "new" : "changed" });
   }

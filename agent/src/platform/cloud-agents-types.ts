@@ -85,6 +85,8 @@ export interface CloudAgent {
   schedule: CloudSchedule | null;
   createdAt: string;
   updatedAt: string;
+  /** The agent's workspace directory: tool events name files by absolute path under it (null from an older server). */
+  workspaceRoot: string | null;
   /** Single-agent reads carry the text; the list carries only `hasInstructions` / `hasMemory`. */
   instructions?: string | null;
   memory?: string | null;
@@ -228,6 +230,7 @@ export function parseAgent(value: unknown): CloudAgent {
     hostOnline: v.hostOnline !== false, keepOn: v.keepOn, activeRunId: (v.activeRunId as string | null | undefined) ?? null,
     lastError: (v.lastError as string | null | undefined) ?? null, stoppedForCredits: v.stoppedForCredits === true, outOfCredits: v.outOfCredits === true,
     schedule: parseSchedule(v.schedule), createdAt: v.createdAt, updatedAt: v.updatedAt,
+    workspaceRoot: str(v.workspaceRoot) && v.workspaceRoot.startsWith("/") ? v.workspaceRoot.replace(/\/+$/, "") : null,
   };
   if (v.instructions !== undefined) agent.instructions = v.instructions as string | null;
   if (v.memory !== undefined) agent.memory = v.memory as string | null;

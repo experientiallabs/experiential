@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { CloudAgent, CloudTurn } from "../../../cloud-types.js";
+import type { Turn } from "../../../shared.js";
 import { formFor } from "../automations/schedule-form.js";
 import { cloudProblem, cloudState, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, steerDelivered, turnOf, workspacePath } from "./model.js";
 import { mergeEvents } from "./store.js";
+import { turnFileChanges } from "../chat/cards/turn-files.js";
 
 const agent = (change: Partial<CloudAgent> = {}): CloudAgent => ({
   agentId: "a1", sessionId: "s1", ownerUserId: "u1", name: "Digest", model: "claude-fable-5.1", desired: "running", process: null, container: "stopped",
-  hostOnline: true, keepOn: false, activeRunId: null, lastError: null, stoppedForCredits: false, outOfCredits: false, schedule: null, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...change,
+  hostOnline: true, keepOn: false, activeRunId: null, lastError: null, stoppedForCredits: false, outOfCredits: false, workspaceRoot: "/srv/cloud-agents/a1/work", schedule: null, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...change,
 });
 const base = formFor(undefined, "Europe/Amsterdam", Date.UTC(2026, 11, 24, 9));
 
@@ -97,10 +99,28 @@ describe("cloud sessions model", () => {
     expect(cloudProblem({ code: "unavailable", status: 404, message: "x" }).text).toBe("This cloud session no longer exists.");
   });
 
-  it("turns a tool's path into a workspace path", () => {
-    expect(workspacePath("/home/user/work/notes/today.md")).toBe("notes/today.md");
-    expect(workspacePath("./src/app.ts")).toBe("src/app.ts");
-    expect(workspacePath("/etc/passwd")).toBeNull();
-    expect(workspacePath("../up.txt")).toBeNull();
+  it("turns a tool's path into a workspace path under the agent's root, and nothing outside it", () => {
+    const root = "/srv/cloud-agents/a1/work";
+    expect(workspacePath(`${root}/notes/today.md`, root)).toBe("notes/today.md");
+    expect(workspacePath("./src/app.ts", root)).toBe("src/app.ts");
+    expect(workspacePath("/srv/cloud-agents/a2/work/secret.txt", root)).toBeNull();
+    expect(workspacePath("/home/user/work/notes.md", root)).toBeNull();
+    expect(workspacePath(`${root}/../up.txt`, root)).toBeNull();
+    expect(workspacePath(`${root}/notes.md`, null)).toBeNull();
+  });
+
+  it("lists a cloud turn's written files as workspace paths for the files card", () => {
+    const turn = { id: "r1", index: 0, events: [
+      { seq: 1, ts: 1, type: "run_start", runId: "r1", model: "m", prompt: "go", attachments: [], restored: false },
+      { seq: 2, ts: 2, type: "tool_start", id: "a", name: "write", args: { path: "/srv/cloud-agents/a1/work/notes/today.md" } },
+      { seq: 3, ts: 3, type: "tool_end", id: "a", name: "write", isError: false, output: "ok", durationMs: 1 },
+      { seq: 4, ts: 4, type: "tool_start", id: "b", name: "Edit", args: { file_path: "/srv/cloud-agents/a1/work/src/app.ts" } },
+      { seq: 5, ts: 5, type: "tool_end", id: "b", name: "Edit", isError: false, output: "ok", durationMs: 1 },
+      { seq: 6, ts: 6, type: "tool_start", id: "c", name: "write", args: { path: "/etc/hosts" } },
+      { seq: 7, ts: 7, type: "tool_end", id: "c", name: "write", isError: false, output: "ok", durationMs: 1 },
+    ] } as Turn;
+    expect(turnFileChanges(turn, undefined, (path) => workspacePath(path, "/srv/cloud-agents/a1/work")).map((file) => file.path)).toEqual(["notes/today.md", "src/app.ts"]);
+    // Without the cloud's paths, absolute paths stay out as before (a local chat's folder).
+    expect(turnFileChanges(turn, undefined)).toEqual([]);
   });
 });

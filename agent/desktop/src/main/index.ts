@@ -6,6 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { localeFor } from "../renderer/crew/locales/index.js";
 import { login } from "../../../src/auth/login.js";
+import { platformUrl } from "../../../src/auth/loopback.js";
 import { CREW_STOP_ALL_GRACE_MS, PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
@@ -285,7 +286,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       return chosen && !chosen.canceled && chosen.filePath ? chosen.filePath : null;
     },
     writeFile: (path, bytes) => writeFile(path, bytes),
-    openExternal: (url) => shell.openExternal(url) });
+    openExternal: (url) => shell.openExternal(url), platformUrl: platformUrl(desktopEnvironment(process.env)) });
   setCloudSessions(cloud);
   const cloudApi = cloud.api();
   for (const name of Object.keys(cloudApi) as (keyof typeof cloudApi)[]) handle(`desktop:cloud-${name}`, (...args: unknown[]) => (cloudApi[name] as (...values: unknown[]) => unknown)(...args));

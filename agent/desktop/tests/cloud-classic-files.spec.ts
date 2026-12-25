@@ -102,7 +102,7 @@ test("classic Files: nothing is read until Files is chosen; then browse, preview
 test("classic Files: a finished write or edit step's path opens Files at that file", async () => {
   await withCloud({ variant: "classic", before: digest }, async ({ page, cloud }) => {
     await open(page);
-    cloud.scriptNextRun(id(cloud), fileToolScript());
+    cloud.scriptNextRun(id(cloud), fileToolScript(id(cloud)));
     await sendCloud(page, "Write today's notes");
     await expect(chat(page).getByText("Notes written.")).toBeVisible({ timeout: 15_000 });
     // The transcript does not read any file by itself.
@@ -110,7 +110,10 @@ test("classic Files: a finished write or edit step's path opens Files at that fi
     // The finished turn's steps are folded: open them, then the path.
     await chat(page).getByText("Work completed").click();
     const paths = chat(page).locator(".tool-step-file");
+    // Inside the agent's workspace root: clickable; /tmp/scratch.txt (outside it) stays plain text.
     await expect(paths).toHaveCount(2);
+    await expect(chat(page).locator(".tool-step-target").filter({ hasText: "/tmp/scratch.txt" })).toHaveCount(1);
+    await expect(paths.filter({ hasText: "/tmp/scratch.txt" })).toHaveCount(0);
     await paths.filter({ hasText: "today.md" }).click();
     await expect(sheet(page)).toBeVisible();
     await expect(files(page)).toHaveAttribute("data-file", "notes/today.md");
@@ -124,6 +127,27 @@ test("classic Files: a finished write or edit step's path opens Files at that fi
     await paths.filter({ hasText: "README.md" }).click();
     await expect(files(page)).toHaveAttribute("data-file", "README.md");
     await expect(files(page).getByTestId("cloud-file-preview")).toHaveText("Hello from the cloud.");
+  });
+});
+
+test("classic Files: a finished turn's files card lists what it wrote, outside the folded steps, and opens Files at a file", async () => {
+  await withCloud({ variant: "classic", before: digest }, async ({ page, cloud }) => {
+    await open(page);
+    cloud.scriptNextRun(id(cloud), fileToolScript(id(cloud)));
+    await sendCloud(page, "Write today's notes");
+    await expect(chat(page).getByText("Notes written.")).toBeVisible({ timeout: 15_000 });
+    const card = chat(page).locator(".crew-turn-files");
+    await expect(card.first()).toBeVisible();
+    // The steps stay folded; the card is not inside them.
+    for (const path of await chat(page).locator(".tool-step-file").all()) await expect(path).toBeHidden();
+    await expect(card.first().locator(".crew-turn-file")).toHaveCount(2);
+    // No folder to show a cloud file in, and nothing read until a file is opened.
+    await expect(card.first().getByRole("button", { name: /Show .* in folder/ })).toHaveCount(0);
+    expect(fileCalls(cloud, id(cloud))).toEqual([]);
+    await card.first().locator(".crew-turn-file-name", { hasText: "today.md" }).click();
+    await expect(sheet(page)).toBeVisible();
+    await expect(files(page)).toHaveAttribute("data-file", "notes/today.md");
+    await expect(files(page).getByTestId("cloud-file-preview")).toHaveText(TODAY.trim());
   });
 });
 

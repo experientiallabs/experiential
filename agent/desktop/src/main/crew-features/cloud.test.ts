@@ -31,7 +31,7 @@ describe("Crew cloud bots run in the cloud", () => {
 
   async function cloudHost() {
     fake = await startFakeCloudAgents();
-    const sessions = new CloudSessions({ gateway: async () => ({ kind: "hosted", baseUrl: `${fake!.origin}/v1`, apiKey: "xpl_member" }), emit: () => {}, env: {}, backoffMs: 10 });
+    const sessions = new CloudSessions({ gateway: async () => ({ kind: "hosted", baseUrl: `${fake!.origin}/v1`, apiKey: "xpl_member" }), emit: () => {}, env: {}, platformUrl: "https://platform.test", backoffMs: 10 });
     setCloudSessions(sessions);
     const made = await sessions.api().create({ name: "Owl", model: "claude-fable-5.1" });
     if (!made.ok) throw new Error(made.error.message);
@@ -51,7 +51,7 @@ describe("Crew cloud bots run in the cloud", () => {
     expect(await cloud.holdSend!(plan, {} as never)).toBe(true);
     expect(fake!.requests.find((request) => request.method === "POST" && request.path.endsWith("/runs"))?.body).toEqual({ prompt: "Morning digest" });
     expect(await cloud.holdSend!({ ...plan, speaker: fakeBot("n", "Nova") }, {} as never)).toBe(false);
-    await expect(cloud.holdSend!({ ...plan, channel: { id: "ch" } } as unknown as CrewRunPlan, {} as never)).rejects.toThrow(/cannot answer in a channel/);
+    expect(() => cloud.holdSend!({ ...plan, channel: { id: "ch" } } as unknown as CrewRunPlan, {} as never)).toThrow(/cannot answer in a channel/);
   });
 
   it("gives other bots a tool that runs the cloud bot's turn in the cloud and returns its answer", async () => {

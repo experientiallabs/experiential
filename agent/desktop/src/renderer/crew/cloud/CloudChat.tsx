@@ -12,7 +12,8 @@ import { TurnView } from "../../components/TurnView.js";
 import { Dialog as UiDialog, IconButton, Menu, useMenu } from "../../ui/index.js";
 import { CloudFiles, openCloudFiles, takeFilesRequest, useFilesRequest } from "./files.js";
 import { useT } from "../locales/use-locale.js";
-import { cloudState, cloudStateWord, lastRunLine, scheduleSummary, turnOf } from "./model.js";
+import { cloudState, cloudStateWord, lastRunLine, scheduleSummary, turnOf, workspacePath } from "./model.js";
+import { TurnFiles } from "../chat/cards/TurnFiles.js";
 import { CloudMark, ProblemLine, whenText } from "./parts.js";
 import { useCloudMenu, type CloudMenuOptions } from "./menu.js";
 import { cloudCall, CloudError, loadCloud, loadEarlier, openSession, rememberAgent, sendToSession, steerLanded, useCloudSession, useCloudStore } from "./store.js";
@@ -126,8 +127,11 @@ export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
         </div> : <div className="space-y-10">{turns.map((entry, index) => {
           const { turn, unsupported } = turnOf(entry, index);
           return <div key={turn.id} data-cloud-run={turn.id}>
-            <TurnView turn={turn} running={entry.run.live} openPath={(path) => openCloudFiles(agent.agentId, path)} answer={(value) => { setPrompt(value); composer.current?.focus(); }} modelName={modelName}
+            <TurnView turn={turn} running={entry.run.live} openPath={(path) => openCloudFiles(agent.agentId, path)} filePath={(path) => workspacePath(path, agent.workspaceRoot)} answer={(value) => { setPrompt(value); composer.current?.focus(); }} modelName={modelName}
               latest={index === turns.length - 1 && !running} models={[]} retry={() => void send(entry.run.prompt)} switchModel={() => {}} openCredits={() => void window.desktop.openCredits()} />
+            {/* The files the turn wrote, outside the folded steps, as local turns show them; each opens Files at it. */}
+            {!entry.run.live && <div className="mt-4"><TurnFiles turn={turn} previous={index > 0 ? turnOf(turns[index - 1]!, index - 1).turn : undefined}
+              conversationId={agent.agentId} open={(path) => openCloudFiles(agent.agentId, path)} normalizePath={(path) => workspacePath(path, agent.workspaceRoot)} /></div>}
             {unsupported > 0 && <p className="mt-3 text-xs text-muted" data-testid="cloud-unsupported">{t("cloud.chat.unsupported", { count: unsupported })}</p>}
           </div>;
         })}</div>}

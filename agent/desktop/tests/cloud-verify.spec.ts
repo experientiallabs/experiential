@@ -16,7 +16,7 @@ test("classic: verification required keeps Make a cloud agent and New cloud sess
     const step = verifyStep(page);
     await expect(step).toBeVisible();
     await step.getByTestId("cloud-verify").click();
-    await expect.poll(() => openedUrls(app)).toEqual(["https://platform.experientiallabs.ai/credits"]);
+    await expect.poll(() => openedUrls(app)).toEqual(["https://platform.experientiallabs.ai/credits?add-card=1"]);
     // Cancel, and the sidebar's New cloud session leads to the same step.
     await step.getByRole("button", { name: "Cancel" }).click();
     await expect(step).toHaveCount(0);
@@ -65,7 +65,7 @@ test("Crew: verification required keeps New cloud bot, ⌘K and Move to cloud, a
     await runPaletteCommand(page, "New cloud bot");
     await expect(verifyStep(page).getByTestId("cloud-verify")).toBeVisible();
     await verifyStep(page).getByTestId("cloud-verify").click();
-    await expect.poll(() => openedUrls(app)).toEqual(["https://platform.experientiallabs.ai/credits"]);
+    await expect.poll(() => openedUrls(app)).toEqual(["https://platform.experientiallabs.ai/credits?add-card=1"]);
     await verifyStep(page).getByRole("button", { name: "Cancel" }).click();
 
     await localBot(page, "Juniper");
