@@ -11,7 +11,7 @@ function host(origin: string, key = "xpl_member_key", events: CloudEvent[] = [])
   let apiKey = key;
   sessions = new CloudSessions({
     gateway: async () => ({ kind: "hosted", baseUrl: `${origin}/v1`, apiKey }),
-    emit: (event) => events.push(event), env: {}, backoffMs: 10,
+    emit: (event) => events.push(event), env: {}, platformUrl: "https://platform.test", backoffMs: 10,
   });
   return { api: sessions.api(), events, setKey: (next: string) => { apiKey = next; } };
 }
@@ -32,10 +32,10 @@ describe("cloud sessions host", () => {
   });
 
   it("answers not_signed_in when there is no login, and the env origin wins", async () => {
-    const signedOut = new CloudSessions({ gateway: async () => { throw new Error("Sign in"); }, emit: () => {}, env: {} });
+    const signedOut = new CloudSessions({ gateway: async () => { throw new Error("Sign in"); }, emit: () => {}, env: {}, platformUrl: "https://platform.test" });
     expect(await signedOut.api().list()).toMatchObject({ ok: false, error: { code: "not_signed_in" } });
     fake = await startFakeCloudAgents();
-    sessions = new CloudSessions({ gateway: async () => ({ kind: "hosted", baseUrl: "http://127.0.0.1:1/v1", apiKey: "xpl_k" }), emit: () => {}, env: { [CLOUD_ORIGIN_ENV]: fake.origin } });
+    sessions = new CloudSessions({ gateway: async () => ({ kind: "hosted", baseUrl: "http://127.0.0.1:1/v1", apiKey: "xpl_k" }), emit: () => {}, env: { [CLOUD_ORIGIN_ENV]: fake.origin }, platformUrl: "https://platform.test" });
     expect(await sessions.api().capabilities()).toMatchObject({ ok: true, value: { enabled: true } });
   });
 
@@ -78,7 +78,7 @@ describe("cloud sessions host", () => {
     const opened: string[] = [];
     sessions = new CloudSessions({ gateway: async () => ({ kind: "hosted", baseUrl: `${fake!.origin}/v1`, apiKey: "xpl_member" }), emit: () => {}, env: {},
       saveTo: async (name) => `/tmp/saved-${name}`, writeFile: async (path, bytes) => { written.push({ path, bytes }); },
-      openExternal: async (url) => { opened.push(url); }, verificationUrl: "https://example.test/verify" });
+      openExternal: async (url) => { opened.push(url); }, platformUrl: "https://platform.test/" });
     const api = sessions.api();
     const made = await api.create({ name: "Files", model: "claude-fable-5.1" });
     if (!made.ok) throw new Error(made.error.message);
@@ -96,6 +96,6 @@ describe("cloud sessions host", () => {
     expect(written).toHaveLength(1);
     expect(await api.openFile(id, "missing.txt")).toMatchObject({ ok: false, error: { code: "not_found", status: 404 } });
     expect(await api.openVerification()).toEqual({ ok: true, value: null });
-    expect(opened).toEqual(["https://example.test/verify"]);
+    expect(opened).toEqual(["https://platform.test/credits?add-card=1"]);
   }, 15_000);
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { nextCronSlot } from "../testing/fake-cloud-agents-cron.js";
 import { type FakeCloudAgents, type FakeCloudAgentsOptions, startFakeCloudAgents } from "../testing/fake-cloud-agents.js";
 import { CloudAgentsClient, CloudAgentsError, recommendedModel, type CloudAgent, type CloudRunEvent } from "./cloud-agents.js";
+import { parseAgent } from "./cloud-agents-types.js";
 
 const KEY = "xpl_test_secret_1234567890";
 let fake: FakeCloudAgents | undefined;
@@ -177,6 +178,18 @@ describe("create, read, update, delete", () => {
     await client.remove(agent.agentId);
     const error = await refusalOf(client.get(agent.agentId));
     expect([error.status, error.code]).toEqual([404, "agent_not_found"]);
+  });
+});
+
+describe("workspace root", () => {
+  it("reads workspaceRoot from list and detail, and tolerates an older server without it", async () => {
+    const { client } = await setup();
+    const made = await client.create({ name: "Rooted", model: "claude-fable-5.1" });
+    expect(made.workspaceRoot).toBe(`/srv/cloud-agents/${made.agentId}/work`);
+    expect((await client.get(made.agentId)).workspaceRoot).toBe(made.workspaceRoot);
+    expect((await client.list())[0]!.workspaceRoot).toBe(made.workspaceRoot);
+    expect(parseAgent({ ...JSON.parse(JSON.stringify(made)), workspaceRoot: undefined }).workspaceRoot).toBeNull();
+    expect(parseAgent({ ...JSON.parse(JSON.stringify(made)), workspaceRoot: "/srv/x/work/" }).workspaceRoot).toBe("/srv/x/work");
   });
 });
 

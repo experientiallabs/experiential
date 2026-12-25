@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
-import { startFakeCloudAgents, type CloudAgentsRequest, type FakeCloudAgents, type FakeCloudAgentsOptions, type FakeRunStep } from "../../src/testing/fake-cloud-agents.js";
+import { fakeWorkspaceRoot, startFakeCloudAgents, type CloudAgentsRequest, type FakeCloudAgents, type FakeCloudAgentsOptions, type FakeRunStep } from "../../src/testing/fake-cloud-agents.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { MODELS } from "./crew-helpers.js";
 
@@ -213,12 +213,16 @@ export const fileCalls = (cloud: FakeCloudAgents, agentId: string): CloudAgentsR
   cloud.requests.filter((request) => request.method === "GET" && request.path.startsWith(`/api/cloud-agents/${agentId}/files`));
 
 /** Tool steps that wrote and edited a file in the workspace (absolute and `file_path` spellings). */
-export function fileToolScript(): FakeRunStep[] {
+/** A turn writing two files inside the agent's workspace root and one outside it (never clickable). */
+export function fileToolScript(agentId: string): FakeRunStep[] {
+  const root = fakeWorkspaceRoot(agentId);
   return [
-    { type: "tool_start", id: "w1", name: "write", args: { path: "/home/user/work/notes/today.md", content: "# Today\n" } },
+    { type: "tool_start", id: "w1", name: "write", args: { path: `${root}/notes/today.md`, content: "# Today\n" } },
     { type: "tool_end", id: "w1", name: "write", isError: false, output: "Wrote notes/today.md", durationMs: 3 },
-    { type: "tool_start", id: "e1", name: "edit", args: { file_path: "/home/user/work/README.md", old_string: "a", new_string: "b" } },
+    { type: "tool_start", id: "e1", name: "edit", args: { file_path: `${root}/README.md`, old_string: "a", new_string: "b" } },
     { type: "tool_end", id: "e1", name: "edit", isError: false, output: "Edited README.md", durationMs: 3 },
+    { type: "tool_start", id: "w2", name: "write", args: { path: "/tmp/scratch.txt", content: "x" } },
+    { type: "tool_end", id: "w2", name: "write", isError: false, output: "Wrote /tmp/scratch.txt", durationMs: 3 },
     { type: "text", delta: "Notes written." },
     { type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 0 },
   ];

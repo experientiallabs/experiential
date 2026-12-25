@@ -232,9 +232,13 @@ function scheduleView(agent: FakeAgent, nowMs: number): Record<string, unknown> 
   return { ...shape, prompt: s.prompt, enabled: s.enabled, nextAt: nextAt === null ? null : iso(nextAt), lastRun };
 }
 
+/** The agent's workspace on its machine, as the platform names it (`/srv/cloud-agents/<agentId>/work`). */
+export const fakeWorkspaceRoot = (agentId: string): string => `/srv/cloud-agents/${agentId}/work`;
+
 function agentView(agent: FakeAgent, single: boolean): Record<string, unknown> {
   const view: Record<string, unknown> = {
     agentId: agent.agentId, sessionId: agent.sessionId, ownerUserId: FAKE_OWNER_USER_ID, name: agent.name, model: agent.model,
+    workspaceRoot: fakeWorkspaceRoot(agent.agentId),
     desired: agent.desired, process: agent.process, container: agent.container, hostOnline: agent.hostOnline, keepOn: agent.keepOn,
     activeRunId: agent.activeRunId, lastError: agent.lastError, stoppedForCredits: agent.stoppedForCredits, outOfCredits: agent.outOfCredits,
     schedule: scheduleView(agent, Date.now()), createdAt: iso(agent.createdAt), updatedAt: iso(agent.updatedAt),

@@ -150,13 +150,18 @@ export function steerDelivered(turns: readonly CloudTurn[], runId: string, text:
   return !!turn?.events.some((event) => event.type === "user_message" && event.text.trim() === text.trim());
 }
 
-/** The cloud workspace's root on the agent's machine; a tool may name a file under it in full. */
-const WORK_DIR = "/home/user/work/";
-/** A tool's path as the Files routes take it (relative to the workspace), or null for one outside it. */
-export function workspacePath(path: string): string | null {
+/**
+ * A tool's path as the Files routes take it (relative to the workspace), or null for one they cannot
+ * open: tool events name files by absolute path under the agent's `workspaceRoot`, which is stripped;
+ * an absolute path outside it (or any absolute path when the root is unknown) is not the workspace's.
+ */
+export function workspacePath(path: string, root: string | null): string | null {
   let value = path.trim().replace(/\\/g, "/");
-  if (value.startsWith(WORK_DIR)) value = value.slice(WORK_DIR.length);
+  if (value.startsWith("/")) {
+    if (!root || !value.startsWith(`${root}/`)) return null;
+    value = value.slice(root.length + 1);
+  }
   value = value.replace(/^(\.\/)+/, "");
-  if (!value || value.startsWith("/") || value.split("/").includes("..")) return null;
+  if (!value || value.split("/").includes("..")) return null;
   return value;
 }

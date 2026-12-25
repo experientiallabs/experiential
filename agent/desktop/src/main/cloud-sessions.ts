@@ -15,8 +15,8 @@ import type { CloudApi, CloudEvent, CloudFailure, CloudResult } from "../cloud-t
 
 /** Overrides the platform origin the cloud agents API is read from (tests, a staff preview). */
 export const CLOUD_ORIGIN_ENV = "EXP_CODE_DESKTOP_CLOUD_ORIGIN";
-/** Where an organization verifies a card (the platform's credits page holds the card verification). */
-export const CARD_VERIFICATION_URL = "https://platform.experientiallabs.ai/credits";
+/** The platform page that opens the card verification step straight away, on a platform origin. */
+export const cardVerificationUrl = (platform: string): string => `${platform.replace(/\/+$/, "")}/credits?add-card=1`;
 /** How often the list is read while nothing is changing, and while something is waking or working. */
 const IDLE_POLL_MS = 30_000;
 const BUSY_POLL_MS = 2_000;
@@ -32,8 +32,8 @@ export interface CloudSessionsOptions {
   writeFile?(path: string, bytes: Uint8Array): Promise<void>;
   /** Opens a URL in the browser (the platform's card verification). */
   openExternal?(url: string): Promise<void>;
-  /** Where the card verification lives (tests point it elsewhere). */
-  verificationUrl?: string;
+  /** The platform origin the app signs in with (`EXP_PLATFORM_URL`), where the card verification lives. */
+  platformUrl: string;
   /** Stream reconnect backoff (tests shorten it). */
   backoffMs?: number;
   log?(message: string): void;
@@ -246,7 +246,7 @@ export class CloudSessions {
         return target;
       }),
       openVerification: () => result(async () => {
-        await this.options.openExternal?.(this.options.verificationUrl ?? CARD_VERIFICATION_URL);
+        await this.options.openExternal?.(cardVerificationUrl(this.options.platformUrl));
         return null;
       }),
       watch: (agentId, runId, after) => result(async () => {

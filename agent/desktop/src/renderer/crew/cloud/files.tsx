@@ -8,7 +8,6 @@ import { ArrowLeft, Check, Download, File, Folder } from "lucide-react";
 import type { CloudFileEntry, CloudFileList, CloudFilePreview } from "../../../cloud-types.js";
 import { IconButton } from "../../ui/index.js";
 import { currentLocale, useT } from "../locales/use-locale.js";
-import { workspacePath } from "./model.js";
 import { ProblemLine } from "./parts.js";
 import { cloudCall, CloudError, rememberAgent } from "./store.js";
 
@@ -16,8 +15,9 @@ import { cloudCall, CloudError, rememberAgent } from "./store.js";
 export interface FilesRequest { agentId: string; path: string | null; at: number }
 let request: FilesRequest | null = null;
 const listeners = new Set<() => void>();
+/** Opens a session's Files; `path` is a workspace path (see `workspacePath`). */
 export function openCloudFiles(agentId: string, path: string | null = null): void {
-  request = { agentId, path: path === null ? null : workspacePath(path) ?? path, at: Date.now() };
+  request = { agentId, path, at: Date.now() };
   for (const listener of listeners) listener();
 }
 const handled = new Set<number>();

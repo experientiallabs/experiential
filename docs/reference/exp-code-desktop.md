@@ -272,6 +272,15 @@ a 404 reads as disabled). Everything else stays hidden: no group, no menu item, 
 - Create actions show only when the key may create (`canCreate`); the list always shows. With a
   price per container minute, the create dialog, Keep on and the schedule say "about N credits a
   minute while running", and "sleeps after N minutes idle" from `idleStopSeconds`.
+- **Files**: a session's workspace lives on its machine, and reading it wakes a sleeping machine
+  (billed), so nothing is read until the person opens Files (the classic session menu, the Crew
+  panel's Files tab). Browse, preview text or a picture, and download; every copy is checked against
+  its sha256 before it is shown or saved. A finished turn's files card (the one local turns show)
+  lists what it wrote, and file paths under the agent's `workspaceRoot` open Files at that file;
+  paths outside it stay plain text.
+- **Card verification**: when the organization has no verified card, every create action leads to
+  one step, "Verify a card to create cloud agents.", which opens `<platform>/credits?add-card=1`
+  and reads capabilities again when the window regains focus.
 - **First run**: "How do you want to start?" offers "Make a cloud agent" with early access.
 
 The app uses the signed-in member's key (`Bearer xpl_...`); the key and every stream stay in the

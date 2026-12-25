@@ -31,7 +31,7 @@ describe("Crew cloud bots run in the cloud", () => {
 
   async function cloudHost() {
     fake = await startFakeCloudAgents();
-    const sessions = new CloudSessions({ gateway: async () => ({ kind: "hosted", baseUrl: `${fake!.origin}/v1`, apiKey: "xpl_member" }), emit: () => {}, env: {}, backoffMs: 10 });
+    const sessions = new CloudSessions({ gateway: async () => ({ kind: "hosted", baseUrl: `${fake!.origin}/v1`, apiKey: "xpl_member" }), emit: () => {}, env: {}, platformUrl: "https://platform.test", backoffMs: 10 });
     setCloudSessions(sessions);
     const made = await sessions.api().create({ name: "Owl", model: "claude-fable-5.1" });
     if (!made.ok) throw new Error(made.error.message);

@@ -59,7 +59,7 @@ test("Crew Files: a finished tool step's file path opens the panel's Files tab a
     await cloudBot(page);
     const agentId = agentNamed(cloud, NAME).agentId;
     cloud.setFiles(agentId, { "README.md": "Hello from the cloud.\n", "notes/today.md": TODAY });
-    cloud.scriptNextRun(agentId, fileToolScript());
+    cloud.scriptNextRun(agentId, fileToolScript(agentId));
     await sendCloud(page, "Write today's notes");
     await expect(chat(page).getByText("Notes written.")).toBeVisible({ timeout: 15_000 });
     expect(fileCalls(cloud, agentId)).toEqual([]);
