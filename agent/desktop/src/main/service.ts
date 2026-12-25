@@ -128,6 +128,14 @@ export const RUNNER_EXITED = "runner_exited";
  * How a runner died, for its turn's ending, or null when it ended as expected: a clean exit, a stop the
  * person asked for, or the app closing.
  */
+/** How much of a runner's error output is kept for the Details of a turn it ended by dying. */
+const STDERR_TAIL = 2_000;
+/** A died runner's message with the last lines it wrote to its error output, credential-shaped text scrubbed. */
+export function runnerDiedWith(died: string | null, stderr: string): string | null {
+  if (!died) return null;
+  const tail = scrubSecrets(stderr.slice(-STDERR_TAIL)).text.trim().split("\n").slice(-12).join("\n");
+  return tail ? `${died}\n${tail}` : died;
+}
 export function runnerDied(exit: { code: number | null; signal: NodeJS.Signals | null } | undefined, expected: boolean): string | null {
   if (expected || !exit) return null;
   if (exit.signal) return `The runner process ended on ${exit.signal}.`;
@@ -153,6 +161,8 @@ interface ActiveRun {
   warm?: boolean;
   /** Steering messages written to the inbox that the runner has not acknowledged yet, by request id. */
   steers: Map<string, (delivered: boolean) => void>;
+  /** The last of the runner's error output, for the Details of a turn it ended by dying. */
+  stderrTail: string[];
   /** How the runner process ended (its exit code or the signal that ended it), once it has. */
   exit?: { code: number | null; signal: NodeJS.Signals | null };
 }
@@ -440,8 +450,9 @@ export class DesktopService {
         if (platformToolsEnabled(this.env)) args.push("--platform-tools");
         for (const path of skills) args.push("--skill", path);
         for (const name of this.skills.hiddenBuiltins()) args.push("--without-skill", name);
+        // Its error output is kept (the last few lines only, scrubbed) so a runner that dies says why in Details.
         child = spawn(this.executable, args, {
-          cwd: workspace, env, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
+          cwd: workspace, env, detached: true, stdio: ["ignore", "ignore", "pipe", "ipc"],
         });
       } catch (error) {
         conversation.runs = conversation.runs.filter((entry) => entry !== runId);
@@ -451,7 +462,10 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { warm: additions?.warm === true, ...additions?.retryOf ? { retryOf: additions.retryOf } : {}, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, steers: new Map(), child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const stderrTail: string[] = [];
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => { stderrTail.push(chunk); while (stderrTail.join("").length > STDERR_TAIL && stderrTail.length > 1) stderrTail.shift(); });
+      const run: ActiveRun = { stderrTail, warm: additions?.warm === true, ...additions?.retryOf ? { retryOf: additions.retryOf } : {}, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, steers: new Map(), child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       // A bot that chose its tools by name gets exactly those; otherwise big connectors are reached through search (connector-menu.ts).
       const explicitToolSelection = Boolean(additions?.toolPolicy?.allow);
       // Long results are kept in the conversation's folder for tool_result_read, which every run gets.
@@ -637,7 +651,7 @@ export class DesktopService {
         }
         // A runner that died on its own (not stopped by the person, not closed with the app) says how,
         // so the turn's ending reads as a crash and not as an app restart.
-        const died = runnerDied(run.exit, Boolean(run.stopTimer) || this.closed);
+        const died = runnerDiedWith(runnerDied(run.exit, Boolean(run.stopTimer) || this.closed), run.stderrTail.join(""));
         if (died) events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "error", code: RUNNER_EXITED, message: died });
         events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
         // The same scrub the runner's own log applies: no credential-shaped text on disk.

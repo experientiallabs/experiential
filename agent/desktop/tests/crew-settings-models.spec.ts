@@ -69,10 +69,12 @@ test("Crew settings: helper and backup models, page scope lines, a page that fai
     let before = gateway.completions().length;
     gateway.script([{ text: '{"choice":"__lead__","probability":0.9}' }, { text: "Lead answers." }]);
     await say(page, "anything new?");
+    // The routing request (it lists the "__everyone__" choice); a title request may land beside it. It is
+    // waited for itself: "idle" alone can pass before the round has started on a busy machine.
+    const routerRequest = () => gateway.completions().slice(before).find((body) => JSON.stringify(body.messages).includes("__everyone__"));
+    await expect.poll(() => routerRequest()?.model, { timeout: 30_000 }).toBe("experiential-large");
+    await expect(page.getByText("Lead answers.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
-    // The routing request (it lists the "__everyone__" choice); a title request may land beside it.
-    const router = gateway.completions().slice(before).find((body) => JSON.stringify(body.messages).includes("__everyone__"));
-    expect(router?.model).toBe("experiential-large");
 
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
