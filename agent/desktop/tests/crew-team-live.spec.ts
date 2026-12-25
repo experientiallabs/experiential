@@ -204,9 +204,14 @@ test("Crew channels: the members editor refuses a stale save and gives focus bac
     const composer = page.getByRole("textbox", { name: "Start a thread" });
     await composer.fill("A new topic");
     await composer.press("Enter");
+    // The new thread opens at once (in place of the list in a narrow window); back on the list, the filter is All again.
+    const thread = page.getByRole("region", { name: /^Thread: / });
+    await expect(thread.getByText("On it.")).toBeVisible({ timeout: 30_000 });
+    await idle(page);
+    const back = thread.getByRole("button", { name: /^Back to / });
+    if (await back.count()) await back.click();
     await expect(filter.getByRole("radio", { name: "All" })).toHaveAttribute("aria-checked", "true");
     await expect(list.getByRole("listitem")).toHaveCount(4, { timeout: 30_000 });
-    await idle(page);
   });
 });
 
