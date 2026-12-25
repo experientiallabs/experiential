@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -415,6 +416,27 @@ class FlakyReleaseLedger(MemoryLedger):
         super().release_line(job=job, line=line, reason=reason)
 
 
+class UnreadableStore(MemoryStore):
+    """In-memory store whose persistence and read-back both fail."""
+
+    def create_job(self, *, job: BatchJob) -> None:
+        """Fail the way a locked database does."""
+        raise RuntimeError("database is locked")
+
+    def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:
+        """Fail every read-back."""
+        raise RuntimeError("database is locked")
+
+
+class CommittingFailingStore(MemoryStore):
+    """In-memory store that persists the job and then fails the call."""
+
+    def create_job(self, *, job: BatchJob) -> None:
+        """Commit the job, then fail the way a lost acknowledgement does."""
+        super().create_job(job=job)
+        raise RuntimeError("connection reset after commit")
+
+
 def _engine_over_store(store: MemoryStore, ledger: MemoryLedger) -> BatchEngine:
     """Compose one engine over a chosen store and ledger."""
     client = ScriptedClient(
@@ -461,6 +483,58 @@ def test_store_failure_keeps_releasing_after_one_release_raises() -> None:
         )
     assert ledger.attempts == ["a", "b"]
     assert ledger.released == [("b", "submit_failed")]
+
+
+def test_a_store_failure_after_the_write_keeps_the_reservations() -> None:
+    """A job the store kept despite raising must keep the holds it reserved."""
+    ledger = MemoryLedger()
+    store = CommittingFailingStore()
+    engine = _engine_over_store(store, ledger)
+    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
+    job = engine.submit(
+        organization_id="org_a",
+        identity_id="id_a",
+        input_file_id=file_id,
+        endpoint="/v1/chat/completions",
+    )
+    assert job.batch_id in store.jobs
+    assert ledger.released == []
+
+
+def test_an_unreadable_store_keeps_the_reservations_and_fails_the_submit() -> None:
+    """A store that cannot be read back cannot prove the job is gone."""
+    ledger = MemoryLedger()
+    engine = _engine_over_store(UnreadableStore(), ledger)
+    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
+    with pytest.raises(BatchSubmitError) as raised:
+        engine.submit(
+            organization_id="org_a",
+            identity_id="id_a",
+            input_file_id=file_id,
+            endpoint="/v1/chat/completions",
+        )
+    assert raised.value.code == "internal_error"
+    assert ledger.released == []
+
+
+def test_a_store_failure_logs_the_cause_it_hides_from_the_caller(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The stable internal error must not lose what the store reported."""
+    ledger = MemoryLedger()
+    engine = _engine_over_store(FailingStore(), ledger)
+    file_id = _upload(engine, [_chat_line("a")])
+    with (
+        caplog.at_level(logging.ERROR, logger="exp.runtime.gateway.batch.engine"),
+        pytest.raises(BatchSubmitError),
+    ):
+        engine.submit(
+            organization_id="org_a",
+            identity_id="id_a",
+            input_file_id=file_id,
+            endpoint="/v1/chat/completions",
+        )
+    assert "database is locked" in caplog.text
 
 
 def test_poller_submits_polls_and_settles_idempotently() -> None:
