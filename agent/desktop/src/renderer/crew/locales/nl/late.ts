@@ -806,6 +806,7 @@ export const nlLate: Record<string, string> = {
   "onboard.server.turnOn": "Aanzetten",
   "onboard.server.giveAccess": "Toegang geven",
   "onboard.routing.timedOut": "Automatisch kiezen duurde te lang, dus de leider antwoordde",
+  "onboard.thread.slow": "De thread ging niet op tijd open. Je tekst staat nog in het vak.",
   // End of onboarding fixes.
   "cloud.state.sleeping": "Slaapt",
   "cloud.state.waking": "Wordt wakker",

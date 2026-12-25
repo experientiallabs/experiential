@@ -14,6 +14,14 @@ import { change, openThreadOf, threadActions, useTurnLimit } from "./thread-acti
 import { ThreadView, TitleField } from "./thread-view.js";
 import { useT } from "../../locales/use-locale.js";
 
+/** How long making a thread may take before the feed says it did not open (the text stays in the box). */
+export const THREAD_CREATE_TIMEOUT_MS = 10_000;
+class TimedOut extends Error {}
+const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> => new Promise<T>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new TimedOut()), ms);
+  promise.then((value) => { clearTimeout(timer); resolve(value); }, (error: unknown) => { clearTimeout(timer); reject(error); });
+});
+
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 function FeedRow({ view, channel, thread, open, opened, defaultMinutes }: {
@@ -108,18 +116,34 @@ export function RoomFeed({ view }: { view: CrewView }) {
   const marks = useOffscreenMarks(list, [loaded.length, threads === null, open]);
   const archived = loaded.filter((thread) => thread.archivedAt).length;
   const beside = fitsBeside(width);
+  // A thread that could not start: why, in one line, and the thread its message is for when the thread itself opened.
+  const [failed, setFailed] = useState<{ text: string; into?: string } | null>(null);
+  /**
+   * Starts a thread in two steps: make it (bounded: a create that does not come back in time says so) and
+   * open it, then send the line into it through the channel's own send, whose queue and progress the open
+   * thread shows. The typed text goes back into the box whenever a step fails; nothing fails silently.
+   */
   async function start() {
     const text = draft;
     if (!text.trim()) return;
-    setDraft("");
+    const into = failed?.into;
+    setDraft(""); setFailed(null);
     setPinnedOnly(false);
-    try {
-      const made = await roomsApi.newThread(channel.id, text);
+    let conversationId = into;
+    if (!conversationId) {
+      try { conversationId = (await withTimeout(roomsApi.newThread(channel.id), THREAD_CREATE_TIMEOUT_MS)).conversationId; }
+      catch (error) {
+        setDraft((current) => current || text);
+        setFailed({ text: error instanceof TimedOut ? t("onboard.thread.slow") : problem(error) ? t("teams.feed.startFailedWith", { problem: problem(error) }) : t("teams.feed.startFailed") });
+        return;
+      }
       reloadThreads(channel.id);
-      setOpen(made.conversationId);
-    } catch (error) {
+      setOpen(conversationId);
+    }
+    try { await window.desktop.crew.send({ kind: "channel", id: channel.id, thread: conversationId }, text); reloadThreads(channel.id); }
+    catch (error) {
       setDraft((current) => current || text);
-      view.report(problem(error) ? t("teams.feed.startFailedWith", { problem: problem(error) }) : t("teams.feed.startFailed"));
+      setFailed({ into: conversationId, text: problem(error) ? t("teams.feed.startFailedWith", { problem: problem(error) }) : t("teams.feed.startFailed") });
     }
   }
   const feed = <div className="crew-feed" style={beside && open ? { flexBasis: "max(420px, 45%)" } : undefined}>
@@ -143,6 +167,8 @@ export function RoomFeed({ view }: { view: CrewView }) {
       <MentionMenu chat={{ kind: "channel", id: channel.id }} view={view} input={input} value={draft} setValue={setDraft} />
       <ChatComposer inputRef={input} value={draft} onChange={setDraft} onSubmit={() => void start()} running={false} rows={1} size="compact"
         sendDisabled={!draft.trim() || !view.state.connected} placeholder={t("teams.feed.composer")} ariaLabel={t("teams.feed.startThread")} testId="feed-composer" />
+      {failed && <p role="alert" className="crew-feed-problem">{failed.text}{" "}
+        <button type="button" className="crew-room-link" disabled={!draft.trim()} onClick={() => void start()}>{t("classic.settings.servers.tryAgain")}</button></p>}
     </div>
   </div>;
   return <div ref={frame} className="crew-feed-frame">
