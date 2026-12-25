@@ -1269,6 +1269,7 @@ def test_surface_migration_preserves_requests_attempts_and_constraints(
                 None,
                 None,
                 None,
+                *(None for _ in range(4)),  # v36: frozen image-output and 12-hour write rates
             )
         surviving = migrated.execute(
             "SELECT api_surface FROM gateway_requests WHERE request_id = 'req-1'"

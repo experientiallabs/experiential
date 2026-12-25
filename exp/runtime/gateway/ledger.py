@@ -68,7 +68,7 @@ from exp.runtime.gateway.ledger_valuation import (
     billed_unit_columns,
     budget_settlement_nano_usd,
     frozen_usage_cost,
-    image_input_rates,
+    image_and_write_rates,
     observed_usage_cost,
     optional_int,
     usage_source_label,
@@ -374,24 +374,24 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             INSERT INTO gateway_attempts (
                 attempt_id, request_id, organization_id, attempt_ordinal, route_depth,
                 deployment_id, provider, exact_model_id, pool_id, catalog_sha256,
-                billing_source,
-                pricing_source, pricing_effective_at,
+                billing_source, pricing_source, pricing_effective_at,
                 input_rate, cached_input_rate, cache_creation_input_rate,
                 cache_creation_1h_input_rate, output_rate, reasoning_rate,
                 long_context_threshold_tokens, long_context_input_rate,
                 long_context_cached_input_rate, long_context_cache_creation_input_rate,
                 long_context_cache_creation_1h_input_rate,
                 long_context_output_rate, long_context_reasoning_rate,
-                route_reason, fallback_reason,
-                dispatch_reason, preferred_deployment_id,
+                route_reason, fallback_reason, dispatch_reason, preferred_deployment_id,
                 preferred_input_rate, preferred_cached_input_rate,
                 preferred_cache_creation_input_rate, preferred_cache_creation_1h_input_rate,
                 preferred_output_rate, preferred_reasoning_rate, unit_prices,
-                image_input_rate, long_context_image_input_rate,
-                state, started_at, budget_period_start, budget_reserved_nano_usd
+                image_input_rate, long_context_image_input_rate, image_output_rate,
+                long_context_image_output_rate, cache_creation_12h_input_rate,
+                long_context_cache_creation_12h_input_rate, state, started_at,
+                budget_period_start, budget_reserved_nano_usd
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 'dispatched', ?, ?, ?
             )
             """,
@@ -443,7 +443,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
                 if preferred_prices is None
                 else preferred_prices.reasoning_nano_usd_per_million_tokens,
                 None if prices.units is None else prices.units.model_dump_json(),
-                *image_input_rates(prices),
+                *image_and_write_rates(prices),
                 utc_text(now),
                 period_start,
                 maximum_cost_nano_usd,
@@ -566,9 +566,8 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
         )
         row = connection.execute(
             """
-            SELECT request_id, state, input_rate, cached_input_rate,
+            SELECT request_id, state, input_rate, cached_input_rate, output_rate, reasoning_rate,
                    cache_creation_input_rate, cache_creation_1h_input_rate,
-                   output_rate, reasoning_rate,
                    long_context_threshold_tokens, long_context_input_rate,
                    long_context_cached_input_rate, long_context_cache_creation_input_rate,
                    long_context_cache_creation_1h_input_rate, long_context_output_rate,
@@ -576,8 +575,9 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
                    preferred_deployment_id, preferred_input_rate,
                    preferred_cached_input_rate, preferred_output_rate,
                    preferred_cache_creation_input_rate, preferred_cache_creation_1h_input_rate,
-                   preferred_reasoning_rate, unit_prices, image_input_rate,
-                   long_context_image_input_rate,
+                   preferred_reasoning_rate, unit_prices, image_input_rate, image_output_rate,
+                   long_context_image_input_rate, long_context_image_output_rate,
+                   cache_creation_12h_input_rate, long_context_cache_creation_12h_input_rate,
                    (SELECT api_surface FROM gateway_requests
                     WHERE request_id = gateway_attempts.request_id) AS api_surface
             FROM gateway_attempts WHERE attempt_id = ?

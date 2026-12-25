@@ -11,12 +11,13 @@ from pathlib import Path
 
 from exp.common.sqlite.connection import connect_database
 from exp.runtime.gateway.sqlite.cache_write_migration import migrate_cache_write
+from exp.runtime.gateway.sqlite.frozen_rate_migration import FROZEN_RATE_MIGRATION
 from exp.runtime.gateway.sqlite.nano_usd_migration import (
     NanoUsdMigrationError,
     migrate_money_to_nano_usd,
 )
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 
 
 class GatewaySchemaError(RuntimeError):
@@ -831,6 +832,7 @@ _MIGRATIONS: dict[int, tuple[MigrationStep, ...]] = {
         "CREATE TABLE gateway_schema_refresh_v35 (noop INTEGER) STRICT",
         "DROP TABLE gateway_schema_refresh_v35",
     ),
+    36: FROZEN_RATE_MIGRATION,  # frozen image-output and 12-hour cache-write token rates
     24: (  # plan sign-in kind: part of the connection identity digest, so it rides the revision
         "ALTER TABLE provider_connection_revisions ADD COLUMN subscription TEXT "
         "CHECK (subscription IN ('chatgpt', 'anthropic'))",

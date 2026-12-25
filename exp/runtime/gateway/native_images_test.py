@@ -498,3 +498,83 @@ def test_an_xai_edit_refuses_a_mask_by_name(tmp_path: Path) -> None:
     )
     error = _edit_error(control, raw_key, {"prompt": "x"}, {"image": _PNG, "mask": _PNG})
     assert error["param"] == "mask"
+
+
+def _settled_cost(control: NativeControlPlane, raw_key: str, usage: JsonObject) -> int:
+    """Admit one generation, settle it with ``usage``, and read the attempt's cost."""
+    admission = _admit(control, raw_key, {"model": "coding", "prompt": "a cat"})
+    request_id = str(admission["request_id"])
+    started = json.loads(
+        control.start_attempt(json.dumps({"request_id": request_id, "attempt_ordinal": 0}))
+    )
+    settled = control.settle(
+        json.dumps(
+            {
+                "request_id": request_id,
+                "attempt_id": started["attempt_id"],
+                "outcome": "completed",
+                "usage": usage,
+                "tool_names": [],
+                "failure": None,
+            }
+        )
+    )
+    assert settled == "{}"
+    ledger = cast("SQLiteAttemptLedger", control._components.ledger)  # noqa: SLF001
+    with sqlite3.connect(ledger.database_path) as connection:
+        row = connection.execute(
+            "select estimated_cost_nano_usd from gateway_attempts where request_id = ?",
+            (request_id,),
+        ).fetchone()
+    return int(row[0])
+
+
+def test_settlement_prices_generated_image_tokens_at_the_image_output_rate(
+    tmp_path: Path,
+) -> None:
+    """A card's image-output rate prices the image subset of the output, as reserved."""
+    control, raw_key = _edit_plane(
+        tmp_path,
+        prices=GatewayTokenPrices(
+            input_nano_usd_per_million_tokens=300_000_000,
+            output_nano_usd_per_million_tokens=2_500_000_000,
+            image_output_nano_usd_per_million_tokens=30_000_000_000,
+        ),
+    )
+    cost = _settled_cost(
+        control,
+        raw_key,
+        {"input_tokens": 10, "output_tokens": 1300, "image_output_tokens": 1290},
+    )
+    # Text input at $0.30/M, text output at $2.50/M, image output at $30/M.
+    assert cost == (10 * 300_000_000 + 10 * 2_500_000_000 + 1290 * 30_000_000_000) // 1_000_000
+
+
+def test_settlement_prices_twelve_hour_cache_writes_at_the_authored_rate(
+    tmp_path: Path,
+) -> None:
+    """An authored 12-hour write rate wins over the 2.5x-input default at settlement."""
+    control, raw_key = _edit_plane(
+        tmp_path,
+        prices=GatewayTokenPrices(
+            input_nano_usd_per_million_tokens=2_000_000_000,
+            cached_input_nano_usd_per_million_tokens=200_000_000,
+            cache_creation_input_nano_usd_per_million_tokens=2_000_000_000,
+            cache_creation_1h_input_nano_usd_per_million_tokens=2_000_000_000,
+            cache_creation_12h_input_nano_usd_per_million_tokens=6_000_000_000,
+            output_nano_usd_per_million_tokens=8_000_000_000,
+        ),
+    )
+    cost = _settled_cost(
+        control,
+        raw_key,
+        {
+            "input_tokens": 5000,
+            "cached_input_tokens": 0,
+            "cache_creation_input_tokens": 5000,
+            "cache_creation_1h_input_tokens": 0,
+            "cache_creation_12h_input_tokens": 5000,
+            "output_tokens": 0,
+        },
+    )
+    assert cost == 5000 * 6_000_000_000 // 1_000_000
