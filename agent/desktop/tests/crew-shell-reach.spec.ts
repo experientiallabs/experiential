@@ -175,6 +175,8 @@ test("Crew shell bugs: thread links open the thread, menu Find stays out from be
     const find = page.getByRole("textbox", { name: "Find in this conversation" });
     await clickMenu(app, "Find");
     await expect(find).toBeVisible();
+    // Escape closes the bar from its field; on a slow machine the field takes focus a moment after it shows.
+    await expect(find).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(find).toHaveCount(0);
     await newFromMenu(page, "New bot");

@@ -203,7 +203,9 @@ for (const variant of ["crew", "classic"] as const) for (const kind of ["clean",
       const ask = page.getByRole("dialog", { name: "Ask your AI" });
       await walk.click(ask.getByRole("button", { name: "Copy prompt" }));
       // The prompt names the apps the app can connect, so an assistant can pick from them.
-      expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toMatch(/notion, .*slack/);
+      await expect(ask.getByRole("button", { name: "Copied" })).toBeVisible();
+      // (Read from the app, not the system clipboard, which other programs on this computer share.)
+      expect(await page.evaluate(() => window.desktop.setup.prompt())).toMatch(/notion, .*slack/);
       await walk.fill(ask.getByRole("textbox", { name: "Its answer" }), answer, "pasted");
       await walk.click(ask.getByRole("button", { name: "Review" }));
       const review = page.getByRole("dialog", { name: "Review what comes in" });
