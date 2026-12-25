@@ -150,8 +150,8 @@ test("Crew chat slots: a room's one-line empty state, /schedule in the slash men
     await shot(page, "slash-schedule-light");
     await row.click();
     await expect(box(page)).toHaveValue(/^\/schedule ?$/);
-    await box(page).fill("/schedule Post the standup notes");
-    await expect(box(page)).toHaveValue("/schedule Post the standup notes");
+    // Picking the row re-renders the box; a fill made in that moment can be dropped: fill until it holds.
+    await expect(async () => { await box(page).fill("/schedule Post the standup notes"); await expect(box(page)).toHaveValue("/schedule Post the standup notes", { timeout: 500 }); }).toPass({ timeout: 10_000 });
     await expect(menu).toHaveCount(0);
     await box(page).press("Enter");
     const dialog = page.getByRole("dialog", { name: "Schedule a message" });
