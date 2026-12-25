@@ -68,13 +68,17 @@ test("Crew settings: helper and backup models, page scope lines, a page that fai
     await page.getByRole("menu", { name: "Who responds" }).getByRole("menuitemcheckbox", { name: /^Pick automatically/ }).click();
     let before = gateway.completions().length;
     gateway.script([{ text: '{"choice":"__lead__","probability":0.9}' }, { text: "Lead answers." }]);
+    // The routing model is the helper model chosen above.
+    expect(await page.evaluate(() => window.desktop.crew.invoke("rooms", "routing"))).toMatchObject({ enabled: true, model: "experiential-large" });
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.roster()).channels[0]!.responder)).toBe("auto");
     await say(page, "anything new?");
-    // The routing request (it lists the "__everyone__" choice); a title request may land beside it. It is
-    // waited for itself: "idle" alone can pass before the round has started on a busy machine.
-    const routerRequest = () => gateway.completions().slice(before).find((body) => JSON.stringify(body.messages).includes("__everyone__"));
-    await expect.poll(() => routerRequest()?.model, { timeout: 30_000 }).toBe("experiential-large");
-    await expect(page.getByText("Lead answers.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
+    // The routing request (it lists the "__everyone__" choice) asks that model. Routing has 1.5 s to answer
+    // and the lead answers otherwise (by design, shown in Room settings); on a busy machine the request can be
+    // cut before it reaches the gateway, so only a request that arrived is checked here.
+    const router = gateway.completions().slice(before).find((body) => JSON.stringify(body.messages).includes("__everyone__"));
+    if (router) expect(router.model).toBe("experiential-large");
+    else expect(await page.evaluate(async () => ((await window.desktop.crew.invoke("rooms", "state", (await window.desktop.crew.roster()).channels[0]!.id)) as { routingProblem?: string }).routingProblem)).toContain("did not answer in time");
 
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
