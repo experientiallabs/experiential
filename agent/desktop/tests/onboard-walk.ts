@@ -1,4 +1,4 @@
-import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -104,8 +104,23 @@ export async function launchFirstRun(root: string, gateway: FakeGateway, variant
     shell.openExternal = async (url) => { if (new URL(url).pathname === "/cli/auth") state.approvalUrls.push(url); };
   });
   await installTestEncryption(app, root, saved ?? (signedIn ? encryptTestCredentials({ hostedKey: "xpl_walk_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }) : null));
+  // The main process's own output, kept for a launch that does not reach its first screen.
+  const log: string[] = [];
+  app.process().stdout?.on("data", (chunk: Buffer) => log.push(chunk.toString()));
+  app.process().stderr?.on("data", (chunk: Buffer) => log.push(chunk.toString()));
   const page = await app.firstWindow();
   if (signedIn || saved) await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+  // A first run lands on "How do you want to start?"; one that does not within 30 s leaves a picture and the main log.
+  if (signedIn && !saved && options.env?.EXP_CODE_DESKTOP_ONBOARDING !== "off") {
+    try { await expect(page.getByRole("dialog", { name: "How do you want to start?" })).toBeVisible({ timeout: 30_000 }); }
+    catch (error) {
+      const info = test.info();
+      await page.screenshot({ path: info.outputPath("launch-timeout.png"), timeout: 5_000 }).catch(() => {});
+      await writeFile(info.outputPath("launch-timeout-main.log"), log.join("")).catch(() => {});
+      await info.attach("launch-timeout-main.log", { body: log.join(""), contentType: "text/plain" }).catch(() => {});
+      throw error;
+    }
+  }
   return { app, page };
 }
 
