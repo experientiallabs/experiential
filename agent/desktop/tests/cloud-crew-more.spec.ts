@@ -96,7 +96,7 @@ test("Crew: a cloud bot's header and panel are the cloud ones, with no call or f
     // No State row (the header says it) and no visible cost lines: those are the Keep on row's tooltip.
     await expect(view.getByRole("heading", { name: "State" })).toHaveCount(0);
     await expect(view.locator('[role=img][aria-label^="Cloud session"]')).toHaveCount(0);
-    const keepOnRow = view.getByRole("heading", { name: "Keep on" });
+    const keepOnRow = view.getByRole("heading", { name: "Keep on", exact: true });
     await expect(keepOnRow).toHaveAttribute("title", "Sleeps after 5 minutes idle · About 2 credits a minute while running");
     await expect(view).not.toContainText("credits a minute");
     await expect(view.getByTestId("cloud-panel-usage")).toHaveText("312.4 credits");
@@ -120,7 +120,7 @@ test("Crew: a cloud bot's header and panel are the cloud ones, with no call or f
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(view.getByTestId("cloud-panel-next")).toHaveText(/^Next run /);
-    await expect(view.getByRole("heading", { name: "Schedule" })).toHaveAttribute("title", "Every 45 minutes");
+    await expect(view.getByRole("heading", { name: "Schedule", exact: true })).toHaveAttribute("title", "Every 45 minutes");
     await expect(view.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
 
     // The usage figure opens the usage dialog; then the session's menu.
