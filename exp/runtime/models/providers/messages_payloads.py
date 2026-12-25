@@ -138,7 +138,10 @@ def anthropic_messages_stream_payload(
             existing = messages[-1].get("content")
             if not isinstance(existing, list):
                 raise ProviderResponseError("Anthropic message content is malformed")
-            existing.extend(blocks)
+            if _answers_tool_use(messages):
+                _merge_tool_result_turn(existing, blocks)
+            else:
+                existing.extend(blocks)
         else:
             messages.append({"role": role, "content": blocks})
     if request.json_object_output:
@@ -729,3 +732,34 @@ def _bedrock_claude_thinking_fields(
     if effort is None and display and anthropic_thinks_without_config(model_id) and not sampled:
         return {"thinking": {"type": "adaptive", **display}}
     return {}
+
+
+def _answers_tool_use(messages: list[JsonObject]) -> bool:
+    """Whether the last message is the user turn right after an assistant ``tool_use``."""
+    if len(messages) < 2 or messages[-1].get("role") != "user":
+        return False
+    previous = messages[-2]
+    content = previous.get("content")
+    return (
+        previous.get("role") == "assistant"
+        and isinstance(content, list)
+        and any(isinstance(block, dict) and block.get("type") == "tool_use" for block in content)
+    )
+
+
+def _merge_tool_result_turn(existing: list[JsonObject], blocks: list[JsonObject]) -> None:
+    """Append ``blocks`` to the turn answering a ``tool_use``, keeping results first.
+
+    Anthropic requires the ``tool_result`` blocks answering a ``tool_use`` turn
+    before any text in the next user turn, or it rejects the request. A
+    mid-conversation instruction recorded between a tool call and its output
+    (Codex does this) is merged into that turn ahead of the results, so the
+    results move in front of it and the instruction follows them.
+    """
+    results = [block for block in blocks if block.get("type") == "tool_result"]
+    lead = next(
+        (index for index, block in enumerate(existing) if block.get("type") != "tool_result"),
+        len(existing),
+    )
+    existing[lead:lead] = results
+    existing.extend(block for block in blocks if block.get("type") != "tool_result")
