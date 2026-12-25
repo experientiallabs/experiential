@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { mentionPattern as createMentionPattern } from "./mentions.js";
 import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, MessageSquare, Paperclip, Plus, Square, Target, X } from "lucide-react";
 import type { AttachmentRef, ChatSendOptions, ConversationQueue, SendMode } from "../../../crew-chat-types.js";
@@ -137,10 +137,20 @@ export function CrewComposer(props: CrewComposerProps) {
     try { setModel(localStorage.getItem(`crew-model:${draftKey}`)); } catch { setModel(null); }
   }, [draftKey]);
   const setDraft = (change: (current: Draft) => Draft) => setDraftState((current) => { const next = change(current); writeDraft(draftKey, next); return next; });
+  // The caret goes where an edit put it in the same commit as the text: a frame later it would move a
+  // selection the person (or a test's select-all) made in between, and what they typed next would land in the middle.
+  const pendingCaret = useRef<{ text: string; caret: number } | null>(null);
   const setText = (text: string, caret?: number) => {
+    // The same text renders nothing new, so its caret goes now.
+    if (caret !== undefined && field.current?.value === text) { pendingCaret.current = null; field.current.setSelectionRange(caret, caret); return; }
     setDraft((current) => ({ ...current, text }));
-    if (caret !== undefined) requestAnimationFrame(() => { field.current?.setSelectionRange(caret, caret); });
+    pendingCaret.current = caret === undefined ? null : { text, caret };
   };
+  useLayoutEffect(() => {
+    const pending = pendingCaret.current;
+    pendingCaret.current = null;
+    if (pending && field.current && field.current.value === pending.text) field.current.setSelectionRange(pending.caret, pending.caret);
+  }, [draft.text]);
   useEffect(() => {
     const element = field.current;
     if (!element) return;

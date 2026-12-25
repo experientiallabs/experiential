@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const tr: Messages = {
   ...rosterRowsPacks["tr"],
   ...chatActionsPacks["tr"],
   ...progressivePacks["tr"],
+  ...onboardXpPacks["tr"],
   ...helpShellPacks["tr"],
   ...navigationPacks["tr"],
   ...appModelsPacks["tr"],
@@ -303,7 +305,7 @@ export const tr: Messages = {
 
   "onboarding.step": "{step} / {total}",
   "onboarding.welcome": "Crew'a hoş geldin",
-  "onboarding.welcomeLine": "Bilgisayarında bir bot ekibi. Her birinin kendi modeli, klasörü ve becerileri var.",
+  "onboarding.welcomeLine": "Bu bilgisayarda senin için çalışan bir bot ekibi.",
   "onboarding.nameLabel": "Botların sana nasıl hitap etsin?",
   "onboarding.namePlaceholder": "Adın",
   "onboarding.botTitle": "İlk botun",
@@ -314,7 +316,7 @@ export const tr: Messages = {
   "onboarding.readyCrewLine": "{names} ve birlikte çalıştıkları bir kanal.",
   "onboarding.botName": "Ad",
   "onboarding.botRole": "Rol",
-  "onboarding.botRolePlaceholder": "Mühendis, araştırmacı, yazar...",
+  "onboarding.botRolePlaceholder": "Asistan, araştırmacı, yazar...",
   "onboarding.botModel": "Model",
   "onboarding.createBot": "Bot oluştur",
   "onboarding.createCrew": "Ekip oluştur",

@@ -1,4 +1,4 @@
-import { SETUP_FILE_VERSION, SETUP_KIND, SETUP_LIMITS } from "./setup-file.js";
+import { catalogIds, SETUP_FILE_VERSION, SETUP_KIND, SETUP_LIMITS } from "./setup-file.js";
 import { CREW_FILE_FORMAT } from "../crew/share-format.js";
 
 /**
@@ -34,7 +34,8 @@ const RULES = `Rules:
 - Never include passwords, API keys, tokens or other secrets.
 - Bot names at most 40 characters; skill names are lowercase words joined by hyphens.
 - "person" at most ${SETUP_LIMITS.person.toLocaleString("en-US")} characters, "instructions" at most ${SETUP_LIMITS.instructions.toLocaleString("en-US")}, at most ${SETUP_LIMITS.bots} bots.
-- Connectors: only by "catalog" name (github, slack, linear, notion, atlassian, sentry, stripe, ...) or an "https://" url. No commands.`;
+- Connectors: only these "catalog" names, or an "https://" url; leave out any app not listed. No commands.
+  ${[...catalogIds].sort().join(", ")}`;
 
 /** For any assistant that knows the person: build a setup from what it knows. */
 export const ABOUT_YOU_PROMPT = `I'm setting up a new AI assistant app and want to bring over what you know about me. Write my setup in the exact JSON shape below, using everything you know about me from our conversations and your memory: my role, my projects, my preferences, how I like answers written, and a few assistants ("bots") that would help me, each with what it should remember. Do not invent facts; leave out what you don't know.

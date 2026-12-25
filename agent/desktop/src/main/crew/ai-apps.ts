@@ -8,7 +8,7 @@ import type { CustomServerSpec } from "../../connector-spec.js";
 import { builtinConnectorIds, type SkillDraft } from "../../shared.js";
 import { parseSkillMarkdown } from "../skills.js";
 import { readBytes } from "../storage.js";
-import { scrubSecrets } from "../../../../src/runner/secret-scrub.js";
+import { liftSecretArgs, secretValue } from "../connector-args.js";
 import { jsonMember, parseToml, relaxedJson } from "./ai-apps-parse.js";
 
 /**
@@ -168,8 +168,16 @@ export function withoutValues(spec: CustomServerSpec, missing: readonly string[]
     return Object.fromEntries(Object.keys(values).map((name) => [name, ""]));
   };
   const headers = blank(spec.headers);
-  const env = blank(spec.env);
-  const args = spec.args?.map((arg) => { const clean = scrubSecrets(arg); removed += clean.count; return clean.count ? "" : arg; });
+  // A key among the arguments becomes a variable to fill in (masked), not a blanked argument.
+  const lifted = liftSecretArgs(spec, { blank: true });
+  for (const name of lifted.lifted) { names.add(name); removed++; }
+  // Environment values stay unless they are secrets: a port or a folder is not a key, and retyping it helps nobody.
+  const env = lifted.spec.env && Object.fromEntries(Object.entries(lifted.spec.env).map(([name, value]) => {
+    if (!secretValue(name, value)) return [name, value];
+    names.add(name); removed++;
+    return [name, ""];
+  }));
+  const args = lifted.spec.args;
   let url = spec.url;
   if (url) {
     try {

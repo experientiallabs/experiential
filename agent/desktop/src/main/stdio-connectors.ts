@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { delimiter } from "node:path";
 import { McpClient, StdioTransport, type Tool } from "@earendil-works/pi-mcp";
 import type { CustomServerSpec } from "../connector-spec.js";
+import { startArgs } from "./connector-args.js";
 import { mcpSession, type McpServerRef } from "./connector-session.js";
 import type { ConnectorSession } from "./connector-tools.js";
 
@@ -33,7 +34,7 @@ export function serverEnvironment(env: Record<string, string> | undefined, paren
 /** Starts the server, completes the handshake and lists its tools, within `STDIO_START_MS`. */
 async function start(spec: CustomServerSpec, signal: AbortSignal): Promise<{ client: McpClient; tools: Tool[] }> {
   const transport = new StdioTransport({
-    command: spec.command!, args: spec.args ?? [], env: serverEnvironment(spec.env), inheritEnv: false, cwd: homedir(),
+    command: spec.command!, args: startArgs(spec), env: serverEnvironment(spec.env), inheritEnv: false, cwd: homedir(),
     stderr: "pipe", maxStderrBytes: 16 * 1024, maxMessageBytes: 32 * 1024 * 1024, closeTimeoutMs: 2_000,
   });
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: STDIO_START_MS });

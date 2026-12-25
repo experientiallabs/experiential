@@ -21,7 +21,11 @@ export type StartChoice =
   | { kind: "ai" } | { kind: "file" } | { kind: "folder" } | { kind: "cloud" };
 
 /** "How do you want to start?": one line per way in; tools and bots show only when found on this computer. */
-export function StartList({ detected, fresh, crew, choose }: { detected: DetectedSource[] | null; fresh: boolean; crew: boolean; choose(choice: StartChoice): void }) {
+export function StartList({ detected, fresh, crew, choose, only }: {
+  detected: DetectedSource[] | null; fresh: boolean; crew: boolean; choose(choice: StartChoice): void;
+  /** "found": only the tools and bot apps found on this computer (after an import, the ones still to bring). */
+  only?: "found";
+}) {
   const t = useT();
   const [more, setMore] = useState(false);
   // "Make a cloud agent" shows only with early access to cloud sessions.
@@ -39,7 +43,8 @@ export function StartList({ detected, fresh, crew, choose }: { detected: Detecte
       {extra.expanded !== undefined ? <ChevronDown size={14} className="setup-row-chevron" aria-hidden="true" />
         : !extra.disabled && <ChevronRight size={14} className="setup-row-chevron" aria-hidden="true" />}
     </button>;
-  return <div className="setup-list" role="list">
+  if (only === "found" && !tools.length && !botApps.length) return null;
+  return <div className="setup-list" role="list" data-list={only}>
     {fresh && row("fresh", t("setup.start.fresh"), "", () => choose({ kind: "fresh" }))}
     {detected === null && <p className="setup-line px-2 py-2" role="status">{t("setup.start.looking")}</p>}
     {tools.map((entry) => entry.source.kind === "tool" && row(entry.id, t("setup.start.fromTool", { tool: TOOL_NAMES[entry.source.tool] }),
@@ -50,10 +55,13 @@ export function StartList({ detected, fresh, crew, choose }: { detected: Detecte
         {openApp === entry.id && <div className="setup-sub">{entry.botNames.map((name) => row(`${entry.id}:${name}`, name, "", () => choose({ kind: "askBot", name })))}</div>}
       </div>
       : row(entry.id, t("setup.start.bots"), entry.botNames.join(", "), () => choose({ kind: "detected", id: entry.id })))}
-    {row("ai", t("setup.start.askAi"), "ChatGPT, Claude", () => choose({ kind: "ai" }))}
-    {row("file", t("setup.start.file"), "", () => choose({ kind: "file" }))}
-    {cloud && row("cloud", t("cloud.start.row"), "", () => choose({ kind: "cloud" }))}
-    {row("more", t("setup.start.more"), "", () => setMore(!more), { expanded: more })}
+    {only !== "found" && <>
+      {row("ai", t("setup.start.askAi"), "ChatGPT, Claude", () => choose({ kind: "ai" }))}
+      {row("file", t("setup.start.file"), "", () => choose({ kind: "file" }))}
+      {/* The meta says why to pick it over Start fresh: it keeps working while this computer sleeps. */}
+      {cloud && row("cloud", t("cloud.start.row"), t("onboard.start.cloudMeta"), () => choose({ kind: "cloud" }))}
+      {row("more", t("setup.start.more"), "", () => setMore(!more), { expanded: more })}
+    </>}
     {more && <div className="setup-sub">
       {row("folder", t("setup.start.folder"), "", () => choose({ kind: "folder" }))}
       {missing.map((tool) => row(`missing-${tool}`, TOOL_NAMES[tool], t("setup.start.notFound"), () => {}, { disabled: true }))}

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { OAuthChallenge } from "@earendil-works/pi-mcp/oauth";
 import { checkedConnectorName, checkedConnectorUrl, connectorDirectory, CUSTOM_CONNECTOR_ID, directoryConnector } from "../connector-directory.js";
 import { CALL_TIMEOUT, checkedServerSpec, RESULT_LIMIT, serverWhere, type CustomServerSpec } from "../connector-spec.js";
+import { liftSecretArgs } from "./connector-args.js";
 import { builtinConnectorIds, MAX_CHAT_CONNECTORS, type BuiltinConnectorId, type ConnectorAccount, type ConnectorId, type ConnectorSelection, type ConnectorStatus } from "../shared.js";
 import { authorizeConnector, refreshGrant, SlackIdentityError, type Grant, type OpenSignIn } from "./connector-auth.js";
 import { configHash, ConnectorFiles, isBuiltin, slotFor, specOf, type CacheEntry, type Connection, type RemoteRecord, type SavedConnector } from "./connector-store.js";
@@ -62,6 +63,8 @@ export class DesktopConnectors {
   /** One store per remote connection, so its refresh queue is shared by every chat using it. */
   private remoteLocks = new Map<string, RemoteOAuthStore>();
   private cleaned = new Set<string>();
+  /** The last sign-in of a connector that did not finish, until the next try. */
+  private failed = new Map<ConnectorId, "declined" | "failed">();
   private readonly files: ConnectorFiles;
   constructor(private options: Options) { this.files = new ConnectorFiles(options.directory, options.encryption); }
   private requireAvailable(id: ConnectorId) {
@@ -95,6 +98,7 @@ export class DesktopConnectors {
     this.requireAvailable(id);
     if (this.pending.has(id)) throw new Error("A sign-in is already in progress.");
     const entry: Pending = { controller: new AbortController(), custom };
+    this.failed.delete(id);
     this.pending.set(id, entry);
     this.options.changed();
     return entry;
@@ -150,6 +154,7 @@ export class DesktopConnectors {
       ...(saved?.clientId && !saved.connection ? { problem: slackReconnect } : {}),
       ...(accounts.length && !first ? { problem: "Signed out. Reconnect to keep using it." } : {}),
       ...pendingView,
+      ...(!pending && this.failed.has(id) ? { signInFailed: this.failed.get(id) } : {}),
       ...(cache?.toolCount !== undefined ? { toolCount: cache.toolCount } : {}),
       ...(cache?.toolChanges ? { toolChanges: cache.toolChanges } : {}),
       ...(record?.showAppsInChat ? { showAppsInChat: true } : {}),
@@ -167,6 +172,8 @@ export class DesktopConnectors {
       if (record.offReason) status.offReason = record.offReason;
       if (record.keysRefused) status.keysRefused = record.keysRefused;
       if (record.preset) status.preset = record.preset;
+      const missing = Object.entries({ ...record.headers, ...record.env }).filter(([, value]) => value === "").map(([name]) => name);
+      if (missing.length) status.missingKeys = missing;
       if (status.enabled && cache?.health) status.problem = record.transport === "stdio" ? `Doesn't start: ${cache.health} It's checked again on its own.` : `Not connected: ${cache.health}`;
     }
     return status;
@@ -204,7 +211,8 @@ export class DesktopConnectors {
    * server asks), lists its tools and turns on once it answers; a failed test leaves it saved but off.
    */
   async addCustomServer(input: CustomServerSpec, options: { enabled: boolean; test?: boolean; preset?: string; addedBy?: "bot" }): Promise<ConnectorStatus> {
-    const spec = checkedServerSpec(input);
+    // A key typed among the arguments moves into the server's masked environment.
+    const spec = checkedServerSpec(liftSecretArgs(input).spec);
     const account = await this.signedIn();
     if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before adding a server.");
     await this.checkDuplicate(account, spec);
@@ -235,7 +243,7 @@ export class DesktopConnectors {
     const record = await this.customRecord(account, checkedId);
     const keep = (values: Record<string, string> | undefined, saved: Record<string, string> | undefined) =>
       values && Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value === "" && saved?.[name] !== undefined ? saved[name]! : value]));
-    const spec = checkedServerSpec({ ...input, headers: keep(input.headers, record.headers), env: keep(input.env, record.env) });
+    const spec = checkedServerSpec(liftSecretArgs({ ...input, headers: keep(input.headers, record.headers), env: keep(input.env, record.env) }).spec);
     if (spec.transport !== record.transport && (spec.transport === "stdio") !== (record.transport === "stdio")) throw new Error("A server can't switch between a command and a URL. Add it as a new server.");
     await this.checkDuplicate(account, spec, checkedId);
     let oauthClient = record.oauthClient;
@@ -419,6 +427,7 @@ export class DesktopConnectors {
       await this.connectBuiltin(account, id, "", clientId, undefined, entry, signal);
     } catch (error) {
       if (entry.controller.signal.aborted) return;
+      this.failed.set(id, /access_denied|denied|declined/i.test((error as Error)?.message ?? "") ? "declined" : "failed");
       throw error;
     } finally { this.end(id, entry); }
   }
@@ -640,7 +649,11 @@ export class DesktopConnectors {
     this.refreshing.set(connectionId, renewal);
     return renewal;
   }
-  async sessions(selected: unknown, signal: AbortSignal, unavailable?: (name: string) => void): Promise<ConnectorSession[]> {
+  /**
+   * Opens a chat's connectors. `unavailable` hears each one the run goes without: its sign-in ended
+   * (`signedOut`, also on every later run until it is reconnected) or it did not answer.
+   */
+  async sessions(selected: unknown, signal: AbortSignal, unavailable?: (name: string, id: ConnectorId, signedOut: boolean) => void): Promise<ConnectorSession[]> {
     if (!Array.isArray(selected) || selected.length > MAX_CHAT_CONNECTORS) throw new Error("Invalid chat connector selection.");
     const choices: ConnectorSelection[] = selected.map(choice => {
       if (!choice || typeof choice.connectionId !== "string") throw new Error("Refresh connectors in the conversation menu.");
@@ -662,12 +675,13 @@ export class DesktopConnectors {
         // Disconnected or replaced accounts immediately lose access to this chat.
         if (!file) return null;
         const { slot, saved } = file;
+        if (saved.remote?.signedOut) { unavailable?.(saved.remote.name || name, id, true); return null; }
         const session = saved.remote ? await this.openRemote(account, id, slot, saved.remote, active, lifetime, n => { name = n; })
           : await this.openBuiltin(account, id, slot, saved, active, lifetime, authorized);
         if (session) await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) }).catch(() => {});
         return session;
       } catch (error) {
-        if (!active.aborted) unavailable?.(name);
+        if (!active.aborted) unavailable?.(name, id, needsSignIn(error));
         if (needsSignIn(error)) void this.markSignedOut(account, id, connectionId);
         // A bot-added server whose name now points into a private network: its row says why.
         if (error instanceof PublicAddressError) void this.noteTools(account, id, { health: error.message }).then(() => this.options.changed(), () => {});

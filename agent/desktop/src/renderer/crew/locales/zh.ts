@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const zh: Messages = {
   ...rosterRowsPacks["zh"],
   ...chatActionsPacks["zh"],
   ...progressivePacks["zh"],
+  ...onboardXpPacks["zh"],
   ...helpShellPacks["zh"],
   ...navigationPacks["zh"],
   ...appModelsPacks["zh"],
@@ -303,7 +305,7 @@ export const zh: Messages = {
 
   "onboarding.step": "第 {step} 步，共 {total} 步",
   "onboarding.welcome": "欢迎使用 Crew",
-  "onboarding.welcomeLine": "在你电脑上工作的机器人团队。每个机器人都有自己的模型、文件夹和技能。",
+  "onboarding.welcomeLine": "在这台电脑上为你工作的机器人团队。",
   "onboarding.nameLabel": "机器人该怎么称呼你？",
   "onboarding.namePlaceholder": "你的名字",
   "onboarding.botTitle": "你的第一个机器人",
@@ -314,7 +316,7 @@ export const zh: Messages = {
   "onboarding.readyCrewLine": "{names}，以及一个供他们协作的频道。",
   "onboarding.botName": "名称",
   "onboarding.botRole": "角色",
-  "onboarding.botRolePlaceholder": "工程师、研究员、写作者…",
+  "onboarding.botRolePlaceholder": "助理、研究员、写作者...",
   "onboarding.botModel": "模型",
   "onboarding.createBot": "创建机器人",
   "onboarding.createCrew": "创建团队",

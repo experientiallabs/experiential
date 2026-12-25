@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactElement } from "react";
 import type { CapabilityChange } from "../../connector-capabilities.js";
 import { Plus, RefreshCw } from "lucide-react";
 import { localPresets, type LocalPreset } from "../../connector-directory.js";
 import type { ConnectorStatus } from "../../shared.js";
 import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "./ConnectorAccounts.js";
 import { ConnectorServerForm } from "./ConnectorServerForm.js";
+import { keyNames, useConnectorFocus, withScheme } from "./connector-fixes.js";
 import { ConnectorMark, hasConnectorMark } from "./Connectors.js";
 import { Menu, Switch, useMenu } from "../ui/index.js";
 import { readAdvanced } from "./SettingsDialog.js";
@@ -15,6 +16,16 @@ import { useT, t } from "../crew/locales/use-locale.js";
  * variant's modules load, so every row calls it in the same order.
  */
 export const serverRowNotes: { use?: (row: ConnectorStatus) => string | null } = {};
+
+/**
+ * Crew: a server no bot uses yet asks which bots get it as it turns on (the first bot chosen), in its
+ * own row, so turning it on never gives it to every bot and never leaves it with none unsaid.
+ * `useNeeded` is a hook, set once like `serverRowNotes`; `Chooser` runs `run` and then grants.
+ */
+export const serverBots: {
+  useNeeded?: (row: ConnectorStatus | undefined) => boolean;
+  Chooser?: (props: { row: ConnectorStatus; action: string; run(): Promise<unknown>; close(): void }) => ReactElement;
+} = {};
 
 /** A server over this many tools is reached through tool search (main/connector-menu.ts). */
 const SEARCH_THRESHOLD = 40;
@@ -44,7 +55,7 @@ function presetText(preset: LocalPreset, field: "name" | "description"): string 
 /** Asks only for the refused header or variable values, then tests the server again. */
 function FixKeys({ row, close }: { row: ConnectorStatus; close: () => void }) {
   const server = row.server!;
-  const names = row.keysRefused?.names.length ? row.keysRefused.names : server.transport === "stdio" ? server.envNames : server.headerNames;
+  const names = keyNames(row);
   const [values, setValues] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState({ name: server.transport === "stdio" ? "" : "Authorization", value: "" });
   const [working, setWorking] = useState(false);
@@ -55,7 +66,7 @@ function FixKeys({ row, close }: { row: ConnectorStatus; close: () => void }) {
     setWorking(true); setProblem("");
     const savedNames = server.transport === "stdio" ? server.envNames : server.headerNames;
     // Saved names not shown here stay as they are (blank keeps the saved value).
-    const rows = Object.fromEntries([...savedNames.map(name => [name, values[name] ?? ""]), ...(extra.name.trim() && extra.value ? [[extra.name.trim(), extra.value]] : [])]);
+    const rows = Object.fromEntries([...savedNames.map(name => [name, withScheme(name, values[name] ?? "")]), ...(extra.name.trim() && extra.value ? [[extra.name.trim(), withScheme(extra.name.trim(), extra.value)]] : [])]);
     const base = { name: row.name, timeoutMs: server.timeoutMs, resultLimit: server.resultLimit };
     const spec = server.transport === "stdio" ? { ...base, transport: "stdio" as const, command: server.command, args: server.args, env: rows }
       : { ...base, transport: server.transport, url: server.url, headers: rows };
@@ -121,8 +132,10 @@ function ServerChanges({ row }: { row: ConnectorStatus }) {
 
 /** One custom server: state, on/off switch, Test, Edit, Remove, keys, sign-in and its always-allowed tools. */
 function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean }) {
+  const { ref, focus } = useConnectorFocus(row.id);
   const [editing, setEditing] = useState(false);
-  const [fixing, setFixing] = useState(false);
+  // Opened from somewhere that names this server (an import's Connect, a chat): its keys are asked at once.
+  const [fixing, setFixing] = useState(() => focus && Boolean(row.missingKeys?.length || row.keysRefused));
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
@@ -133,6 +146,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   const [advanced] = useState(readAdvanced);
   const grants = useToolGrants({ provider: row.id });
   const note = serverRowNotes.use?.(row) ?? null;
+  const askBots = serverBots.useNeeded?.(row) ?? false;
+  const [choosing, setChoosing] = useState(false);
   const on = row.enabled !== false;
   const t = useT();
   async function act(action: () => Promise<unknown>, done?: string) {
@@ -143,7 +158,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   }
   if (editing) return <li className="server-item"><ConnectorServerForm editing={row} signedIn={signedIn} close={() => setEditing(false)} /></li>;
   const stdio = row.server?.transport === "stdio";
-  return <li className="server-item" data-connector={row.id} data-state={row.pending ? "pending" : on ? "on" : "off"}>
+  const missing = row.missingKeys?.length && !row.pending && !row.offReason ? row.missingKeys : null;
+  return <li ref={ref} className="server-item" data-connector={row.id} data-state={row.pending ? "pending" : on ? "on" : "off"}>
     <div className="connector-card-main">
       {hasConnectorMark(row.id) && <ConnectorMark id={row.id} name={row.name} />}
       <div className="connector-copy">
@@ -156,7 +172,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
       </div>
       <div className="server-actions">
         <Switch label={t(on ? "classic.settings.servers.turnOff" : "classic.settings.servers.turnOn", { name: row.name })} checked={on} disabled={!signedIn || working || Boolean(row.pending)}
-          onChange={event => void act(() => window.desktop.setConnectorEnabled(row.id, event.target.checked), t(event.target.checked ? "classic.settings.servers.nowOn" : "classic.settings.servers.nowOff", { name: row.name }))} />
+          onChange={event => event.target.checked && askBots && serverBots.Chooser ? setChoosing(true)
+            : void act(() => window.desktop.setConnectorEnabled(row.id, event.target.checked), t(event.target.checked ? "classic.settings.servers.nowOn" : "classic.settings.servers.nowOff", { name: row.name }))} />
         <button type="button" className="button" disabled={!signedIn || working || Boolean(row.pending)} aria-label={t("classic.settings.servers.testNamed", { name: row.name })} onClick={() => void act(() => window.desktop.testConnector(row.id))}>{working ? t("classic.settings.common.testing") : t("classic.settings.common.test")}</button>
         <button type="button" className="button" aria-label={t("classic.settings.servers.moreNamed", { name: row.name })} aria-haspopup="menu" aria-expanded={menu.anchor !== null} onClick={event => menu.toggle(event.currentTarget)}>{t("classic.settings.servers.more")}</button>
         {menu.anchor && <Menu label={t("classic.settings.servers.moreNamed", { name: row.name })} anchor={menu.anchor} close={menu.close} align="end" entries={[
@@ -176,8 +193,11 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
         : <button type="button" className="link-button" disabled={!signedIn || working} onClick={() => void act(() => window.desktop.testConnector(row.id))}>{t("classic.settings.servers.tryAgain")}</button>}
     </div>}
     {row.problem && <p role="alert" className="connector-note connector-problem">{row.problem}</p>}
+    {missing && !fixing && <p className="connector-note server-missing">{t("cred.missingKeys", { names: missing.join(", ") })}
+      <button type="button" className="link-button" onClick={() => setFixing(true)}>{t("cred.addKey")}</button></p>}
     <SignInWaiting row={row} />
     {fixing && <FixKeys row={row} close={() => setFixing(false)} />}
+    {choosing && serverBots.Chooser && <serverBots.Chooser row={row} action={t("onboard.server.turnOn")} run={() => window.desktop.setConnectorEnabled(row.id, true)} close={() => setChoosing(false)} />}
     {confirming && <div className="server-confirm" role="alertdialog" aria-label={t("classic.settings.common.removeNamed", { name: row.name })}>
       <span>{t("classic.settings.servers.removeConfirm", { name: row.name })}</span>
       <button type="button" className="button" onClick={() => setConfirming(false)}>{t("classic.settings.common.cancel")}</button>

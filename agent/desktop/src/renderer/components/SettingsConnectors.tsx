@@ -4,6 +4,7 @@ import { connectorCategories, type ConnectorCategory } from "../../connector-dir
 import type { ConnectorStatus } from "../../shared.js";
 import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "./ConnectorAccounts.js";
 import { ConnectorServers } from "./ConnectorServers.js";
+import { signInFailedText, useConnectorFocus } from "./connector-fixes.js";
 import { ConnectorMark } from "./Connectors.js";
 import { Menu, useMenu } from "../ui/index.js";
 import { fill, useSheetText } from "./settings-text.js";
@@ -20,6 +21,7 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
   const grants = useToolGrants({ provider: row.id });
   const menu = useMenu();
   const t = useT();
+  const { ref } = useConnectorFocus(row.id);
   async function act(action: () => Promise<unknown>) {
     setWorking(true); setProblem("");
     try { await action(); setSetup(false); }
@@ -32,7 +34,11 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
   }
   const connected = Boolean(row.label) || Boolean(row.accounts?.length);
   const signedOut = connected && !row.label;
-  return <li className="connector-card" data-connector={row.id} data-state={row.pending ? "pending" : connected ? "connected" : "available"}>
+  const failed = row.pending ? null : signInFailedText(t, row);
+  // A signed-out account says so on its own line (ConnectorAccounts); the card does not repeat it.
+  // A sign-in that did not finish says so in words, not as the provider's raw error.
+  const shownProblem = failed ? "" : problem || (listed && row.accounts?.some(entry => entry.signedOut) ? "" : row.problem);
+  return <li ref={ref} className="connector-card" data-connector={row.id} data-state={row.pending ? "pending" : connected ? "connected" : "available"}>
     <div className="connector-card-main">
       <ConnectorMark id={row.id} name={row.name} />
       <div className="connector-copy">
@@ -71,7 +77,8 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
     {listed && <ConnectorAccounts row={row} signedIn={signedIn} canAdd={connected && !row.pending} />}
     {listed && (row.toolCount ?? 0) > 40 && <p className="connector-note">{t("classic.settings.connectors.toolSearch", { count: row.toolCount ?? 0 })}</p>}
     {listed && <ToolGrantList grants={grants} />}
-    {(problem || row.problem) && <p role="alert" className="connector-note connector-problem">{problem || row.problem}</p>}
+    {shownProblem && <p role="alert" className="connector-note connector-problem">{shownProblem}</p>}
+    {failed && <p role="alert" className="connector-note connector-problem">{failed}</p>}
   </li>;
 }
 
@@ -87,6 +94,7 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
   const matches = (row: ConnectorStatus) => !needle || [row.name, row.description, row.url ?? ""].some(text => text.toLowerCase().includes(needle));
   const directory = rows.filter(row => !row.custom);
   const active = directory.filter(row => row.label || row.accounts?.length || row.pending || row.problem);
+  const attention = rows.some(row => row.custom && (row.missingKeys?.length || row.keysRefused || row.offReason || row.problem));
   const available = directory.filter(row => !active.includes(row) && matches(row) && (category === "all" || categoryOf(row) === category));
   return <section className="connector-panel" aria-label={t("classic.settings.connectors.panel")}>
     {!signedIn && <p className="settings-lede">{text.connectorsSignIn}</p>}
@@ -95,6 +103,8 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
       <h4 id="connectors-connected">{text.connectorsConnected}</h4>
       <ul className="connector-list" aria-label={t("classic.settings.connectors.connectedList")}>{active.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} connected />)}</ul>
     </section>}
+    {/* A server of yours that needs a key or failed comes first, where Settings opens; otherwise search first. */}
+    {attention && <ConnectorServers rows={rows} signedIn={signedIn} />}
     {/* Search first: the directory is a plain list under its search; your own servers come after it. */}
     <section className="connector-group" aria-labelledby="connectors-browse">
       <div className="connector-browse-heading">
@@ -110,6 +120,6 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
       {available.length ? <ul className="connector-list" aria-label={t("classic.settings.connectors.list")}>{available.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} />)}</ul>
         : <p className="settings-empty" role="status">{needle ? fill(text.noConnectorMatch, { query: query.trim() }) : text.allConnected}</p>}
     </section>
-    <ConnectorServers rows={rows} signedIn={signedIn} />
+    {!attention && <ConnectorServers rows={rows} signedIn={signedIn} />}
   </section>;
 }

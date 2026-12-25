@@ -1,6 +1,7 @@
 import { app, BrowserWindow, globalShortcut, Notification, safeStorage, shell, systemPreferences } from "electron";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { OsSecretsRefused } from "../../../src/auth/os-secrets.js";
+import { directoryConnector } from "../connector-directory.js";
 
 /**
  * `EXP_CODE_DESKTOP_HEADLESS=1`: the app runs for tests and screenshot scripts without ever
@@ -82,6 +83,19 @@ if (headless) {
   shellMethods.openPath = record("openPath");
   shellMethods.showItemInFolder = (target: string) => { headlessRecord.push({ kind: "showItemInFolder", target: String(target) }); };
   if (process.platform === "darwin") (systemPreferences as unknown as Record<string, unknown>).askForMediaAccess = async () => false;
+  pointDirectoryAt(process.env.EXP_CODE_DESKTOP_TEST_DIRECTORY);
+}
+
+/**
+ * Headless runs only: `EXP_CODE_DESKTOP_TEST_DIRECTORY` (`{"notion": "http://127.0.0.1:1234/mcp"}`)
+ * points directory connectors at local fake servers, so tests walk a real sign-in without the vendor.
+ */
+export function pointDirectoryAt(json: string | undefined): void {
+  if (!json) return;
+  for (const [id, url] of Object.entries(JSON.parse(json) as Record<string, string>)) {
+    const entry = directoryConnector(id);
+    if (entry && /^http:\/\/127\.0\.0\.1:\d+\//.test(url)) (entry as { url: string }).url = url;
+  }
 }
 
 /** Replaces Electron's safeStorage with AES-256-GCM under a per-process random key (headless and tests only). */

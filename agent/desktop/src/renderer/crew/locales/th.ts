@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const th: Messages = {
   ...rosterRowsPacks["th"],
   ...chatActionsPacks["th"],
   ...progressivePacks["th"],
+  ...onboardXpPacks["th"],
   ...helpShellPacks["th"],
   ...navigationPacks["th"],
   ...appModelsPacks["th"],
@@ -303,7 +305,7 @@ export const th: Messages = {
 
   "onboarding.step": "{step} จาก {total}",
   "onboarding.welcome": "ยินดีต้อนรับสู่ Crew",
-  "onboarding.welcomeLine": "ทีมบอทบนคอมพิวเตอร์ของคุณ แต่ละตัวมีโมเดล โฟลเดอร์ และทักษะของตัวเอง",
+  "onboarding.welcomeLine": "ทีมบอทที่ทำงานให้คุณบนคอมพิวเตอร์เครื่องนี้",
   "onboarding.nameLabel": "ให้บอทเรียกคุณว่าอะไร",
   "onboarding.namePlaceholder": "ชื่อของคุณ",
   "onboarding.botTitle": "บอทตัวแรกของคุณ",
@@ -314,7 +316,7 @@ export const th: Messages = {
   "onboarding.readyCrewLine": "{names} และช่องที่พวกเขาทำงานร่วมกัน",
   "onboarding.botName": "ชื่อ",
   "onboarding.botRole": "บทบาท",
-  "onboarding.botRolePlaceholder": "วิศวกร นักวิจัย นักเขียน...",
+  "onboarding.botRolePlaceholder": "ผู้ช่วย นักวิจัย นักเขียน...",
   "onboarding.botModel": "โมเดล",
   "onboarding.createBot": "สร้างบอท",
   "onboarding.createCrew": "สร้างทีม",

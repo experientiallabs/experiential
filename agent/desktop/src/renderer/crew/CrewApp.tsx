@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UnavailableConnectors } from "../components/connector-fixes.js";
+import { regrantAfterReconnect } from "./features/connect/regrant.js";
 import { X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
 import { mergeTurns, withApproval } from "../events.js";
@@ -41,6 +43,7 @@ import { newestLine, rowsApi, useRowLines } from "./features/rows/store.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
+import { useCloudStore } from "./cloud/store.js";
 import { CrewViewContext } from "./view.js";
 import { Button, ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
 import { useCrewUiWords } from "./ui-words.js";
@@ -91,6 +94,7 @@ export function CrewApp() {
 }
 
 function CrewWindow() {
+  const cloudModels = useCloudStore().models;
   const t = useT();
   const onboardingShown = useOnboardingShown();
   const [state, setState] = useState<DesktopState>(emptyState);
@@ -401,6 +405,7 @@ function CrewWindow() {
   </>;
   const notices = <>
     {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-surface border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
+    <UnavailableConnectors reconnected={(conversationId, id) => regrantAfterReconnect(conversationId, id).then(() => refresh())} />
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
     {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;
@@ -421,12 +426,15 @@ function CrewWindow() {
     : startingHere ? t("crew.app.starting") : running
     // The presence line under the transcript says what the bot is doing; the composer only announces it.
     ? <span className="sr-only">{t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") })}</span> : "";
-  return <ModelNames.Provider value={modelNamer(state.models)}>
+  // A cloud bot's model is named from the cloud's own list when the gateway's does not carry it.
+  const gatewayName = modelNamer(state.models);
+  const modelName = (id: string) => { const named = gatewayName(id); return named !== id ? named : cloudModels?.find((entry) => entry.slug === id)?.name ?? id; };
+  return <ModelNames.Provider value={modelName}>
     <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceProvider>
       <div className="crew-window">
       <PlacesRail />
       <DesktopLayout navigation={navigation} iconNavigation={<IconColumn />} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal} rightHeld={panelHeld}>
-        {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()}
+        {signedOut ? <WelcomeScreen crew checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()}
           reset={state.loginUnreadable ? () => void window.desktop.logout().then(() => refresh(true)).catch((failure) => setError(message(failure))) : undefined} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.

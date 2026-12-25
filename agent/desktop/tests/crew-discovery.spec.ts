@@ -267,7 +267,6 @@ test("Crew discovery: first-run setup passes what it made (the ready crew opens 
     const first = page.getByRole("dialog", { name: "Your first bot" });
     await first.getByRole("radio", { name: /A ready crew/ }).check();
     await first.getByRole("button", { name: /Create/ }).click();
-    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(sidebar(page).getByRole("button", { name: "Launch team", exact: true })).toBeVisible();
     const saved = await discoveryFile(root);
@@ -296,7 +295,6 @@ test("Crew discovery: a new person's channel offers Work until done (the team go
     const first = page.getByRole("dialog", { name: "Your first bot" });
     await first.getByRole("radio", { name: /A ready crew/ }).check();
     await first.getByRole("button", { name: /Create/ }).click();
-    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
     await sidebar(page).getByRole("button", { name: "Launch team", exact: true }).click();
     await page.evaluate(async () => { await window.desktop.crew.invoke("rooms", "setRouting", { enabled: false }); });
     gateway.script([{ text: "Hello from the team." }]);

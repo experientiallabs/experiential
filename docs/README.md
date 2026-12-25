@@ -8,6 +8,7 @@ results, and plans do not live here.
 | File | Purpose |
 |---|---|
 | [Exp Desktop](reference/exp-code-desktop.md) | macOS and Linux downloads, installation, sign-in, local execution, updates, and release preparation. |
+| [Exp Desktop Crew](reference/exp-code-desktop-crew.md) | The team-of-bots view: bots, channels, memory, skills, automations, voice and the first run. |
 | `usage.md` | CLI map for build, bounded optimize model, optimize router, run, config, login, code, and foreground macOS capture. |
 | `reference/prompt-hill-climbing.md` | Manual one-edit-per-round system-prompt hill climbing: lineage split, A/A floor, keep rule, train-only analyst proposals and the final fresh test line. |
 | `reference/learning-retirement.md` | Retiring a learning trace whose identical request is refused deterministically, or by operator: bound, evidence, reports and limits. |

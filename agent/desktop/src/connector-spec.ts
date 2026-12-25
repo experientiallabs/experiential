@@ -113,8 +113,13 @@ export function checkedServerSpec(value: unknown): CustomServerSpec {
     const args = input.args === undefined ? [] : input.args;
     if (!Array.isArray(args) || args.length > MAX_ARGS) throw new Error(`Give at most ${MAX_ARGS} arguments, one per line.`);
     for (const arg of args) if (typeof arg !== "string" || arg.includes("\0") || arg.length > 4_096) throw new Error("Each argument must be text of up to 4,096 characters.");
-    for (const arg of args as string[]) { const reason = placeholderReason(arg); if (reason) throw new Error(`The argument ${arg.slice(0, 40)} is a placeholder. Paste the real value.`); }
     const env = checkedEnv(input.env);
+    // `${NAME}` naming one of this server's own variables is the app's reference (a key kept masked); anything else is a placeholder.
+    for (const arg of args as string[]) {
+      const own = arg.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, ref: string) => env && Object.hasOwn(env, ref) ? "" : match);
+      const reason = own.trim() ? placeholderReason(own) : null;
+      if (reason) throw new Error(`The argument ${arg.slice(0, 40)} is a placeholder. Paste the real value.`);
+    }
     return { ...common, command, args: args as string[], ...(env && Object.keys(env).length ? { env } : {}) };
   }
   if (input.command !== undefined || input.args !== undefined || input.env !== undefined) throw new Error("A URL server takes no command or environment variables.");

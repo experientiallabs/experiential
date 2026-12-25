@@ -128,11 +128,9 @@ test("Crew setup: offers skills and MCP servers from other AI apps, shows them, 
     await page.getByRole("dialog", { name: "Brought in" }).getByRole("button", { name: "Continue" }).click();
     await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("button", { name: "Continue" }).click();
     const bot = page.getByRole("dialog", { name: "Your first bot" });
+    await expect(bot.getByText("2 of 2", { exact: true })).toBeVisible();
     await bot.getByRole("textbox", { name: "Name" }).fill("Kit");
     await bot.getByRole("button", { name: "Create bot" }).click();
-    const permissions = page.getByRole("dialog", { name: "Stay in the loop" });
-    await expect(permissions.getByText("3 of 3", { exact: true })).toBeVisible();
-    await permissions.getByRole("button", { name: "Start chatting" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await imported()).toEqual(["essay"]);
   } finally {

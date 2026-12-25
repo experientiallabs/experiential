@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const id: Messages = {
   ...rosterRowsPacks["id"],
   ...chatActionsPacks["id"],
   ...progressivePacks["id"],
+  ...onboardXpPacks["id"],
   ...helpShellPacks["id"],
   ...navigationPacks["id"],
   ...appModelsPacks["id"],
@@ -303,7 +305,7 @@ export const id: Messages = {
 
   "onboarding.step": "{step} dari {total}",
   "onboarding.welcome": "Selamat datang di Crew",
-  "onboarding.welcomeLine": "Tim bot di komputermu. Masing-masing punya model, folder, dan keahlian sendiri.",
+  "onboarding.welcomeLine": "Tim bot yang bekerja untukmu di komputer ini.",
   "onboarding.nameLabel": "Bot kamu harus memanggilmu apa?",
   "onboarding.namePlaceholder": "Nama kamu",
   "onboarding.botTitle": "Bot pertamamu",
@@ -314,7 +316,7 @@ export const id: Messages = {
   "onboarding.readyCrewLine": "{names}, dan kanal tempat mereka bekerja bersama.",
   "onboarding.botName": "Nama",
   "onboarding.botRole": "Peran",
-  "onboarding.botRolePlaceholder": "Engineer, peneliti, penulis...",
+  "onboarding.botRolePlaceholder": "Asisten, peneliti, penulis...",
   "onboarding.botModel": "Model",
   "onboarding.createBot": "Buat bot",
   "onboarding.createCrew": "Buat crew",

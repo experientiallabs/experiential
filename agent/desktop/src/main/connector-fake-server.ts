@@ -12,6 +12,8 @@ export interface FakeServer {
   expiresIn: number;
   /** Tokens sent to the revocation endpoint. */
   revoked: string[];
+  /** Refuses refresh tokens, as a provider does after the person revoked the app. */
+  refuseRefresh: boolean;
   close(): Promise<void>;
 }
 
@@ -25,7 +27,7 @@ async function body(request: IncomingMessage): Promise<string> {
 }
 
 export async function startServer(requiresAuth: boolean, options: { apiKey?: string; tools?: number; sendTools?: number; callDelayMs?: number } = {}): Promise<FakeServer> {
-  const state: Omit<FakeServer, "base" | "close"> = { accepted: new Set(), calls: [], registrations: [], refreshes: 0, expiresIn: 3600, revoked: [] };
+  const state: Omit<FakeServer, "base" | "close"> = { accepted: new Set(), calls: [], registrations: [], refreshes: 0, expiresIn: 3600, revoked: [], refuseRefresh: false };
   const challenges = new Map<string, string>();
   let issued = 0;
   const server: Server = createServer(async (request, response) => {
@@ -53,7 +55,7 @@ export async function startServer(requiresAuth: boolean, options: { apiKey?: str
         const verifier = form.get("code_verifier") ?? "";
         if (challenges.get(form.get("code") ?? "") !== createHash("sha256").update(verifier).digest("base64url")) return json(400, { error: "invalid_grant" });
       } else if (form.get("grant_type") === "refresh_token") {
-        if (form.get("refresh_token") !== "refresh-" + issued) return json(400, { error: "invalid_grant" });
+        if (state.refuseRefresh || form.get("refresh_token") !== "refresh-" + issued) return json(400, { error: "invalid_grant" });
         state.refreshes++;
       } else return json(400, { error: "unsupported_grant_type" });
       issued++;
@@ -97,7 +99,7 @@ export async function startServer(requiresAuth: boolean, options: { apiKey?: str
   const base = `http://127.0.0.1:${address.port}`;
   const fake = { ...state, base, close: () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }) };
   // Share the mutable fields with the request handler.
-  Object.defineProperties(fake, Object.fromEntries((["refreshes", "expiresIn"] as const).map(key => [key, { get: () => state[key], set: (value: number) => { state[key] = value; } }])));
+  Object.defineProperties(fake, Object.fromEntries((["refreshes", "expiresIn", "refuseRefresh"] as const).map(key => [key, { get: () => state[key], set: (value: never) => { state[key] = value; } }])));
   servers.push(fake);
   return fake;
 }

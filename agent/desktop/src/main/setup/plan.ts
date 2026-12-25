@@ -65,7 +65,9 @@ export function planOf(bundle: SetupBundle, here: Existing, token: string = rand
     const where = connector.catalogId ?? connector.spec?.url ?? [connector.spec?.command, ...(connector.spec?.args ?? [])].filter(Boolean).join(" ");
     const there = here.connectors.find((entry) => lower(entry.name) === lower(connector.name) || entry.id === connector.catalogId);
     const state: ItemState = !there ? "new" : (there.where && there.where === where) || there.id === connector.catalogId ? "same" : "conflict";
-    push("connectors", index, connector.name, firstLine(where, 60), state, connector.needs.length || connector.catalogId ? { needsSignIn: true } : {});
+    // A directory connector named by its own id ("slack slack") needs no second word.
+    const detail = connector.catalogId && lower(connector.name) === connector.catalogId ? "" : firstLine(where, 60);
+    push("connectors", index, connector.name, detail, state, connector.needs.length || connector.catalogId ? { needsSignIn: true } : {});
   });
   const automations = new Set(here.automations.map(lower));
   bundle.automations.forEach((automation, index) => {

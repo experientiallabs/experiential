@@ -8,6 +8,12 @@
 .chat-starter:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .chat-starter strong { flex: none; font-size: var(--text-body); font-weight: 500; }
 .chat-starter span { min-width: 0; overflow: hidden; font-size: var(--text-meta); line-height: 1.4; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
+/* "Something else" sits in the list as one more row, not a filled card with an empty number column. */
+.chat-starters .chat-starter-other.ui-card { margin: 2px 0 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.chat-starter-other .crew-card-option { padding: 8px 12px; font-size: var(--text-body); }
+.chat-starter-other .crew-card-key:empty { display: none; }
+.chat-starter-other .crew-card-other { padding: 0 12px; }
+.chat-starter-other .crew-card-actions { padding: 0 8px; }
 .screen-routine-open { min-width: 0; flex: 1; border: 0; border-radius: var(--radius-control); background: transparent; padding: 2px 4px; margin-inline-start: -4px; text-align: start; font: inherit; color: var(--color-ink); cursor: pointer; }
 .screen-routine-open:hover { background: var(--color-hover); }
 .screen-routine-open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }

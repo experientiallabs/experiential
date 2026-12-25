@@ -119,6 +119,8 @@ test("Crew connectors: add a command server and a keyed URL server, fix keys, sw
     await expect(keyedRow).toContainText("catalog is now off");
     await expect(keyedRow.getByText("Off", { exact: true })).toBeVisible();
     await keyedRow.getByRole("switch", { name: "Turn catalog on" }).click();
+    // No bot uses it yet: turning it on asks which bots get it, the first one ticked.
+    await keyedRow.getByRole("group", { name: "Which bots can use catalog?" }).getByRole("button", { name: "Turn on" }).click();
     await expect(keyedRow).toContainText("On · 61 tools");
 
     // A preset opens the form with the command and empty rows for the account.

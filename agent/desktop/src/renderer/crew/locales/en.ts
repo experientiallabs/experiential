@@ -233,7 +233,7 @@ export const en = {
 
   "onboarding.step": "{step} of {total}",
   "onboarding.welcome": "Welcome to Crew",
-  "onboarding.welcomeLine": "A team of bots on your computer. Each has its own model, folder and skills.",
+  "onboarding.welcomeLine": "A team of bots that work for you on this computer.",
   "onboarding.nameLabel": "What should your bots call you?",
   "onboarding.namePlaceholder": "Your name",
   "onboarding.botTitle": "Your first bot",
@@ -244,7 +244,7 @@ export const en = {
   "onboarding.readyCrewLine": "{names}, and a channel where they work together.",
   "onboarding.botName": "Name",
   "onboarding.botRole": "Role",
-  "onboarding.botRolePlaceholder": "Engineer, researcher, writer...",
+  "onboarding.botRolePlaceholder": "Assistant, researcher, writer...",
   "onboarding.botModel": "Model",
   "onboarding.createBot": "Create bot",
   "onboarding.createCrew": "Create crew",

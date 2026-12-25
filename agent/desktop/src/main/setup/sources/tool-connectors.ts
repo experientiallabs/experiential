@@ -78,20 +78,6 @@ function referencedNames(dialect: ServerDialect, raw: Record<string, unknown>): 
   return names;
 }
 
-const SECRET_FLAG = /^--?[\w-]*(key|token|secret|password|passwd|auth|credential)[\w-]*$/i;
-/** Args a flag names as a secret (`--token abc`, `--api-key=abc`) blanked; the flags are returned as names to fill in. */
-export function withoutFlagValues(args: readonly string[]): { args: string[]; flags: string[] } {
-  const flags: string[] = [];
-  const out = args.map((arg, at) => {
-    const inline = /^(--?[\w-]+)=(.+)$/.exec(arg);
-    if (inline && SECRET_FLAG.test(inline[1]!)) { flags.push(inline[1]!); return `${inline[1]}=`; }
-    const previous = args[at - 1];
-    if (at > 0 && previous && SECRET_FLAG.test(previous) && arg && !arg.startsWith("-")) { flags.push(previous); return ""; }
-    return arg;
-  });
-  return { args: out, flags };
-}
-
 const identityOf = (spec: CustomServerSpec) => spec.transport === "stdio" ? `command ${JSON.stringify([spec.command, ...(spec.args ?? [])])}` : `url ${spec.url}`;
 
 /** Adds every server of one `{name: entry}` map; `skip` drops servers the tool has switched off. */
@@ -112,11 +98,8 @@ export function addServers(gather: Gather, entries: Record<string, unknown> | nu
     const name = importedServerName(rawName);
     const parsed = parsePaste(JSON.stringify({ mcpServers: { [name]: entry } }));
     if ("error" in parsed || !parsed.servers[0]) continue;
-    const blanked = withoutValues(parsed.servers[0].spec, parsed.servers[0].missing);
-    const flagged = withoutFlagValues(blanked.spec.args ?? []);
-    const spec = blanked.spec.args ? { ...blanked.spec, args: flagged.args } : blanked.spec;
-    const missing = [...blanked.missing, ...flagged.flags];
-    const removed = blanked.removed + flagged.flags.length;
+    // Keys come out of env, headers and arguments alike: an argument's key becomes a variable to fill in, masked.
+    const { spec, missing, removed } = withoutValues(parsed.servers[0].spec, parsed.servers[0].missing);
     const identity = identityOf(spec);
     if (identities.has(identity)) continue;
     identities.add(identity);

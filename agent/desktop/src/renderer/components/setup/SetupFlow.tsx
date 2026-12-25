@@ -1,9 +1,9 @@
 import { useEffect, useState, type DragEvent } from "react";
-import type { ApplyResult, Choice, DetectedSource, SetupPlan } from "../../../main/setup/types.js";
+import { ITEM_GROUPS, type ApplyResult, type Choice, type DetectedSource, type SetupPlan } from "../../../main/setup/types.js";
 import { Button, Dialog } from "../../ui/index.js";
 import { useT } from "../../crew/locales/use-locale.js";
-import { openSettings } from "../SettingsDialog.js";
 import { AskAi, droppedFile } from "./AskAi.js";
+import { ConnectRows } from "./ConnectRows.js";
 import { initialChoices, Review } from "./Review.js";
 import { StartList, type StartChoice } from "./StartList.js";
 import { requestCloudCreate } from "../../crew/cloud/store.js";
@@ -43,6 +43,9 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  // Found sources already brought in this time, and the one under review, so Done can offer the rest.
+  const [brought, setBrought] = useState<string[]>([]);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   useEffect(() => { void window.desktop.setup.detect().then(setDetected, () => setDetected([])); }, []);
 
   async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
@@ -59,11 +62,11 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
   async function choose(choice: StartChoice) {
     switch (choice.kind) {
       case "fresh": onFresh?.(); return;
-      case "ai": setAnswer(""); setScreen({ kind: "ask" }); return;
-      case "askBot": setAnswer(""); setScreen({ kind: "ask", bot: choice.name }); return;
-      case "detected": review(await run(() => window.desktop.setup.planDetected(choice.id))); return;
-      case "file": review(await run(() => window.desktop.setup.chooseFile())); return;
-      case "folder": review(await run(() => window.desktop.setup.chooseFolder())); return;
+      case "ai": setReviewing(null); setAnswer(""); setScreen({ kind: "ask" }); return;
+      case "askBot": setReviewing(null); setAnswer(""); setScreen({ kind: "ask", bot: choice.name }); return;
+      case "detected": setReviewing(choice.id); review(await run(() => window.desktop.setup.planDetected(choice.id))); return;
+      case "file": setReviewing(null); review(await run(() => window.desktop.setup.chooseFile())); return;
+      case "folder": setReviewing(null); review(await run(() => window.desktop.setup.chooseFolder())); return;
       // A cloud agent is made in its own dialog; it lands in its chat (crew/cloud).
       case "cloud": onClose(); requestCloudCreate(); return;
     }
@@ -73,6 +76,7 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
     const result = await run(() => window.desktop.setup.apply({ token: plan.token, choices }));
     if (!result) return;
     await onImported?.(result);
+    if (reviewing) setBrought((current) => [...current, reviewing]);
     setScreen({ kind: "done", result });
   }
   async function dropOnStart(event: DragEvent) {
@@ -104,32 +108,27 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
       {screen.kind === "ask" && <AskAi bot={screen.bot} answer={answer} setAnswer={setAnswer} dropped={(file) => void dropped(file)} />}
       {screen.kind === "review" && <Review plan={screen.plan} choices={choices} setChoices={setChoices} />}
       {screen.kind === "done" && <Done result={screen.result} />}
+      {/* Several tools on this computer: the next one is one click from here, not a trip to Settings. */}
+      {screen.kind === "done" && <StartList detected={(detected ?? []).filter((entry) => entry.source.kind === "tool" && !brought.includes(entry.id) && entry.id !== reviewing)}
+        fresh={false} crew={crew} only="found" choose={(choice) => void choose(choice)} />}
       {problem && <p role="alert" className="setup-problem">{problem}</p>}
     </div>
   </Dialog>;
 }
 
-/** What came in, and the connectors that need a sign-in or a key, each with Connect. */
+/** What came in, and the connectors that need a sign-in or a key, each fixed in its row (ConnectRows). */
 function Done({ result }: { result: ApplyResult }) {
   const t = useT();
-  const [connecting, setConnecting] = useState<string | null>(null);
-  async function connect(id: string) {
-    const status = (await window.desktop.connectors()).find((entry) => entry.id === id);
-    // A directory connector signs in at once; a custom server needs its key in its settings.
-    if (!status || status.custom) { openSettings("connectors"); return; }
-    setConnecting(id);
-    try { await window.desktop.connect(id); } catch { openSettings("connectors"); } finally { setConnecting(null); }
-  }
   const added = result.added.length + result.replaced.length;
   return <div className="setup-done">
     <p className="setup-line" data-result="added">{t("setup.done.added", { count: added })}</p>
+    {/* What the count is made of, in the review's own group names ("Bots 2, Memory 1"). */}
+    {added > 0 && <p className="setup-line" data-result="groups">{ITEM_GROUPS.map((group) => [group, [...result.added, ...result.replaced].filter((entry) => entry.group === group).length] as const)
+      .filter(([, count]) => count > 0).map(([group, count]) => `${t(`setup.group.${group}`)} ${count}`).join(", ")}</p>}
     {result.skipped.length > 0 && <>
       <p className="setup-line" data-result="skipped">{t("setup.done.notAdded", { count: result.skipped.length })}</p>
       {result.skipped.slice(0, 6).map((entry) => <p key={`${entry.group}:${entry.name}`} className="setup-line">{entry.name}: {entry.reason}</p>)}
     </>}
-    {result.needsSignIn.map((entry) => <div key={entry.id} className="setup-connect">
-      <span>{entry.name}</span>
-      <Button size="sm" disabled={connecting === entry.id} onClick={() => void connect(entry.id)}>{t("setup.done.connect")}</Button>
-    </div>)}
+    <ConnectRows entries={result.needsSignIn} />
   </div>;
 }

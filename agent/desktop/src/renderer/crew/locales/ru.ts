@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const ru: Messages = {
   ...rosterRowsPacks["ru"],
   ...chatActionsPacks["ru"],
   ...progressivePacks["ru"],
+  ...onboardXpPacks["ru"],
   ...helpShellPacks["ru"],
   ...navigationPacks["ru"],
   ...appModelsPacks["ru"],
@@ -311,7 +313,7 @@ export const ru: Messages = {
 
   "onboarding.step": "{step} из {total}",
   "onboarding.welcome": "Добро пожаловать в Crew",
-  "onboarding.welcomeLine": "Команда ботов на вашем компьютере. У каждого своя модель, папка и навыки.",
+  "onboarding.welcomeLine": "Команда ботов, которая работает на вас на этом компьютере.",
   "onboarding.nameLabel": "Как ботам вас называть?",
   "onboarding.namePlaceholder": "Ваше имя",
   "onboarding.botTitle": "Ваш первый бот",
@@ -322,7 +324,7 @@ export const ru: Messages = {
   "onboarding.readyCrewLine": "{names} и канал для совместной работы.",
   "onboarding.botName": "Имя",
   "onboarding.botRole": "Роль",
-  "onboarding.botRolePlaceholder": "Инженер, исследователь, автор...",
+  "onboarding.botRolePlaceholder": "Ассистент, исследователь, автор...",
   "onboarding.botModel": "Модель",
   "onboarding.createBot": "Создать бота",
   "onboarding.createCrew": "Создать команду",

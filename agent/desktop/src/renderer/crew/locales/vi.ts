@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const vi: Messages = {
   ...rosterRowsPacks["vi"],
   ...chatActionsPacks["vi"],
   ...progressivePacks["vi"],
+  ...onboardXpPacks["vi"],
   ...helpShellPacks["vi"],
   ...navigationPacks["vi"],
   ...appModelsPacks["vi"],
@@ -303,7 +305,7 @@ export const vi: Messages = {
 
   "onboarding.step": "{step} / {total}",
   "onboarding.welcome": "Chào mừng đến với Crew",
-  "onboarding.welcomeLine": "Một đội bot trên máy tính của bạn. Mỗi bot có mô hình, thư mục và kỹ năng riêng.",
+  "onboarding.welcomeLine": "Một đội bot làm việc cho bạn trên máy tính này.",
   "onboarding.nameLabel": "Bot nên gọi bạn là gì?",
   "onboarding.namePlaceholder": "Tên của bạn",
   "onboarding.botTitle": "Bot đầu tiên của bạn",
@@ -314,7 +316,7 @@ export const vi: Messages = {
   "onboarding.readyCrewLine": "{names}, và một kênh để họ làm việc cùng nhau.",
   "onboarding.botName": "Tên",
   "onboarding.botRole": "Vai trò",
-  "onboarding.botRolePlaceholder": "Kỹ sư, nhà nghiên cứu, người viết...",
+  "onboarding.botRolePlaceholder": "Trợ lý, nhà nghiên cứu, người viết...",
   "onboarding.botModel": "Mô hình",
   "onboarding.createBot": "Tạo bot",
   "onboarding.createCrew": "Tạo đội",

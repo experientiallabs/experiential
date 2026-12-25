@@ -16,7 +16,7 @@ const about = (page: Page) => page.evaluate(async () => (await window.desktop.cr
 async function finishOnboarding(page: Page, name = "Sam") {
   const welcome = page.getByRole("dialog", { name: "Welcome to Crew" });
   await welcome.getByRole("textbox", { name: "What should your bots call you?" }).fill(name);
-  await welcome.getByRole("button", { name: "Continue" }).click();
+  await welcome.getByRole("button", { name: /^(Continue|Start chatting)$/ }).click();
 }
 
 test("Crew first run: Start fresh makes one bot with our own name check, no color choice and the recommended model", async () => {
@@ -38,13 +38,15 @@ test("Crew first run: Start fresh makes one bot with our own name check, no colo
     await expect(bot.getByRole("button", { name: "Change model" })).toBeVisible();
     await expect(bot.getByRole("combobox")).toHaveCount(0);
     await shot(app, page, "crew-02-first-bot");
+    // The name comes filled in; cleared, Create says what is missing in our own words.
+    await expect(bot.getByRole("textbox", { name: "Name" })).toHaveValue("Nova");
+    await bot.getByRole("textbox", { name: "Name" }).fill("");
     await bot.getByRole("button", { name: "Create bot" }).click();
     await expect(bot.getByRole("alert")).toHaveText("Give the bot a name.");
     expect(await bot.getByRole("textbox", { name: "Name" }).evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
     await shot(app, page, "crew-03-name-error");
     await bot.getByRole("textbox", { name: "Name" }).fill("Kit");
     await bot.getByRole("button", { name: "Create bot" }).click();
-    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect((await roster(page)).bots.map((entry) => [entry.name, entry.model])).toEqual([["Kit", "experiential-large"]]);
   } finally {
@@ -76,7 +78,6 @@ test("Crew first run: brings Claude Code's subagents in as bots, skills off, ins
     await done.getByRole("button", { name: "Continue" }).click();
     await finishOnboarding(page);
     // The bots came in, so the first-bot step is not asked.
-    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
     const crew = await roster(page);
     expect(crew.bots.map((entry) => [entry.name, entry.role, entry.model])).toEqual([["reviewer", "Reviews pull requests for bugs", "experiential-large"]]);
     expect(crew.bots[0]!.personality).toContain("list bugs first");
@@ -193,7 +194,6 @@ test("Crew: export everything then import it on a fresh profile brings bots, mem
     await review.getByRole("button", { name: "Import" }).click();
     await freshPage.getByRole("dialog", { name: "Brought in" }).getByRole("button", { name: "Continue" }).click();
     await finishOnboarding(freshPage);
-    await freshPage.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
     const back = (await roster(freshPage)).bots.find((entry) => entry.name === "Nova")!;
     expect(back).toMatchObject({ role: "Research", personality: "Cites sources.", model: "experiential-small", color: "teal" });
     expect(await botMemory(freshPage, back.id)).toContain("The client is Acme.");

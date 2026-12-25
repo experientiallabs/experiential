@@ -1,5 +1,8 @@
+import { credentialsNl } from "../areas/credentials.js";
+
 /** Dutch text of keys added after the Dutch pack was first written (an area file's `PackLocale` packs leave Dutch out). */
 export const nlLate: Record<string, string> = {
+  ...credentialsNl,
   "teams.board.threadChip": "Bordkaart \"{title}\": {status}",
   "teams.board.resultFile": "Resultaatbestand",
   "teams.board.openResultFile": "{name} openen",
@@ -792,6 +795,17 @@ export const nlLate: Record<string, string> = {
   "teams.feed.noPinned": "Geen vastgezette gesprekken.",
   "teams.rooms.faceElsewhere": "{name} werkt in een ander gesprek",
   "chatui.composer.openingThread": "Nieuwe thread openen",
+  // Onboarding fixes (areas/onboard-xp.ts).
+  "setup.note.unknownConnectors": "Weggelaten, niet in de lijst met connectors: {names}.",
+  "setup.note.commandsLeftOut": "Weggelaten, ze zouden een programma op deze computer starten: {names}.",
+  "setup.review.fromAi": "Van je AI",
+  "setup.review.fromFile": "Uit het bestand",
+  "onboard.signIn.crewLede": "Je bots draaien op modellen van Experiential. Meld je aan of maak een account aan in je browser.",
+  "onboard.start.cloudMeta": "Werkt terwijl deze computer slaapt",
+  "onboard.server.whichBots": "Welke bots mogen {name} gebruiken?",
+  "onboard.server.turnOn": "Aanzetten",
+  "onboard.server.giveAccess": "Toegang geven",
+  // End of onboarding fixes.
   "cloud.state.sleeping": "Slaapt",
   "cloud.state.waking": "Wordt wakker",
   "cloud.state.running": "Actief",

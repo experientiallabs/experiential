@@ -14,6 +14,7 @@ import { rosterGuardsEn } from "./roster-guards.js";
 import { rosterRowsEn } from "./roster-rows.js";
 import { chatActionsEn } from "./chat-actions.js";
 import { progressiveEn } from "./progressive.js";
+import { onboardXpEn } from "./onboard-xp.js";
 import { p6MediaEn } from "./p6-media.js";
 import { knowledgePanesEn } from "./knowledge-panes.js";
 /** Every area's English text. Merged into `en`; each translated pack has its own copy of these keys. */
@@ -47,4 +48,4 @@ import { shell2AEn } from "./shell2-a.js";
 import { skills2En } from "./skills2.js";
 import { mem2En } from "./mem2.js";
 import { cloudEn } from "./cloud.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...rosterGuardsEn, ...rosterRowsEn, ...chatActionsEn, ...progressiveEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...teamsLiveEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn, ...helpShellEn, ...navigationEn, ...appModelsEn, ...appMenuEn, ...appearanceMoreEn, ...shell2AEn, ...shell2BEn, ...shell2CEn, ...shell2DEn, ...shell2EEn, ...mem2En, ...skills2En, ...cloudEn } as const;
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...rosterGuardsEn, ...rosterRowsEn, ...chatActionsEn, ...progressiveEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...teamsLiveEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn, ...helpShellEn, ...navigationEn, ...appModelsEn, ...appMenuEn, ...appearanceMoreEn, ...shell2AEn, ...shell2BEn, ...shell2CEn, ...shell2DEn, ...shell2EEn, ...mem2En, ...skills2En, ...onboardXpEn, ...cloudEn } as const;

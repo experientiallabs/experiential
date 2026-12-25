@@ -34,8 +34,15 @@ export interface CrewDeps extends CommonDeps {
 
 const where = (status: ConnectorStatus) => status.server ? (status.server.url ?? [status.server.command, ...(status.server.args ?? [])].join(" ")) : (status.url ?? status.id);
 
+/**
+ * A directory connector the person uses: one they signed in to. `configured` only says it could be
+ * signed in to (every directory entry), so it would carry the whole directory into an export and mark
+ * an imported app "Already here" before anyone connected it.
+ */
+const inUse = (status: ConnectorStatus) => Boolean(status.accounts?.length || status.connectionId);
+
 async function existingConnectors(deps: CommonDeps): Promise<Existing["connectors"]> {
-  return (await deps.connectors.statuses()).filter((status) => status.custom || status.configured).map((status) => ({ id: status.id, name: status.name, where: where(status) }));
+  return (await deps.connectors.statuses()).filter((status) => status.custom || inUse(status)).map((status) => ({ id: status.id, name: status.name, where: where(status) }));
 }
 
 async function existingSkills(deps: CommonDeps): Promise<Existing["skills"]> {
@@ -49,7 +56,7 @@ async function addConnector(deps: CommonDeps, connector: BundleConnector, replac
   if (connector.catalogId) {
     const status = statuses.find((entry) => entry.id === connector.catalogId);
     if (!status) throw new Error("This app has no such connector.");
-    return { id: status.id, name: status.name, needsSignIn: !status.configured };
+    return { id: status.id, name: status.name, needsSignIn: !status.connectionId };
   }
   const spec = withoutValues({ ...connector.spec!, name: connector.name }).spec;
   const current = replace ? statuses.find((entry) => entry.custom && entry.name.toLowerCase() === connector.name.toLowerCase()) : undefined;
@@ -126,7 +133,7 @@ export function crewTarget(deps: CrewDeps): SetupTarget {
 /** Connectors as a file carries them: a directory connector by id, a custom server without any value. */
 async function exportConnectors(deps: CommonDeps): Promise<BundleConnector[]> {
   return (await deps.connectors.statuses()).flatMap((status): BundleConnector[] => {
-    if (!status.custom) return status.configured ? [{ catalogId: status.id, name: status.id, origin: "", needs: [] }] : [];
+    if (!status.custom) return inUse(status) ? [{ catalogId: status.id, name: status.id, origin: "", needs: [] }] : [];
     const server = status.server;
     if (!server) return [];
     const spec: CustomServerSpec = server.transport === "stdio"

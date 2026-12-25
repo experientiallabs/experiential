@@ -55,7 +55,8 @@ test("Crew stop and delete: a working bot is not deleted (Archive instead), and 
     // Archive instead takes it off the list (its work stops with the archive).
     await notice.getByRole("button", { name: "Archive instead" }).click();
     await expect(anyRow(page, "Wren")).toHaveCount(0);
-    await expect.poll(() => active(page)).toBe(0);
+    // Its work stops the way every stop does: the runner is asked first and signalled after the 8 s grace.
+    await expect.poll(() => active(page), { timeout: 20_000 }).toBe(0);
 
     // A second archived bot, then Delete all from Archived bots: one confirmation, and both are gone.
     await rowMenu(page, "Orin", ["More", "Archive"]);

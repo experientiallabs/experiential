@@ -47,7 +47,6 @@ test("Crew first hour: sign in, setup, a first reply, an approval, memory, an ap
     const first = page.getByRole("dialog", { name: "Your first bot" });
     await first.getByRole("textbox", { name: "Name" }).fill("Ava");
     await first.getByRole("button", { name: "Create bot" }).click();
-    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
     await expect(page.getByRole("heading", { name: "Say hi to Ava" })).toBeVisible();
     await page.waitForTimeout(1_000);
     await expect(page.getByRole("dialog")).toHaveCount(0);

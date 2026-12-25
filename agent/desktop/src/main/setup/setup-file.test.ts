@@ -30,8 +30,18 @@ describe("the setup file", () => {
     expect(bundle.settings).toEqual({ appearance: "dark" });
   });
 
-  it("refuses what an assistant may not add and anything out of shape", () => {
-    expect(() => parseSetupText(file({ connectors: [{ name: "fs", command: "npx", args: ["fs-mcp"] }] }), { kind: "ai" }, "ai")).toThrow(/run a command/);
+  it("leaves out a connector an assistant may not add, or one the app does not have, and keeps the rest", () => {
+    const bundle = parseSetupText(file({ instructions: "Be brief.", connectors: [
+      { name: "fs", command: "npx", args: ["fs-mcp"] }, { name: "hubspot", catalog: "hubspot" }, { name: "notion", catalog: "notion" }] }), { kind: "ai" }, "ai");
+    expect(bundle.connectors.map((entry) => entry.name)).toEqual(["notion"]);
+    expect(bundle.instructions[0]!.text).toBe("Be brief.");
+    expect(bundle.notes).toEqual([
+      { key: "setup.note.unknownConnectors", params: { count: 1, names: "hubspot" } },
+      { key: "setup.note.commandsLeftOut", params: { count: 1, names: "fs" } },
+    ]);
+  });
+
+  it("refuses what is out of shape", () => {
     expect(() => parseSetupText(file({ bots: [{ name: "A", tools: ["Bash"] }] }), { kind: "ai" }, "ai")).toThrow(/unknown field "tools"/);
     expect(() => parseSetupText(file({ extra: 1 }), { kind: "ai" }, "ai")).toThrow(/unknown field "extra"/);
     expect(() => parseSetupText(file({ connectors: [{ name: "x", url: "http://evil.example.com" }] }), { kind: "ai" }, "ai")).toThrow(/https/);

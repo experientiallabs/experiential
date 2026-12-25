@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const ja: Messages = {
   ...rosterRowsPacks["ja"],
   ...chatActionsPacks["ja"],
   ...progressivePacks["ja"],
+  ...onboardXpPacks["ja"],
   ...helpShellPacks["ja"],
   ...navigationPacks["ja"],
   ...appModelsPacks["ja"],
@@ -303,7 +305,7 @@ export const ja: Messages = {
 
   "onboarding.step": "{step} / {total}",
   "onboarding.welcome": "Crew へようこそ",
-  "onboarding.welcomeLine": "あなたのコンピュータで動くボットのチーム。それぞれが独自のモデル、フォルダ、スキルを持ちます。",
+  "onboarding.welcomeLine": "このコンピュータであなたのために働くボットのチーム。",
   "onboarding.nameLabel": "ボットにどう呼ばれたいですか？",
   "onboarding.namePlaceholder": "あなたの名前",
   "onboarding.botTitle": "最初のボット",
@@ -314,7 +316,7 @@ export const ja: Messages = {
   "onboarding.readyCrewLine": "{names}、そして一緒に作業するチャンネル。",
   "onboarding.botName": "名前",
   "onboarding.botRole": "役割",
-  "onboarding.botRolePlaceholder": "エンジニア、リサーチャー、ライター…",
+  "onboarding.botRolePlaceholder": "アシスタント、リサーチャー、ライター...",
   "onboarding.botModel": "モデル",
   "onboarding.createBot": "ボットを作成",
   "onboarding.createCrew": "クルーを作成",

@@ -6,6 +6,8 @@ import type { ToolView } from "../../../events.js";
 import { cardsApi, minutesLeft, pendingFor, usePendingCards } from "./pending.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { Button, Card } from "../../../ui/index.js";
+import { openConnectorSettings } from "../../../components/connector-fixes.js";
+import { connectInChat } from "../../features/connect/regrant.js";
 
 /** Props every tool card gets from its renderer. `insert` puts text in the message box (Ask again). */
 export interface ToolCardProps { tool: ToolView; running: boolean; conversationId: string | null; botName: string; insert?(text: string): void }
@@ -63,16 +65,18 @@ export function SecretCard({ tool, running, conversationId, botName, insert }: T
   const { busy, problem, run } = useAction();
   const fieldId = useId();
   const label = str(tool.args.label) || t("chatui.secret.aKey");
+  // A name the bot gave (Stripe API key) keeps its capitals mid-sentence; only the generic "A key" is lowered.
+  const inSentence = str(tool.args.label) ? label : label.toLowerCase();
   const where = https(tool.args.where_to_get);
   const settled = settledLine(tool, pending, running, t("chatui.secret.saved", { name: str(tool.args.name) }));
   return <Card aria-label={t("chatui.secret.label")}>
     <div className="crew-card-head"><KeyRound size={14} aria-hidden /><h2>{t("chatui.secret.needs", { name: botName, label })}</h2></div>
     {str(tool.args.why) && <p className="crew-card-body">{str(tool.args.why)}</p>}
-    {settled ? <Settled line={settled} pending={pending} insert={insert} again={t("chatui.secret.again", { label: label.toLowerCase() })} /> : <>
+    {settled ? <Settled line={settled} pending={pending} insert={insert} again={t("chatui.secret.again", { label: inSentence })} /> : <>
       <form className="crew-card-other" onSubmit={(event) => { event.preventDefault(); if (value.trim() && pending) void run(async () => { await cardsApi.saveSecret(pending.id, value); setValue(""); }); }}>
         <label htmlFor={fieldId} className="sr-only">{label}</label>
         <input id={fieldId} type="password" autoComplete="off" spellCheck={false} value={value} disabled={busy}
-          placeholder={t("chatui.secret.paste", { label: label.toLowerCase() })} onChange={(event) => setValue(event.target.value)} />
+          placeholder={t("chatui.secret.paste", { label: inSentence })} onChange={(event) => setValue(event.target.value)} />
         <Button type="submit" size="sm" variant="primary" disabled={busy || !value.trim()}>{t("chatui.secret.save")}</Button>
       </form>
       <p className="crew-card-meta">{t("chatui.secret.note", { name: botName })}</p>
@@ -138,6 +142,13 @@ export function PendingCards({ conversationId, botName }: { conversationId: stri
   </div>;
 }
 
+/** The connector id the bot named (an id or a name), or null for an app outside the directory. */
+function connectorIdOf(value: string): string | null {
+  const lower = value.toLowerCase();
+  if (lower === "github" || lower === "slack") return lower;
+  return connectorDirectory.find((entry) => entry.id === lower || entry.name.toLowerCase() === lower)?.id ?? null;
+}
+
 /** The display name of a connector id from the directory, or the text the bot gave. */
 export function connectorLabel(id: string): string {
   if (id === "github") return "GitHub";
@@ -146,19 +157,28 @@ export function connectorLabel(id: string): string {
 }
 
 /** A bot suggests connecting an app so it can work with it directly. */
-export function ConnectorCard({ tool, botName, dismissed, dismiss }: ToolCardProps & { dismissed: boolean; dismiss(): void }) {
+export function ConnectorCard({ tool, botName, botId, dismissed, dismiss }: ToolCardProps & { botId?: string; dismissed: boolean; dismiss(): void }) {
   const t = useT();
   const { busy, problem, run } = useAction();
+  const [done, setDone] = useState<"connected" | "stopped" | null>(null);
   if (dismissed || tool.error) return null;
   const app = connectorLabel(str(tool.args.connector));
+  const id = connectorIdOf(str(tool.args.connector));
+  // Connect signs in right here and lets this bot use it; an app outside the directory opens Settings to add it.
+  const connect = () => run(async () => {
+    if (!id) { await cardsApi.openConnectors(); return; }
+    const outcome = await connectInChat(id, botId ?? null, openConnectorSettings);
+    if (outcome !== "settings") setDone(outcome);
+  });
   return <Card aria-label={t("chatui.connector.label", { app })}>
     <div className="crew-card-head"><Plug size={14} aria-hidden /><h2>{t("chatui.connector.title", { app, name: botName })}</h2></div>
     {str(tool.args.why) && <p className="crew-card-body">{str(tool.args.why)}</p>}
-    <div className="crew-card-actions">
-      <span className="flex-1" />
-      <Button size="sm" variant="ghost" onClick={dismiss}>{t("chatui.cards.notNow")}</Button>
-      <Button size="sm" variant="primary" disabled={busy} onClick={() => void run(() => cardsApi.openConnectors())}>{t("chatui.connector.connect")}</Button>
-    </div>
+    {done === "connected" ? <p className="crew-card-result" role="status"><Check size={13} aria-hidden />{botId ? t("cred.botCanUse", { bot: botName }) : t("cred.connected")}</p>
+      : <div className="crew-card-actions">
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" onClick={dismiss}>{t("chatui.cards.notNow")}</Button>
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => void connect()}>{busy ? t("sharing.connect.waiting") : t("chatui.connector.connect")}</Button>
+      </div>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </Card>;
 }

@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -47,6 +48,7 @@ export const ptBr: Messages = {
   ...rosterRowsPacks["pt-br"],
   ...chatActionsPacks["pt-br"],
   ...progressivePacks["pt-br"],
+  ...onboardXpPacks["pt-br"],
   ...helpShellPacks["pt-br"],
   ...navigationPacks["pt-br"],
   ...appModelsPacks["pt-br"],
@@ -303,7 +305,7 @@ export const ptBr: Messages = {
 
   "onboarding.step": "{step} de {total}",
   "onboarding.welcome": "Boas-vindas ao Crew",
-  "onboarding.welcomeLine": "Uma equipe de bots no seu computador. Cada um tem seu próprio modelo, pasta e skills.",
+  "onboarding.welcomeLine": "Uma equipe de bots que trabalha para você neste computador.",
   "onboarding.nameLabel": "Como seus bots devem chamar você?",
   "onboarding.namePlaceholder": "Seu nome",
   "onboarding.botTitle": "Seu primeiro bot",
@@ -314,7 +316,7 @@ export const ptBr: Messages = {
   "onboarding.readyCrewLine": "{names} e um canal onde trabalham juntos.",
   "onboarding.botName": "Nome",
   "onboarding.botRole": "Função",
-  "onboarding.botRolePlaceholder": "Engenheiro, pesquisador, redator...",
+  "onboarding.botRolePlaceholder": "Assistente, pesquisador, redator...",
   "onboarding.botModel": "Modelo",
   "onboarding.createBot": "Criar bot",
   "onboarding.createCrew": "Criar crew",
