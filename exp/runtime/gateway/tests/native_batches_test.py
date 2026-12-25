@@ -18,6 +18,11 @@ from typing import TYPE_CHECKING, cast
 import httpx
 import pytest
 
+from exp.common.models import (
+    GatewayDeploymentCapabilities,
+    GatewayTokenPrices,
+    ModelCapabilities,
+)
 from exp.runtime.gateway.batch import BatchControlPlane, BatchEngine, BatchStatus
 from exp.runtime.gateway.batch.contracts import BatchLineResult
 from exp.runtime.gateway.batch.engine_test import (
@@ -32,7 +37,9 @@ from exp.runtime.gateway.batch.engine_test import (
 from exp.runtime.gateway.batch.openrouter import OpenRouterBatchClient
 from exp.runtime.gateway.batch.providers import ProviderBatchSnapshot
 from exp.runtime.gateway.batch.registry import default_batch_clients
+from exp.runtime.gateway.catalog_authority import upsert_singleton_deployment
 from exp.runtime.gateway.lifecycle import LocalGatewayComponents, load_gateway_components
+from exp.runtime.gateway.management import GatewayManagement
 from exp.runtime.gateway.native_bridge import NativeControlPlane
 from exp.runtime.gateway.native_components import BatchPlane
 from exp.runtime.gateway.native_server import serve_native_gateway
@@ -44,12 +51,43 @@ if TYPE_CHECKING:
     from exp_gateway_native import ShutdownHandle
 
 
+def _grant_aliases(root: Path, manager: GatewayManagement, *aliases: str) -> None:
+    """Activate and grant additional model aliases on the real control store."""
+    for alias in aliases:
+        normalized, snapshot, _changed = upsert_singleton_deployment(
+            root,
+            deployment_alias=alias,
+            connection_name="provider-main",
+            provider_model=f"{alias}-model",
+            exact_model_id=f"{alias}-exact",
+            revision=None,
+            capabilities=ModelCapabilities(maximum_output_tokens=128_000),
+            gateway_capabilities=GatewayDeploymentCapabilities(supports_streaming=True),
+            prices=GatewayTokenPrices(
+                input_nano_usd_per_million_tokens=1_000_000,
+                output_nano_usd_per_million_tokens=2_000_000,
+            ),
+            pricing_source="loopback-test",
+            replace=False,
+        )
+        manager.activate_direct_alias(
+            alias_id=alias,
+            alias_name=alias,
+            revision_id=f"revision-{alias}",
+            pool_id=alias,
+            snapshot_ref=f"catalog-snapshots/{snapshot.name}",
+            catalog_sha256=normalized.identity_sha256(),
+        )
+        manager.add_grant(identity_id="default", alias_id=alias)
+
+
 def test_batch_routes_serve_the_full_job_lifecycle_over_real_http(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Upload, submit, poll, settle, download, refusal: all across the wire."""
     monkeypatch.setenv("LOOPBACK_PROVIDER_KEY", "provider-secret")
-    _manager, raw_key = _configure_gateway(tmp_path, base_url="http://127.0.0.1:9/v1")
+    manager, raw_key = _configure_gateway(tmp_path, base_url="http://127.0.0.1:9/v1")
+    _grant_aliases(tmp_path, manager, "gpt-oss-120b-batch")
     provider = ScriptedClient(
         [
             ProviderBatchSnapshot(status=BatchStatus.IN_PROGRESS),
@@ -331,7 +369,7 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
 ) -> None:
     """Every refusal a customer can hit states what happened and what to do."""
     monkeypatch.setenv("LOOPBACK_PROVIDER_KEY", "provider-secret")
-    _manager, raw_key = _configure_gateway(tmp_path, base_url="http://127.0.0.1:9/v1")
+    manager, raw_key = _configure_gateway(tmp_path, base_url="http://127.0.0.1:9/v1")
 
     def create_batch(request: httpx.Request) -> httpx.Response:
         """Accept only the real OpenRouter client's create request."""
@@ -388,7 +426,14 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
             assert "50001 lines" in oversize_message
             assert "limit is 50000" in oversize_message
 
-            mixed = _chat_line("good-0") + "\n" + _chat_line("sync-0", model="gpt-oss-120b")
+            _grant_aliases(tmp_path, manager, "gpt-oss-120b-batch", "gpt-oss-120b")
+            mixed = "\n".join(
+                [
+                    _chat_line("good-0"),
+                    _chat_line("sync-0", model="gpt-oss-120b"),
+                    _chat_line("denied-0", model="kimi-k3-batch"),
+                ]
+            )
             uploaded = client.post(
                 f"{base}/v1/files",
                 headers=auth,
@@ -402,9 +447,11 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
             )
             batch = created.json()
             line_errors = batch["errors"]["data"]
-            assert len(line_errors) == 1
+            assert len(line_errors) == 2
             assert "'gpt-oss-120b'" in line_errors[0]["message"]
             assert "batch jobs accept only explicit batch models" in line_errors[0]["message"]
+            assert "'kimi-k3-batch' is not granted to this key" in line_errors[1]["message"]
+            assert "ask the gateway operator to grant" in line_errors[1]["message"]
 
             asyncio.run(engine.poll_once())
             cancel = client.post(f"{base}/v1/batches/{batch['id']}/cancel", headers=auth)

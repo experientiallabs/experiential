@@ -80,6 +80,21 @@ class BatchControlPlane:
             _LOGGER.exception("batch key lookup failed")
             raise BatchSubmitError("the gateway request failed", code="internal_error") from exc
 
+    def _granted_aliases(self, raw_key: str) -> frozenset[str]:
+        """Resolve the caller's granted model aliases using the same key authority."""
+        try:
+            return frozenset(self._control.granted_aliases(raw_key=raw_key))
+        except InvalidVirtualKeyError as exc:
+            raise BatchSubmitError("invalid or revoked key", code="invalid_key") from exc
+        except GatewayProtocolError as exc:
+            if 400 <= exc.status_code < 500:
+                raise BatchSubmitError(exc.message, code=exc.code, status=exc.status_code) from exc
+            _LOGGER.exception("batch grant lookup failed")
+            raise BatchSubmitError(_INTERNAL_MESSAGE, code="internal_error") from exc
+        except Exception as exc:
+            _LOGGER.exception("batch grant lookup failed")
+            raise BatchSubmitError(_INTERNAL_MESSAGE, code="internal_error") from exc
+
     @staticmethod
     def _decode(argument: str) -> JsonObject:
         """Parse the bridge's JSON-string argument into an object.
@@ -208,6 +223,7 @@ class BatchControlPlane:
         try:
             payload = self._decode(argument)
             organization_id, identity_id = self._identity(payload)
+            allowed_models = self._granted_aliases(str(payload["bearer_key"]))
             metadata = payload.get("metadata")
             job = self._engine.submit(
                 organization_id=organization_id,
@@ -219,6 +235,7 @@ class BatchControlPlane:
                     if isinstance(metadata, dict)
                     else None
                 ),
+                allowed_models=allowed_models,
             )
             return self._envelope(job.public_object())
         except BatchSubmitError as error:

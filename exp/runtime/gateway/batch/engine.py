@@ -53,6 +53,9 @@ _LIST_LIMIT_MAXIMUM = 100
 # reservation reads them: Chat Completions (legacy and current names), then
 # Responses. The first positive integer present is the line's ceiling.
 _OUTPUT_CEILING_KEYS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
+# Characters of a caller's quoted model name a rejection repeats: the name is
+# unbounded here, while a line error's message is not.
+_SHOWN_MODEL_CHARACTERS = 256
 
 
 def _now() -> datetime:
@@ -68,6 +71,14 @@ def _new_id(prefix: str) -> str:
 def _approximate_tokens(body: JsonObject) -> int:
     """Approximate one line's input tokens as serialized bytes over four."""
     return max(1, len(json.dumps(body).encode("utf-8")) // 4)
+
+
+def _shown(model: str) -> str:
+    """Quote a caller's model name for an error message, cut when it is overlong."""
+    quoted = repr(model)
+    if len(quoted) <= _SHOWN_MODEL_CHARACTERS:
+        return quoted
+    return quoted[: _SHOWN_MODEL_CHARACTERS - 3] + "..."
 
 
 class BatchEngine:
@@ -147,6 +158,7 @@ class BatchEngine:
         input_file_id: str,
         endpoint: str,
         metadata: dict[str, str] | None = None,
+        allowed_models: frozenset[str] | None = None,
     ) -> BatchJob:
         """Validate, reserve, and persist one job ready for provider dispatch.
 
@@ -166,7 +178,9 @@ class BatchEngine:
         if content is None:
             raise BatchSubmitError(f"input file {input_file_id!r} does not exist")
         raw_lines = parse_input_jsonl(content)
-        lines, line_errors, binding = self._validate_lines(raw_lines, surface)
+        lines, line_errors, binding = self._validate_lines(
+            raw_lines, surface, allowed_models=allowed_models
+        )
         if not lines or binding is None:
             raise BatchSubmitError(
                 "every input line was rejected: "
@@ -196,6 +210,8 @@ class BatchEngine:
         self,
         raw_lines: list[tuple[int, JsonObject]],
         surface: BatchSurface,
+        *,
+        allowed_models: frozenset[str] | None = None,
     ) -> tuple[list[BatchLine], list[BatchLineError], BatchDeployment | None]:
         """Validate every raw line against the explicit-request contract.
 
@@ -258,6 +274,19 @@ class BatchEngine:
                         custom_id=custom_id,
                         code="missing_model",
                         message=f"line {line_number} names no model",
+                    )
+                )
+                continue
+            if allowed_models is not None and model not in allowed_models:
+                errors.append(
+                    BatchLineError(
+                        line_number=line_number,
+                        custom_id=custom_id,
+                        code="model_not_granted",
+                        message=(
+                            f"model {_shown(model)} is not granted to this key; use a model the "
+                            "key can access, or ask the gateway operator to grant this one"
+                        ),
                     )
                 )
                 continue
