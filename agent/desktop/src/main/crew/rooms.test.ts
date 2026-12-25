@@ -11,7 +11,7 @@ const bot = (n: number, name: string, role = ""): CrewBot => ({ id: id(n), name,
   avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: id(100 + n), createdAt: 0, ...botFields(), extensions: {} });
 
 /** A fake app: each started turn answers with the next scripted reply (or "ok"), right after it starts. */
-function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string) => RouteVerdict,
+function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string, budgetMs?: number) => RouteVerdict,
   script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean; turnLimit?: (conversationId: string) => number | undefined; fail?: string[]; steer?: (conversationId: string, text: string) => Promise<boolean> } = {}) {
   const ada = bot(1, "Ada", "Lead"), ben = bot(2, "Ben", "Writer"), cy = bot(3, "Cy", "Checker"), out = bot(4, "Kai");
   const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" },
@@ -55,7 +55,7 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
     save: async (key, next) => { logs[key] = structuredClone(next); },
     changed: () => {},
     report: (error) => { throw error; },
-    route: async (request) => route ? route(request.message) : { kind: "fallback", reason: "error" },
+    route: async (request) => route ? route(request.message, request.budgetMs) : { kind: "fallback", reason: "error" },
     availability: () => script.busy?.() ? "busy" : "free",
     ...(script.turnLimit ? { turnLimit: script.turnLimit } : {}),
     ...(script.steer ? { steer: script.steer } : {}),
@@ -72,7 +72,7 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
   const idle = async () => { for (let i = 0; i < 2000; i += 1) { await new Promise((resolve) => setTimeout(resolve, 2)); const states = await Promise.all((await engine.threads.list(channel)).map((thread) => engine.state(channel.id, thread.conversationId)));
     if (!states.some((state) => state.working)) return; } throw new Error("still working"); };
   if (script.replies) replies.push(...script.replies);
-  return { logs, engine, channel, ada, ben, cy, out, requests, replies, idle, all, speakers: () => requests.map((request) => roster.bots.find((entry) => entry.id === request.speakerId)!.name) };
+  return { advance: (ms: number) => { clock += ms; }, logs, engine, channel, ada, ben, cy, out, requests, replies, idle, all, speakers: () => requests.map((request) => roster.bots.find((entry) => entry.id === request.speakerId)!.name) };
 }
 
 describe("channel rounds", () => {
@@ -108,6 +108,23 @@ describe("channel rounds", () => {
     expect(room.speakers()).toEqual(["Ben", "Ada"]);
     const state = await room.engine.state(room.channel.id);
     expect(Object.values(state.runs)[0]!.routed).toEqual({ probability: 0.9 });
+  });
+
+  it("routing gets 4 s on a cold connection (the first call, or after five idle minutes) and 1.5 s when warm; a timeout marks the lead's reply", async () => {
+    const budgets: (number | undefined)[] = [];
+    const room = setup("auto", {}, (message, budgetMs) => { budgets.push(budgetMs); return message.includes("slow") ? { kind: "fallback", reason: "timeout" } : { kind: "member", botId: id(2), probability: 0.9 }; });
+    await room.engine.post(room.channel, "first");
+    await room.idle();
+    await room.engine.post(room.channel, "second");
+    await room.idle();
+    room.advance(6 * 60_000);
+    await room.engine.post(room.channel, "after a pause, slow");
+    await room.idle();
+    expect(budgets).toEqual([4000, 1500, 4000]);
+    expect(room.speakers()).toEqual(["Ben", "Ben", "Ada"]);
+    const runs = Object.values((await room.engine.state(room.channel.id)).runs);
+    expect(runs[2]).toMatchObject({ botId: id(1), routingTimedOut: true });
+    expect(runs[0]!.routingTimedOut).toBeUndefined();
   });
 
   it("follows a reply's mention, stops after six hops, and @everyone does not wake who already spoke", async () => {

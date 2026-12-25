@@ -9,8 +9,10 @@ import { fullTime, timeLabel, type ReplySegment } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 
 /** The bot's side of one run: who answered, its work, its reply (split where the user steered), and how it ended. */
-export function BotMessage({ runId, speaker, model, ts, running, segments, raw, activity, cards, footer, ending, turnActions, markdown, cost, pinned, reactions, forks, versions,
+export function BotMessage({ head, runId, speaker, model, ts, running, segments, raw, activity, cards, footer, ending, turnActions, markdown, cost, pinned, reactions, forks, versions,
   copy, reply, react, menu, openFork }: {
+  /** Features' marks in the header, beside the time. */
+  head?: ReactNode;
   runId: string;
   speaker: CrewBot | undefined;
   /** The model that answered, when it is not the bot's own (a chat's own model, a backup). */
@@ -74,6 +76,7 @@ export function BotMessage({ runId, speaker, model, ts, running, segments, raw, 
         {/* What the reply cost shows beside its time on hover only; the sidebar keeps the running total. */}
         {!running && cost > 0 && <span className="crew-msg-cost"><Credits usd={cost} /></span>}
         {pinned && <Pin size={12} className="crew-pin-mark" aria-label={t("chatui.message.pinned")} />}
+        {head}
       </div>
       {activity}
       {cards}

@@ -18,7 +18,7 @@ import { RoomHeader } from "./header.js";
 import { RoomTab } from "./tab.js";
 import { ChannelActivity, ChannelThreads } from "./panel.js";
 import { MentionMenu } from "./composer.js";
-import { afterTurn, passedTurn, relayAbove, roomRows, runMeta } from "./transcript.js";
+import { afterTurn, passedTurn, relayAbove, roomRows, routingHead, runMeta } from "./transcript.js";
 import { RoutingSection } from "./settings.js";
 import { channelMembers, isDm, placeholder, relayed, responderSummary, visibleText } from "./model.js";
 import { t } from "../../locales/use-locale.js";
@@ -48,6 +48,7 @@ turnDecorations.register({
   text: (text, props) => props.view.channel ? visibleText(text) : text,
   above: relayAbove,
   below: afterTurn,
+  head: routingHead,
 });
 timelineSources.register({ id: "rooms", rows: roomRows });
 settingsSections.register({ id: "rooms", order: 45, get label() { return t("crew.sidebar.channels"); }, render: (view) => <RoutingSection view={view} /> });

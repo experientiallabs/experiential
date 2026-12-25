@@ -4,7 +4,7 @@ import { crewAgentName, type CrewBot, type CrewChannel, type CrewRoster, type Sk
 import { parseMentions, addressableText, type MentionTarget } from "../../crew-mentions.js";
 import {
   BUSY_WAIT_MS, CONTEXT_WARNING_TOKENS, COALESCE_MS, DEFAULT_ROOM_SETTINGS, type RoomThread, GOAL_COMMAND, MAX_DESCRIPTION, MAX_HOPS, MAX_TURNS_PER_MEMBER, type GoalRun, type RoomQueued, type RoomRow, type RoomRowKind,
-  type RoomRunMeta, type RoomSettings, type RoomState, type RoutingSettings,
+  type RoomRunMeta, type RoomSettings, type RoomState, type RoutingSettings, ROUTING_BUDGET_MS, ROUTING_COLD_AFTER_MS, ROUTING_COLD_BUDGET_MS,
 } from "../../crew-rooms.js";
 import type { CrewGateway, CrewTurnRequest } from "../crew-features/types.js";
 import { memberInstructions, passed, visibleText } from "./room-prompts.js";
@@ -73,6 +73,7 @@ export interface MemberTurn {
   fromId?: string;
   brief?: string;
   routed?: { probability: number };
+  routingTimedOut?: true;
   goalId?: string;
   skill?: SkillRef;
   delegate?: boolean;
@@ -110,6 +111,8 @@ export class RoomEngine {
   private readonly endings = new Map<string, (status: RunEndStatus) => void>();
   private readonly early = new Map<string, RunEndStatus>();
   readonly threads: RoomThreads;
+  /** When the last routing call started: a long pause makes the next connection cold. */
+  private routedAt: number | undefined;
   constructor(readonly host: RoomHost) { this.threads = new RoomThreads(host.threads); }
 
   private now(): number { return this.host.now?.() ?? Date.now(); }
@@ -339,7 +342,7 @@ export class RoomEngine {
   }
 
   /** Who answers the user's message, by mentions, the responder rule and holds. */
-  private async responders(room: Room, channel: CrewChannel, text: string): Promise<{ ids: string[]; routed?: { probability: number }; refused?: boolean }> {
+  private async responders(room: Room, channel: CrewChannel, text: string): Promise<{ ids: string[]; routed?: { probability: number }; routingTimedOut?: true; refused?: boolean }> {
     const members = this.members(channel);
     const mentions = parseMentions(text, await this.targets(channel));
     for (const bot of this.outsiders(channel, text)) this.row(room, "outsider", `${bot.name} isn't in this channel, so that mention didn't reach them. Add them to the channel to bring them in.`, bot.id);
@@ -350,6 +353,7 @@ export class RoomEngine {
     }
     let ids: string[] = [];
     let routed: { probability: number } | undefined;
+    let routingTimedOut: true | undefined;
     if (mentions.everyone) ids = members.map((bot) => bot.id);
     else if (mentions.botIds.length) ids = mentions.botIds;
     else if (this.settings(channel).dm) {
@@ -362,7 +366,7 @@ export class RoomEngine {
       case "mentioned": ids = []; break;
       case "auto": {
         const picked = await this.autoPick(room, channel, members, text);
-        ids = picked.ids; routed = picked.routed;
+        ids = picked.ids; routed = picked.routed; routingTimedOut = picked.timedOut;
         break;
       }
     }
@@ -376,17 +380,22 @@ export class RoomEngine {
       const names = members.filter((bot) => held.includes(bot.id)).map((bot) => bot.name);
       this.row(room, "held", `${list(names)} ${names.length > 1 ? "are" : "is"} held, so ${names.length > 1 ? "they skip" : "it skips"} this message.`);
     }
-    return { ids: ids.filter((id) => !holds.includes(id)), ...(routed ? { routed } : {}) };
+    return { ids: ids.filter((id) => !holds.includes(id)), ...(routed ? { routed } : {}), ...(routingTimedOut ? { routingTimedOut } : {}) };
   }
 
   /** "Pick automatically": the member the user last named alone, else the router's pick, else the lead. */
-  private async autoPick(room: Room, channel: CrewChannel, members: CrewBot[], text: string): Promise<{ ids: string[]; routed?: { probability: number } }> {
+  private async autoPick(room: Room, channel: CrewChannel, members: CrewBot[], text: string): Promise<{ ids: string[]; routed?: { probability: number }; timedOut?: true }> {
     if (room.log.sticky && members.some((bot) => bot.id === room.log.sticky)) return { ids: [room.log.sticky] };
     const routing = await this.host.routing();
     if (!routing.enabled) { room.routingProblem = "Automatic picking is off in Settings, so the lead answers plain messages."; return { ids: [channel.leadId] }; }
     const gateway = await this.host.gateway();
     if (!gateway) return { ids: [channel.leadId] };
-    const verdict: RouteVerdict = await (this.host.route ?? routeMessage)({ gateway, model: routing.model, channelName: channel.name, members, recent: await this.context(room, channel), message: text });
+    // A cold connection (the session's first routing call, or the first after a pause) gets longer to answer.
+    const started = this.now();
+    const cold = this.routedAt === undefined || started - this.routedAt > ROUTING_COLD_AFTER_MS;
+    this.routedAt = started;
+    const verdict: RouteVerdict = await (this.host.route ?? routeMessage)({ gateway, model: routing.model, channelName: channel.name, members, recent: await this.context(room, channel), message: text,
+      budgetMs: cold ? ROUTING_COLD_BUDGET_MS : ROUTING_BUDGET_MS });
     room.routingProblem = verdict.kind === "fallback" && (verdict.reason === "error" || verdict.reason === "timeout") ? "The routing model did not answer in time, so the lead answers." : undefined;
     // Diagnostics' decisions log: who the message went to and how sure the routing model was (no text).
     if (verdict.kind === "member") recordDecision({ kind: "route", channelId: channel.id, botId: verdict.botId, probability: verdict.probability });
@@ -394,7 +403,7 @@ export class RoomEngine {
     else recordDecision({ kind: "route", channelId: channel.id, botId: channel.leadId, fallback: verdict.reason, ...verdict.probability !== undefined ? { probability: verdict.probability } : {} });
     if (verdict.kind === "member") return { ids: [verdict.botId], routed: { probability: verdict.probability } };
     if (verdict.kind === "everyone") return { ids: members.map((bot) => bot.id), routed: { probability: verdict.probability } };
-    return { ids: [channel.leadId] };
+    return { ids: [channel.leadId], ...(verdict.kind === "fallback" && verdict.reason === "timeout" ? { timedOut: true as const } : {}) };
   }
 
   private async runUser(room: Room, text: string, skill: SkillRef | undefined, first?: { launched(value: boolean): void }): Promise<void> {
@@ -415,7 +424,7 @@ export class RoomEngine {
       return;
     }
     const generation = room.generation;
-    const { ids, routed, refused } = await this.responders(room, channel, text);
+    const { ids, routed, routingTimedOut, refused } = await this.responders(room, channel, text);
     if (!ids.length) {
       room.log.rows.push({ id: randomUUID(), at: this.now(), kind: "message", text });
       if (!refused && channel.responder !== "mentioned") this.row(room, "nobody", "No active member can answer: resume a held bot or add one to the channel.");
@@ -436,7 +445,7 @@ export class RoomEngine {
         const result = await this.member(room, channel, {
           botId, origin: promptUsed ? "round" : "user", skill: promptUsed ? undefined : skill,
           prompt: promptUsed ? `It's your turn in "${channel.name}". Answer the user's latest message, building on what the others said.` : text,
-          ...(turns > 1 ? { turn: pass, of: turns } : {}), ...(routed && !promptUsed ? { routed } : {}),
+          ...(turns > 1 ? { turn: pass, of: turns } : {}), ...(routed && !promptUsed ? { routed } : {}), ...(routingTimedOut && !promptUsed ? { routingTimedOut } : {}),
           delegate: channel.responder === "lead" && botId === channel.leadId,
           launched: () => first?.launched(true),
         });
@@ -583,7 +592,7 @@ export class RoomEngine {
     turn.launched?.();
     room.log.runs[runId] = {
       origin: turn.origin, botId: bot.id, startedAt: Date.now(), ...(turn.fromId ? { fromId: turn.fromId } : {}), ...(turn.hop ? { hop: turn.hop } : {}),
-      ...(turn.turn ? { turn: turn.turn, of: turn.of } : {}), ...(turn.routed ? { routed: turn.routed } : {}),
+      ...(turn.turn ? { turn: turn.turn, of: turn.of } : {}), ...(turn.routed ? { routed: turn.routed } : {}), ...(turn.routingTimedOut ? { routingTimedOut: true } : {}),
       ...(turn.goalId ? { goalId: turn.goalId } : {}), ...(turn.brief ? { brief: turn.brief.slice(0, 600) } : {}), ...(turn.reask ? { reask: true } : {}),
     };
     this.persist(room);

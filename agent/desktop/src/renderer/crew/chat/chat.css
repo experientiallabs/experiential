@@ -63,6 +63,8 @@
 .crew-forks button { color: var(--color-accent); }
 .crew-steered { margin: 12px 0; display: flex; flex-direction: column; align-items: flex-end; }
 .crew-pin-mark { color: var(--color-muted); }
+/* A feature's quiet mark in the header (Picked automatically timed out): muted, its words in the tooltip. */
+.crew-msg-mark { display: inline-flex; align-items: center; color: var(--color-muted); cursor: default; }
 .crew-hit { background: color-mix(in srgb, var(--color-warning) 24%, transparent); color: inherit; }
 ::highlight(crew-find) { background-color: color-mix(in srgb, var(--color-warning) 24%, transparent); color: inherit; }
 ::highlight(crew-find-current) { background-color: color-mix(in srgb, var(--color-warning) 55%, transparent); color: var(--color-ink); }

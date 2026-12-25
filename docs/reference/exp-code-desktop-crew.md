@@ -73,7 +73,9 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   that mentions no one: the lead, who hands work to the others with the subagent tool; everyone, in
   turn; only who you @mention (a plain message wakes nobody); or **Pick automatically**, where a small
   gateway model (Settings → Channels; `experiential-small` by default) picks the best-fit member within
-  1.5 seconds and the lead answers when it is less than 60% sure. The member you last named alone keeps
+  1.5 seconds (4 seconds for the first pick of a session or after five idle minutes, when the connection
+  is cold) and the lead answers when it is less than 60% sure; when the pick runs out of time, the lead's
+  reply carries a small mark in its header that says so on hover. The member you last named alone keeps
   answering in that mode. Type @ for a menu of members, departments and @everyone; mentions inside code
   and quotes do not count, and a name two targets share is refused.
 - **Rounds.** Members answer one at a time, never in parallel within a channel. **Turns per member**
