@@ -50,7 +50,7 @@ describe("capabilities", () => {
 
   it("reports disabled outside early access, and every other route 404s with no code", async () => {
     const { fake, client } = await setup({ enabled: false });
-    expect(await client.capabilities()).toEqual({ enabled: false, canCreate: false, createBlockedReason: null, pricePerMinuteCredits: null, idleStopSeconds: null, limits: null });
+    expect(await client.capabilities()).toEqual({ enabled: false, canCreate: false, createBlockedReason: null, verificationRequired: false, pricePerMinuteCredits: null, idleStopSeconds: null, limits: null });
     const error = await refusalOf(client.list());
     expect(error.status).toBe(404);
     expect(fake.requests.at(-1)).toMatchObject({ method: "GET", path: "/api/cloud-agents" });

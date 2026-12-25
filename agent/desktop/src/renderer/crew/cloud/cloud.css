@@ -22,3 +22,19 @@
 .cloud-panel-row + .cloud-panel-row { padding-top: 16px; border-top: 1px solid var(--color-line); }
 .cloud-loose-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-inline: 8px; border-radius: var(--radius-control); }
 .cloud-loose-row:hover { background: var(--color-hover); }
+.tool-step-file { cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 2px; }
+.tool-step-file:hover { color: var(--color-ink); }
+/* A session's Files: a bar (breadcrumb or the open file) over a list or the file. */
+.cloud-files { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.cloud-files-bar { display: flex; align-items: center; gap: 4px; min-height: 32px; font-size: var(--text-meta); color: var(--color-muted); }
+.cloud-crumb { border-radius: var(--radius-control); padding: 2px 6px; }
+.cloud-crumb:hover { background: var(--color-hover); color: var(--color-ink); }
+.cloud-crumb[aria-current="page"] { color: var(--color-ink); font-weight: 500; }
+.cloud-files-body { min-height: 0; flex: 1; overflow: auto; }
+.cloud-file-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-control); }
+.cloud-file-row:hover { background: var(--color-hover); }
+.cloud-file-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; min-height: 32px; padding-inline: 8px; text-align: start; font-size: var(--text-body); }
+.cloud-file-open:disabled { color: var(--color-muted-2); }
+.cloud-file-size { flex: none; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.cloud-file-download { opacity: 0; }
+.cloud-file-row:hover .cloud-file-download, .cloud-file-download:focus-visible { opacity: 1; }

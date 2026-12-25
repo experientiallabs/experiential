@@ -9,12 +9,14 @@
 import type { GatewayConfig } from "../../../src/gateway/config.js";
 import { platformOrigin } from "../../../src/platform/client.js";
 import {
-  CloudAgentsClient, CloudAgentsError, type CloudAgent, type CloudCapabilities, type CloudRunEvent
+  CloudAgentsClient, CloudAgentsError, downloadCloudFile, type CloudAgent, type CloudCapabilities, type CloudRunEvent
 } from "../../../src/platform/cloud-agents.js";
 import type { CloudApi, CloudEvent, CloudFailure, CloudResult } from "../cloud-types.js";
 
 /** Overrides the platform origin the cloud agents API is read from (tests, a staff preview). */
 export const CLOUD_ORIGIN_ENV = "EXP_CODE_DESKTOP_CLOUD_ORIGIN";
+/** Where an organization verifies a card (the platform's credits page holds the card verification). */
+export const CARD_VERIFICATION_URL = "https://platform.experientiallabs.ai/credits";
 /** How often the list is read while nothing is changing, and while something is waking or working. */
 const IDLE_POLL_MS = 30_000;
 const BUSY_POLL_MS = 2_000;
@@ -25,6 +27,13 @@ export interface CloudSessionsOptions {
   emit(event: CloudEvent): void;
   env: NodeJS.ProcessEnv;
   fetch?: typeof globalThis.fetch;
+  /** Asks where to save a downloaded file (a save dialog); null when cancelled. */
+  saveTo?(name: string): Promise<string | null>;
+  writeFile?(path: string, bytes: Uint8Array): Promise<void>;
+  /** Opens a URL in the browser (the platform's card verification). */
+  openExternal?(url: string): Promise<void>;
+  /** Where the card verification lives (tests point it elsewhere). */
+  verificationUrl?: string;
   /** Stream reconnect backoff (tests shorten it). */
   backoffMs?: number;
   log?(message: string): void;
@@ -39,6 +48,12 @@ async function result<T>(action: () => Promise<T>): Promise<CloudResult<T>> {
   try { return { ok: true, value: await action() }; }
   catch (error) { return { ok: false, error: failureOf(error) }; }
 }
+
+/** The largest file shown as text, and as a picture, in the app; anything else is only saved. */
+const TEXT_PREVIEW_BYTES = 1024 * 1024;
+const IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024;
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+const textual = (type: string) => type.startsWith("text/") || /^application\/(json|xml|javascript|x-yaml|yaml|toml)/.test(type);
 
 /** Waking, starting or working: worth reading again soon. */
 export function transitional(agent: CloudAgent): boolean {
@@ -207,6 +222,33 @@ export class CloudSessions {
       stop: (agentId, runId) => result(async () => { await (await this.client()).stop(text(agentId, "agent"), text(runId, "run")); return null; }),
       history: (agentId, before) => result(async () => (await this.client()).history(text(agentId, "agent"), { limit: 10, before: typeof before === "string" ? before : null })),
       usage: (agentId, window) => result(async () => (await this.client()).usage(text(agentId, "agent"), window === "24h" || window === "7d" ? window : "30d")),
+      files: (agentId, dir, recursive) => result(async () => (await this.client()).files(text(agentId, "agent"), {
+        dir: typeof dir === "string" && dir !== "" ? dir : undefined, recursive: recursive === true })),
+      openFile: (agentId, path) => result(async () => {
+        const client = await this.client();
+        const content = await client.fileContent(text(agentId, "agent"), text(path, "file"));
+        const base = { path: content.path, name: content.name, size: content.size, contentType: content.contentType };
+        const type = content.contentType.split(";")[0]!.trim().toLowerCase();
+        const shown = (textual(type) && content.size <= TEXT_PREVIEW_BYTES) || (IMAGE_TYPES.has(type) && content.size <= IMAGE_PREVIEW_BYTES);
+        if (!shown) return base;
+        const bytes = await downloadCloudFile(content, { fetch: this.options.fetch });
+        return IMAGE_TYPES.has(type) ? { ...base, image: `data:${type};base64,${Buffer.from(bytes).toString("base64")}` }
+          : { ...base, text: new TextDecoder().decode(bytes) };
+      }),
+      saveFile: (agentId, path) => result(async () => {
+        const client = await this.client();
+        const content = await client.fileContent(text(agentId, "agent"), text(path, "file"));
+        const target = await this.options.saveTo?.(content.name) ?? null;
+        if (!target) return null;
+        // Read right away: the link lasts five minutes. The checksum is checked before anything is written.
+        const bytes = await downloadCloudFile(content, { fetch: this.options.fetch });
+        await this.options.writeFile!(target, bytes);
+        return target;
+      }),
+      openVerification: () => result(async () => {
+        await this.options.openExternal?.(this.options.verificationUrl ?? CARD_VERIFICATION_URL);
+        return null;
+      }),
       watch: (agentId, runId, after) => result(async () => {
         void this.follow(text(agentId, "agent"), text(runId, "run"), typeof after === "number" && Number.isInteger(after) && after >= 0 ? after : 0);
         return null;

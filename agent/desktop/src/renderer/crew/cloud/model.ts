@@ -26,14 +26,14 @@ export function cloudState(agent: CloudAgent): CloudState {
 export const cloudStateWord = (state: CloudState): string => t(`cloud.state.${state}`);
 
 /** What the person can do about a refusal, drawn as the line's one button. */
-export type CloudFix = "buyCredits" | "signIn" | "retry" | "turnOn" | "pickModel" | null;
+export type CloudFix = "buyCredits" | "signIn" | "retry" | "turnOn" | "pickModel" | "verify" | null;
 export interface CloudProblem { text: string; fix: CloudFix }
 
 const CREDIT_CODES = new Set(["no_credits", "insufficient_credits", "payment_required", "out_of_credits", "credits_exhausted", "skipped_no_credits"]);
 
 /** A refusal in one line with its fix. Codes the contract names get their own words; anything else keeps the server's sentence. */
 export function cloudProblem(failure: CloudFailure): CloudProblem {
-  if (failure.status === 402 || CREDIT_CODES.has(failure.code)) return { text: t("cloud.problem.credits"), fix: "buyCredits" };
+  if (failure.code !== "verification_required" && (failure.status === 402 || CREDIT_CODES.has(failure.code))) return { text: t("cloud.problem.credits"), fix: "buyCredits" };
   switch (failure.code) {
     case "key_has_no_owner": return { text: t("cloud.problem.noOwner"), fix: "signIn" };
     case "key_required": case "not_signed_in": return { text: t("cloud.problem.signIn"), fix: "signIn" };
@@ -45,8 +45,19 @@ export function cloudProblem(failure: CloudFailure): CloudProblem {
     case "agent_stopped": return { text: t("cloud.problem.stopped"), fix: "turnOn" };
     case "run_ended": return { text: t("cloud.problem.runEnded"), fix: null };
     case "agent_model_restricted": case "invalid_model": return { text: t("cloud.problem.model"), fix: "pickModel" };
-    case "agent_not_found": case "not_found": return { text: t("cloud.problem.gone"), fix: null };
+    case "agent_not_found": case "unavailable": return { text: t("cloud.problem.gone"), fix: null };
     case "stream_closed": return { text: t("cloud.problem.stream"), fix: "retry" };
+    case "host_offline": return { text: t("cloud.problem.hostOffline"), fix: "retry" };
+    case "invalid_path": case "outside_workspace": return { text: t("cloud.problem.outsideWorkspace"), fix: null };
+    case "not_a_file": return { text: t("cloud.problem.notAFile"), fix: null };
+    case "not_a_directory": return { text: t("cloud.problem.notAFolder"), fix: null };
+    case "not_found": case "file_not_found": return { text: t("cloud.problem.fileNotFound"), fix: "retry" };
+    case "too_large": return { text: t("cloud.problem.tooLarge"), fix: null };
+    case "file_requests_busy": return { text: t("cloud.problem.busy"), fix: "retry" };
+    case "host_refused": return { text: t("cloud.problem.hostRefused"), fix: "retry" };
+    case "host_timeout": return { text: t("cloud.problem.hostTimeout"), fix: "retry" };
+    case "checksum_mismatch": case "link_expired": return { text: t("cloud.problem.download"), fix: "retry" };
+    case "verification_required": return { text: t("cloud.verify.title"), fix: "verify" };
     default: return { text: failure.message || t("cloud.problem.generic"), fix: failure.status >= 500 || failure.status === 0 ? "retry" : null };
   }
 }
@@ -137,4 +148,15 @@ export function turnOf(turn: CloudTurn, index: number): { turn: Turn; unsupporte
 export function steerDelivered(turns: readonly CloudTurn[], runId: string, text: string): boolean {
   const turn = turns.find((entry) => entry.run.runId === runId);
   return !!turn?.events.some((event) => event.type === "user_message" && event.text.trim() === text.trim());
+}
+
+/** The cloud workspace's root on the agent's machine; a tool may name a file under it in full. */
+const WORK_DIR = "/home/user/work/";
+/** A tool's path as the Files routes take it (relative to the workspace), or null for one outside it. */
+export function workspacePath(path: string): string | null {
+  let value = path.trim().replace(/\\/g, "/");
+  if (value.startsWith(WORK_DIR)) value = value.slice(WORK_DIR.length);
+  value = value.replace(/^(\.\/)+/, "");
+  if (!value || value.startsWith("/") || value.split("/").includes("..")) return null;
+  return value;
 }

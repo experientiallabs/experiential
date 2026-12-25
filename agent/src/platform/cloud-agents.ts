@@ -6,12 +6,13 @@
  * stream over SSE with resume (cloud-agents-stream.ts).
  */
 
+import { createHash } from "node:crypto";
 import { trimTrailingSlashes } from "../gateway/config.js";
 import { expCodeUserAgent } from "../user-agent.js";
 import { redactKeys, withQuery, type QueryValue } from "./client.js";
 import {
-  CloudAgentsError, parseAgent, parseCapabilities, parseHistory, parseModels, parseRun, parseUsage, unreadable,
-  type CloudAgent, type CloudCapabilities, type CloudHistory, type CloudModel, type CloudRun, type CloudUsage, type CloudUsageWindow,
+  CloudAgentsError, parseAgent, parseCapabilities, parseFileContent, parseFileList, parseHistory, parseModels, parseRun, parseUsage, unreadable,
+  type CloudAgent, type CloudCapabilities, type CloudFileContent, type CloudFileList, type CloudHistory, type CloudModel, type CloudRun, type CloudUsage, type CloudUsageWindow,
   type CreateCloudAgent, type UpdateCloudAgent
 } from "./cloud-agents-types.js";
 import { streamRunEvents, type StreamRunOptions } from "./cloud-agents-stream.js";
@@ -31,6 +32,31 @@ export interface CloudAgentsClientOptions {
   timeoutMs?: number;
 }
 
+/** The largest file the machine uploads (the contract's 25 MiB). */
+export const CLOUD_FILE_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Fetches a file's signed `url` (no key: the link is the grant) and checks it against the answer's
+ * size and sha256. A copy that does not match is refused (`checksum_mismatch`), never shown.
+ */
+export async function downloadCloudFile(content: CloudFileContent, options: { fetch?: typeof globalThis.fetch; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Uint8Array> {
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 60_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  let response: Response;
+  try { response = await (options.fetch ?? globalThis.fetch)(content.url, { signal }); }
+  catch (error) {
+    if (options.signal?.aborted) throw new CloudAgentsError("The download was cancelled.", 0, "cancelled");
+    throw new CloudAgentsError(`Could not download ${content.name}: ${redactKeys((error as Error).message)}`, 0, timeout.aborted ? "timeout" : "offline");
+  }
+  // An expired link (past `expiresAt`) answers 400 or 403 from storage: ask for the file again.
+  if (!response.ok) throw new CloudAgentsError(`The download link for ${content.name} did not work (${response.status}).`, response.status, "link_expired");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > CLOUD_FILE_MAX_BYTES) throw new CloudAgentsError(`${content.name} is larger than a cloud file can be.`, 413, "too_large");
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  if (bytes.byteLength !== content.size || digest !== content.sha256) throw new CloudAgentsError(`The copy of ${content.name} did not match its checksum.`, 0, "checksum_mismatch");
+  return bytes;
+}
+
 /** The server's `{error, code}` (or FastAPI's `{detail: [{msg}]}`) as a sentence and a code. */
 function refusal(status: number, raw: string): CloudAgentsError {
   let message = "";
@@ -47,7 +73,8 @@ function refusal(status: number, raw: string): CloudAgentsError {
   if (status === 422 && code === undefined) code = "invalid_body";
   if (status === 401 && code === undefined) code = "key_required";
   if (status === 402 && code === undefined) code = "payment_required";
-  if (status === 404 && code === undefined) code = "not_found";
+  // A bare 404 is the early-access gate (or an older server), never a file the machine could not find (`not_found` carries its code).
+  if (status === 404 && code === undefined) code = "unavailable";
   return new CloudAgentsError(redactKeys(message || `The cloud agents API answered ${status}.`).slice(0, 500), status, code);
 }
 
@@ -97,7 +124,7 @@ export class CloudAgentsClient {
       return parseCapabilities(await this.request("GET", `${CLOUD_AGENTS_PATH}/capabilities`, { signal }));
     } catch (error) {
       if (error instanceof CloudAgentsError && error.status === 404) {
-        return { enabled: false, canCreate: false, createBlockedReason: null, pricePerMinuteCredits: null, idleStopSeconds: null, limits: null };
+        return { enabled: false, canCreate: false, createBlockedReason: null, verificationRequired: false, pricePerMinuteCredits: null, idleStopSeconds: null, limits: null };
       }
       throw error;
     }
@@ -143,6 +170,20 @@ export class CloudAgentsClient {
 
   async usage(agentId: string, window: CloudUsageWindow = "30d", signal?: AbortSignal): Promise<CloudUsage> {
     return parseUsage(await this.request("GET", this.agentPath(agentId, "/usage"), { query: { window }, signal }));
+  }
+
+  /**
+   * A directory of the agent's workspace (default: the workspace itself), or with `recursive` the files
+   * below it. Asks the agent's machine, which WAKES a sleeping container (billed): call it only when the
+   * person opens a Files view.
+   */
+  async files(agentId: string, options: { dir?: string; recursive?: boolean; signal?: AbortSignal } = {}): Promise<CloudFileList> {
+    return parseFileList(await this.request("GET", this.agentPath(agentId, "/files"), { query: { dir: options.dir, recursive: options.recursive ? "true" : undefined }, signal: options.signal }));
+  }
+
+  /** Uploads one file for download (signed `url`, five minutes); also wakes the container. */
+  async fileContent(agentId: string, path: string, signal?: AbortSignal): Promise<CloudFileContent> {
+    return parseFileContent(await this.request("GET", this.agentPath(agentId, "/files/content"), { query: { path }, signal }));
   }
 
   /** The catalog's models an agent may run on (`playground_agent_allowed`). */

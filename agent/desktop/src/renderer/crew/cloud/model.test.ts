@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CloudAgent, CloudTurn } from "../../../cloud-types.js";
 import { formFor } from "../automations/schedule-form.js";
-import { cloudProblem, cloudState, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, steerDelivered, turnOf } from "./model.js";
+import { cloudProblem, cloudState, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, steerDelivered, turnOf, workspacePath } from "./model.js";
 import { mergeEvents } from "./store.js";
 
 const agent = (change: Partial<CloudAgent> = {}): CloudAgent => ({
@@ -86,5 +86,21 @@ describe("cloud sessions model", () => {
     turns = mergeEvents(turns, "r1", [steer]);
     turns = mergeEvents(turns, "r1", [steer, { seq: 4, ts: 4, type: "text", delta: "ok" }]);
     expect(turns[0]!.events.filter((event) => event.type === "user_message")).toHaveLength(1);
+  });
+
+  it("gives every file refusal one line, with a fix where one exists", () => {
+    const fix = (code: string, status = 400) => cloudProblem({ code, status, message: "x" }).fix;
+    for (const code of ["host_offline", "file_requests_busy", "host_refused", "host_timeout", "checksum_mismatch", "not_found"]) expect(fix(code)).toBe("retry");
+    for (const code of ["invalid_path", "outside_workspace", "not_a_file", "not_a_directory", "too_large"]) expect(fix(code)).toBeNull();
+    expect(fix("agent_stopped", 409)).toBe("turnOn");
+    expect(cloudProblem({ code: "verification_required", status: 402, message: "x" })).toEqual({ text: "Verify a card to create cloud agents.", fix: "verify" });
+    expect(cloudProblem({ code: "unavailable", status: 404, message: "x" }).text).toBe("This cloud session no longer exists.");
+  });
+
+  it("turns a tool's path into a workspace path", () => {
+    expect(workspacePath("/home/user/work/notes/today.md")).toBe("notes/today.md");
+    expect(workspacePath("./src/app.ts")).toBe("src/app.ts");
+    expect(workspacePath("/etc/passwd")).toBeNull();
+    expect(workspacePath("../up.txt")).toBeNull();
   });
 });

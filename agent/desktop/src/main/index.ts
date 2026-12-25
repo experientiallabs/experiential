@@ -2,7 +2,7 @@
 import { recoverDamagedRoster, restoreRosterCopy } from "./crew/roster-recovery.js";
 import { headless as testWindows } from "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { localeFor } from "../renderer/crew/locales/index.js";
 import { login } from "../../../src/auth/login.js";
@@ -279,7 +279,13 @@ if (ownsLock) void app.whenReady().then(async () => {
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   service.confinement = confinement;
   // Cloud sessions: the host holds the key and the streams; the window asks through `window.desktop.cloud`.
-  const cloud = new CloudSessions({ gateway: () => service.gatewayConfig(), emit, env: process.env, log: (message) => console.warn(message) });
+  const cloud = new CloudSessions({ gateway: () => service.gatewayConfig(), emit, env: process.env, log: (message) => console.warn(message),
+    saveTo: async (name) => {
+      const chosen = window ? await dialog.showSaveDialog(window, { defaultPath: join(app.getPath("downloads"), basename(name)) }) : null;
+      return chosen && !chosen.canceled && chosen.filePath ? chosen.filePath : null;
+    },
+    writeFile: (path, bytes) => writeFile(path, bytes),
+    openExternal: (url) => shell.openExternal(url) });
   setCloudSessions(cloud);
   const cloudApi = cloud.api();
   for (const name of Object.keys(cloudApi) as (keyof typeof cloudApi)[]) handle(`desktop:cloud-${name}`, (...args: unknown[]) => (cloudApi[name] as (...values: unknown[]) => unknown)(...args));
