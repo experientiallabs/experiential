@@ -32,6 +32,8 @@ def score_checks(
     results: Mapping[str, bool | None],
     *,
     overall: bool | None = None,
+    weights: Mapping[str, int] | None = None,
+    critical: frozenset[str] = frozenset(),
 ) -> float | None:
     """Map validated check verdicts to fractional credit or an unavailable result.
 
@@ -39,9 +41,11 @@ def score_checks(
         checks: Frozen check IDs and their deciding or supporting roles.
         results: One boolean or unavailable verdict per check.
         overall: Explicit binary result when all checks are supporting.
+        weights: Relative points for each check, one by default.
+        critical: Explicit zero-point prohibitions whose violation vetoes reward.
 
     Returns:
-        Fraction of deciding checks passed, or no score if required evidence is missing.
+        Weighted credit after vetoes, or no score if required evidence is missing.
 
     Raises:
         ValueError: An identity, role or verdict is invalid.
@@ -54,12 +58,26 @@ def score_checks(
         raise ValueError("supply boolean check results or None for unavailable judgments")
     if not checks or any(role not in ("deciding", "supporting") for role in checks.values()):
         raise ValueError("Supply a nonempty rubric with valid check roles.")
-    deciding = [results[key] for key, role in checks.items() if role == "deciding"]
+    points = dict.fromkeys(checks, 1) if weights is None else weights
+    deciding = {k for k, role in checks.items() if role == "deciding"}
+    if (
+        set(points) != set(checks)
+        or not critical <= deciding
+        or any(
+            type(v) is not int or v < 0 or (v == 0) != (k in critical) for k, v in points.items()
+        )
+    ):
+        raise ValueError("Invalid rubric points or critical role. Rebuild the task.")
     if not deciding:
         return float(overall) if overall is not None else None
-    if None in deciding:
+    total = sum(points[k] for k in deciding)
+    if not total:
+        raise ValueError("Supply at least one positive deciding check.")
+    if any(results[k] is False for k in critical):
+        return 0.0
+    if any(results[k] is None for k in deciding):
         return None
-    return sum(value is True for value in deciding) / len(deciding)
+    return sum(points[k] for k in deciding if results[k]) / total
 
 
 def _object(value: Json) -> Record:
@@ -372,7 +390,20 @@ class Episode:
         overall = grade.get("overall")
         if overall is not None and not isinstance(overall, bool):
             raise ValueError("Invalid overall judgment. Check the simulator response.")
-        return score_checks(roles, results, overall=overall)
+        weights: dict[str, int] = {}
+        critical = set()
+        for check in checks:
+            key = _text(check["check_id"])
+            points = check.get("weight", 1)
+            veto = check.get("critical", False)
+            if type(points) is not int or type(veto) is not bool:
+                raise ValueError("Invalid scoring metadata. Rebuild the task.")
+            weights[key] = points
+            if veto:
+                critical.add(key)
+        return score_checks(
+            roles, results, overall=overall, weights=weights, critical=frozenset(critical)
+        )
 
 
 def _read_submission(path: Path) -> str:

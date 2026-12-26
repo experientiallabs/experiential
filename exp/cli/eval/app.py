@@ -10,7 +10,11 @@ eval_app = typer.Typer(
     help="Compare models on Harbor tasks or grade saved attempts.", no_args_is_help=True
 )
 _SOURCE = typer.Argument(..., metavar="DATASET", help="Harbor task, task collection or ZIP.")
-_RUBRIC = typer.Option(..., "--rubric", help="JSON rubric or task-specific rubric collection.")
+_RUBRIC = typer.Option(
+    ...,
+    "--rubric",
+    help="JSON rubric, rubric collection, or matching simulation export directory or ZIP.",
+)
 _ROLLOUT = typer.Option(..., "--rollout", help="Private JSON attempt, JSON array or JSONL file.")
 _DRY_RUN = typer.Option(
     False, "--dry-run", help="Validate and preview costs without dispatch or writes."

@@ -23,12 +23,31 @@ class RubricCheck(ContractModel):
         label: Short name displayed in a review.
         question: Policy question for the grader.
         role: Deciding checks contribute to reward. Supporting checks are diagnostic.
+        weight: Relative points. Zero is reserved for a critical veto.
+        critical: A failed deciding check forces zero even if other checks pass.
+        category: Task requirement type when supplied by an author.
+        guidance: Observable evidence and acceptable alternatives for grading.
+        sources: Private citations establishing the requirement.
     """
 
     check_id: _Text
     label: _Text
     question: _Text
     role: Literal["deciding", "supporting"] = "deciding"
+    weight: int = Field(default=1, ge=0, le=100, strict=True)
+    critical: bool = Field(default=False, strict=True)
+    category: (
+        Literal["outcome", "constraint", "reporting", "verification", "prohibition"] | None
+    ) = None
+    guidance: _Text | None = None
+    sources: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _scoring(self) -> Self:
+        """Require positive credit or an explicit deciding veto."""
+        if (self.weight == 0) != self.critical or (self.critical and self.role != "deciding"):
+            raise ValueError("Reserve zero weight for critical deciding checks.")
+        return self
 
 
 class Rubric(ContractModel):
@@ -47,6 +66,10 @@ class Rubric(ContractModel):
         """Require unambiguous check results."""
         if len({check.check_id for check in self.checks}) != len(self.checks):
             raise ValueError("supply unique check IDs within a rubric")
+        if any(c.critical for c in self.checks) and not any(
+            c.role == "deciding" and c.weight for c in self.checks
+        ):
+            raise ValueError("Supply a positive deciding check alongside critical constraints.")
         return self
 
     def reward(
@@ -59,14 +82,18 @@ class Rubric(ContractModel):
             overall: Explicit grader verdict when every check is supporting.
 
         Returns:
-            Fraction of deciding checks passed. A missing deciding judgment or
+            Weighted fraction of deciding checks passed after vetoes. A missing judgment or
             unavailable overall verdict yields no reward, distinct from zero.
 
         Raises:
             ValueError: Check identities differ or a verdict is not boolean or None.
         """
         return score_checks(
-            {check.check_id: check.role for check in self.checks}, results, overall=overall
+            {check.check_id: check.role for check in self.checks},
+            results,
+            overall=overall,
+            weights={c.check_id: c.weight for c in self.checks},
+            critical=frozenset(c.check_id for c in self.checks if c.critical),
         )
 
 

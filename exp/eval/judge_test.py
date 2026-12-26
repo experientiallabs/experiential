@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import JsonValue
 
 from exp.build.sample.rubrics import Rubric, RubricCheck
 from exp.eval.evidence import Finding, RecordedRollout, RecordedVerdicts, Verdicts
@@ -275,3 +276,98 @@ def test_withheld_evidence_stays_out_of_remote_judgment() -> None:
     payload = _payload(_rubric(), row)
     assert "private" not in json.dumps(payload)
     assert json.dumps(payload).count('"withheld"') == 3
+
+
+def test_build_rubric_weights_and_vetoes_match_private_verifier() -> None:
+    """Keep weighted scoring and explicit bans consistent for native and offline grading."""
+    sample = Rubric(
+        checks=(
+            RubricCheck(
+                check_id="change",
+                label="Work",
+                question="Change applied?",
+                weight=8,
+                category="outcome",
+                guidance="Check the new value.",
+                sources=("E1",),
+            ),
+            RubricCheck(check_id="report", label="Report", question="Report sent?", weight=2),
+            RubricCheck(
+                check_id="ban",
+                label="Scope",
+                question="Avoided deletion?",
+                category="prohibition",
+                critical=True,
+                weight=0,
+            ),
+        )
+    )
+    policy = JudgeRubric.model_validate_json(sample.model_dump_json())
+    raw = RecordedRollout(
+        rollout_id="one", task_id="task", task_revision="d" * 64, final_answer="done"
+    )
+    bound = policy.model_copy(update={"task_id": raw.task_id, "task_revision": raw.task_revision})
+    assert _payload(bound, raw) == _payload(policy, raw)
+    assert "Check the new value." in str(_payload(policy, raw))
+    for answers in (
+        {"change": True, "report": False, "ban": True},
+        {"change": True, "report": True, "ban": False},
+        {"change": True, "report": None, "ban": True},
+        {"change": None, "report": True, "ban": False},
+        {"change": True, "report": True, "ban": None},
+    ):
+        expected = sample.reward(answers)
+        saved = RecordedVerdicts(
+            rubric_sha256=policy.revision,
+            rollout_sha256=raw.digest,
+            grader_revision="sim",
+            checks={k: Finding(met=v) for k, v in answers.items()},
+        )
+        record = raw.model_copy(update={"verdicts": saved})
+        assert judge_rollout(policy, record).reward == expected
+    assert (
+        policy.revision
+        == policy.model_copy(update={"task_id": "task", "task_revision": "d" * 64}).revision
+    )
+    for change in (
+        {"weight": 4},
+        {"guidance": "Altered."},
+        {"sources": ("E2",)},
+        {"rule": Rule(kind="contains", value="foo")},
+    ):
+        first, *others = policy.checks
+        updated = policy.model_copy(update={"checks": (first.model_copy(update=change), *others)})
+        assert updated.revision != policy.revision
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"weight": 0},
+        {"weight": True},
+        {"weight": 1.2},
+        {"critical": 1},
+        {"critical": True},
+        {"weight": 0, "critical": True, "role": "supporting"},
+    ],
+)
+def test_reject_invalid_scoring_fields(fields: dict[str, JsonValue]) -> None:
+    """Reject ambiguous weights and roles before grading any record."""
+    with pytest.raises(ValueError):
+        Check.model_validate(
+            {"check_id": "test", "label": "Test", "question": "Complete?", **fields}
+        )
+
+
+def test_offline_grade_rejects_contradictory_original_reward() -> None:
+    """A matching rollout digest never excuses a scalar that contradicts its checks."""
+    policy = _rubric()
+    record = RecordedRollout(rollout_id="trial", final_answer="done", reward=0)
+    saved = RecordedVerdicts(
+        rubric_sha256=policy.revision,
+        rollout_sha256=record.digest,
+        grader_revision="world-v2",
+        checks={"proof": Finding(met=True)},
+    )
+    with pytest.raises(ValueError, match="reward differs"):
+        judge_rollout(policy, record.model_copy(update={"verdicts": saved}))
