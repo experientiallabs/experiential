@@ -15,6 +15,16 @@ _NAME = "gen_ai.tool.name"
 _ARGS = "gen_ai.tool.call.arguments"
 
 
+def _call_declaration(value: JsonValue) -> JsonValue:
+    """Compare redundant call declarations without changing their wire arguments."""
+    if not isinstance(value, dict) or not isinstance(function := value.get("function"), dict):
+        return value
+    normalized = function.copy()
+    if "arguments" in normalized:
+        normalized["arguments"] = json_value(normalized["arguments"])
+    return {**value, "function": normalized}
+
+
 def _message(message: JsonObject) -> JsonObject:
     """Preserve the ordered content of a message while exposing explicit text and calls."""
     parts = message.get("parts")
@@ -54,11 +64,23 @@ def _message(message: JsonObject) -> JsonObject:
         else:
             content.append(part)
     if calls:
-        if result.get("tool_calls") not in (None, [], calls):
+        supplied = result.get("tool_calls")
+        if supplied is None or supplied == []:
+            result["tool_calls"] = calls
+        elif not isinstance(supplied, list) or [_call_declaration(v) for v in supplied] != [
+            _call_declaration(v) for v in calls
+        ]:
             raise ValueError("Conflicting tool call declarations")
-        result["tool_calls"] = calls
-    if result.get("content") is not None:
-        return result
+    existing = result.get("content")
+    if existing is not None:
+        if not content:
+            return result
+        if isinstance(existing, str):
+            existing = [{"type": "text", "text": existing}]
+        prefix = existing if isinstance(existing, list) else [existing]
+        # Some exporters repeat the leading content in the ordered parts.
+        if content[: len(prefix)] != prefix:
+            content = [*prefix, *content]
     if (
         len(content) == 1
         and isinstance(content[0], dict)
@@ -165,8 +187,10 @@ def bind_visible_results(spans: list[TraceSpan]) -> None:
             if isinstance(key, str) and "gen_ai.tool.message" not in attrs:
                 pending[key] = span
             continue
-        messages = attrs.get(_INPUT)
-        if not pending or not isinstance(messages, list):
+        if not pending:
+            continue
+        messages = json_value(attrs.get(_INPUT))
+        if not isinstance(messages, list):
             continue
         for message in messages:
             if not isinstance(message, dict) or message.get("role") != "tool":

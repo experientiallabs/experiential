@@ -50,3 +50,19 @@ def test_pair_constraint_blocks_an_ambiguous_bridge(method: ClusteringMethod) ->
     # Even identical features must not create a core using forbidden neighbors.
     samples = Samples(Jaccard([1, 1, 1]), pair_constraint=lambda i, j: i == j or {i, j} == {0, 1})
     assert clusterer("dbscan", min_neighbors=3).partition(samples, 0.5) == [(0,), (1,), (2,)]
+
+
+@pytest.mark.parametrize("bindings", [False, True])
+def test_excluded_neighbors_cannot_turn_border_into_core(bindings: bool) -> None:
+    """A bridge cannot count an inadmissible fourth point and expand past its border."""
+    metric = Jaccard([7, 12, 8, 8, 1, 2])
+    samples = (
+        Samples(metric, bindings=[{"a": "x"}, {}, {"a": "y"}, {}, {}, {}])
+        if bindings
+        else Samples(metric, pair_constraint=lambda i, j: {i, j} != {0, 2})
+    )
+    assert clusterer("dbscan", min_neighbors=4).partition(samples, 0.25) == [
+        (0, 1, 4, 5),
+        (2,),
+        (3,),
+    ]
