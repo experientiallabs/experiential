@@ -42,15 +42,16 @@ probes and actual Harbor trials can incur inference charges.
 | `exp build export PROJECT --input SAMPLE_CHECKPOINT` | Materialize a private Harbor dataset and optionally a ZIP. |
 | `exp build run PROJECT --traces FILE --source FORMAT` | Plan all stages, then authorize paid work as its inputs resolve. Use `--input CHECKPOINT` instead of traces to resume after a saved stage. |
 
-Every command accepts `--root ROOT` and `--dry-run`. Prepare accepts the declared sources
+Every command accepts `--root ROOT` and `--dry-run`. The file adapters are
 `braintrust`, `chat-json`, `experiential`, `langfuse`, `langsmith`, `mastra`, `otel-genai`,
-`otlp`, `phoenix`, and `posthog`. Inputs are local UTF-8 JSON or JSONL exports, with source
-shapes and completeness rules enforced by their canonical adapters. There is no implicit
-format detection, gateway identity selection, directory import, or private session adapter.
+`otlp`, `phoenix`, and `posthog`. Declare a format for each local UTF-8 JSON or JSONL file.
+Prepare and Run also accept [gateway traffic or a saved import](reference/ingest.md#database-inputs).
 
 ```bash
 exp build prepare support-agent --traces traces.jsonl --source chat-json --dry-run
 exp build prepare support-agent --traces traces.jsonl --source chat-json
+exp build prepare support-agent --source gateway --identity default --dry-run
+exp build prepare support-agent --import-id "$IMPORT_ID" --dry-run
 ```
 
 For multiple files, repeat all three options in matching order. Give each source a

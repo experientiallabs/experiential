@@ -403,15 +403,30 @@ class SQLiteTraceStore:
         )
 
     def visit_import(
-        self, import_id: str, visit: Callable[[Trace], None]
+        self, import_id: str, visit: Callable[[Trace], None], *, project_id: str | None = None
     ) -> tuple[TraceImportHeader, datetime]:
         """Verify a complete snapshot while allowing one-record-at-a-time inspection.
+
+        When project_id is supplied, require its association in the same read
+        transaction before delivering even the first record.
 
         Callbacks can observe an unverified prefix. Only a successful return establishes
         the integrity of the whole import. Consumers must defer publication until then.
         """
+        if project_id is not None:
+            validate_artifact_id(project_id)
         try:
             with self._connect() as connection:
+                if (
+                    project_id is not None
+                    and not connection.execute(
+                        "SELECT 1 FROM trace_project_imports WHERE project_id=? AND import_id=?",
+                        (project_id, import_id),
+                    ).fetchone()
+                ):
+                    raise TraceStoreError(
+                        "Import is not associated with this project. Check PROJECT and --import-id."
+                    )
                 return self._scan(connection, import_id, visit)
         except ValidationError as exc:
             raise TraceStoreError(

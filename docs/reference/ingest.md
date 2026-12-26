@@ -44,6 +44,37 @@ File parsing, normalization, provenance and persistence live in `exp/common/trac
 are independent of the runtime. The Python gateway adapter lives in
 `exp/runtime/gateway/ingest/`.
 
+## Database inputs
+
+Choose one of these inputs for `exp build prepare` or `exp build run`. Both use the
+same redaction, evidence and checkpoint checks as local exports. Preview with
+`--dry-run` before publishing or authorizing downstream work.
+
+```bash
+exp build prepare support --source gateway --identity default --dry-run
+exp build prepare support --source gateway --identity default --traces ./traffic.db
+exp build prepare support --import-id "$IMPORT_ID" --redact email
+exp build run support --import-id "$IMPORT_ID" --dry-run
+```
+
+- `--source gateway` reads a snapshot of the selected identity's unexpired captures
+  from `<root>/gateway/traffic.db`. Use one `--traces` path to select a different
+  database. Supply `--identity` explicitly. The record inventory and byte digest
+  cover only that identity's retained exchanges, including conversion exclusions.
+- `--import-id` requires the exact import ID associated with this project and root.
+  It reads the verified canonical traces and saved diagnostics without opening the
+  original file or consulting live captures. Each retained trace counts as one input
+  record for a raw import. Preparation writes a sanitized derivative and leaves the
+  original intact. If the ID already identifies a sanitized import, Prepare reuses
+  its verified checkpoint, including the original input identities and redaction
+  policy. To change that policy, start from the original source. To continue directly
+  after Prepare, use `exp build run support --input "$PREPARE_CHECKPOINT"`.
+
+File labels and `--identity-namespace` apply only to file exports. Use `--restore`
+separately to restore a portable bundle. Python callers can pass
+`GatewayInput(identity="default")` or `ImportInput(import_id=receipt.import_id)`
+from `exp.build.prepare.contracts` as the `prepare_input` to `plan_build` or `execute_build`.
+
 ## Stored evidence
 
 The ingestion stage writes canonical traces and provenance into the same SQLite content database as
@@ -117,7 +148,7 @@ summary, receipt = ingest_gateway_capture(
 
 ## Authorized PostHog HogQL pull
 
-The CLI deliberately reads only local exports. An authorized Python caller may instead import
+The CLI reads local evidence. An authorized Python caller may instead import
 `PostHogPullRequest` and `pull_posthog_traces` from `exp.common.traces.ingest`. The request defaults to
 a bounded 1,000-row query and may set another positive limit through 10,000. The caller may inject a
 deterministic HTTP client; otherwise the function owns one bounded `httpx.Client`. The HTTPS host

@@ -10,6 +10,7 @@ from exp.common.core.artifacts import (
     assert_secret_free,
     canonical_json_bytes,
     redact_recorded_json,
+    sha256_bytes,
     sha256_json,
 )
 from exp.common.traces import Trace
@@ -122,6 +123,40 @@ class PreparationInventory:
             return None
         return payload
 
+    def add_snapshot_record(
+        self, identity: str, payload: bytes, *, trace_digests: tuple[str, ...] | None = None
+    ) -> None:
+        """Index a snapshot record, defaulting to one trace with the record's identity."""
+        digest = sha256_json(identity)
+        self.records += 1
+        self.normalized.database.execute(
+            "INSERT INTO prepare_records VALUES (?,?,?,NULL,0,?)",
+            (
+                self.records,
+                sha256_bytes(payload),
+                digest,
+                _IDENTITIES.dump_json(trace_digests if trace_digests is not None else (digest,)),
+            ),
+        )
+
+    def add_imported_trace(self, trace: Trace, payload: bytes) -> None:
+        """Inventory one stored record and stage it with the snapshot's safe source label."""
+        self.add_snapshot_record(trace.trace_id, payload, trace_digests=self._trace_ids(trace))
+        identity = self.normalized.source.model_copy(update={"kind": trace.source.identity.kind})
+        source = trace.source.model_copy(update={"identity": identity})
+        self.normalized.add_trace(trace.model_copy(update={"source": source}).compact())
+
+    def _trace_ids(self, trace: Trace) -> tuple[str, ...]:
+        """Derive the same opaque trace links for source records and sanitized output."""
+        identities = {
+            sha256_json(identity)
+            for span in trace.spans
+            if (identity := span.attributes.get(SOURCE_TRACE_ATTRIBUTE)) is not None
+        }
+        if not identities and self.normalized.source_format in {"otlp", "otel-genai", "import"}:
+            identities.add(sha256_json(trace.trace_id))
+        return tuple(sorted(identities))
+
     def observe(self, ordinal: int, identities: tuple[str, ...]) -> None:
         """Map raw records through the canonical adapter's actual trace grouping identities."""
         self.normalized.database.execute(
@@ -191,15 +226,7 @@ class PreparationInventory:
                     if isinstance(name := item.get("gen_ai.tool.name"), str)
                 }
             )
-            source_identities = sorted(
-                {
-                    sha256_json(identity)
-                    for span in original.spans
-                    if (identity := span.attributes.get("exp.source.trace.id")) is not None
-                }
-            )
-            if not source_identities and self.normalized.source_format in {"otlp", "otel-genai"}:
-                source_identities = [sha256_json(original.trace_id)]
+            source_identities = self._trace_ids(original)
             database.executemany(
                 "INSERT OR IGNORE INTO prepare_trace_ids VALUES (?)",
                 ((identity,) for identity in source_identities),
@@ -208,7 +235,7 @@ class PreparationInventory:
                 "trace_id": trace.trace_id,
                 "original_trace_sha256": sha256_json(original),
                 "canonical_trace_sha256": sha256_json(trace),
-                "source_trace_id_sha256": source_identities,
+                "source_trace_id_sha256": list(source_identities),
                 "span_ids": [span.span_id for span in trace.spans],
                 "conversation_id": trace.conversation_id,
                 "declared_tools": declared,
@@ -244,6 +271,13 @@ class PreparationInventory:
             issues.append(TraceNormalizationIssue(location, message))
         self.normalized.issues[:] = issues
         database.commit()
+
+    @property
+    def unmapped_records(self) -> int:
+        """Count source records for which the adapter emitted no trace identity."""
+        return self.normalized.database.execute(
+            "SELECT COUNT(*) FROM prepare_records WHERE CAST(source_trace AS TEXT)='[]'"
+        ).fetchone()[0]
 
     def record_mapping(self) -> Iterator[JsonObject]:
         """Yield source record ordinals and digests, with exact duplicate ancestry."""

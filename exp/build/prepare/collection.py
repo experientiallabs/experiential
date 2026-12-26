@@ -25,6 +25,7 @@ from exp.build.prepare.contracts import (
 from exp.build.prepare.evidence import EvidenceBuilder
 from exp.build.prepare.evidence_records import PreparedEvidence
 from exp.build.prepare.redaction import CorpusRedactor, RedactionPolicy
+from exp.build.prepare.sources import Snapshot, file_snapshot, source_digest
 from exp.common.core.artifacts import (
     JsonObject,
     SourceIdentity,
@@ -34,7 +35,6 @@ from exp.common.core.artifacts import (
 )
 from exp.common.traces import Trace
 from exp.common.traces.ingest.preparation import PreparationInventory
-from exp.common.traces.ingest.streaming import normalization_workspace
 from exp.common.traces.sqlite_import import PreparedImport, prepare_import
 
 _ROW = TypeAdapter(JsonObject)
@@ -63,25 +63,6 @@ class Collection:
     evidence: PreparedEvidence
     records: bytes
     mapping: bytes
-
-
-def _read(stack: ExitStack, item: PrepareSource) -> PreparationInventory:
-    """Snapshot and normalize one required source into the private workspace."""
-    normalized = stack.enter_context(normalization_workspace(item.source))
-    inventory = PreparationInventory(normalized)
-    try:
-        normalized.file(
-            item.path,
-            record_transform=inventory.record,
-            record_observer=inventory.observe,
-            content_identity=True,
-            compact=True,
-        )
-    except (ValueError, OSError) as exc:
-        raise ValueError(
-            f"Cannot prepare source {item.source_id}. Check its format, encoding and file access."
-        ) from exc
-    return inventory
 
 
 def _issue_code(message: str) -> str:
@@ -123,17 +104,6 @@ def _rows(
     return bytes(records), bytes(mapping)
 
 
-def source_digest(item: PrepareSource) -> str:
-    """Check the complete source bytes before sharing a redaction scope across workers."""
-    try:
-        with item.path.open("rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
-    except OSError as exc:
-        raise ValueError(
-            f"Cannot prepare source {item.source_id}. Check its format, encoding and file access."
-        ) from exc
-
-
 @dataclass(frozen=True)
 class _Job:
     """One independently normalized export in private temporary storage.
@@ -158,12 +128,14 @@ class _Segment:
     """Small inventory accompanying a disk-backed source segment.
 
     Attributes:
+        directory: Private directory holding sanitized output and temporary matching data.
         source: Verified source provenance.
         report: Counts from the canonical reader.
         diagnostics: Content-free record dispositions.
         issues: Sanitized exclusions.
     """
 
+    directory: Path
     source: SourceIdentity
     report: SourceReport
     diagnostics: list[str]
@@ -172,67 +144,65 @@ class _Segment:
 
 def _stage(job: _Job) -> _Segment:
     """Normalize, redact and release one recording at a time in private storage."""
-    item = job.item
-    directory = job.directory
+    with file_snapshot(job.item, job.digest) as snapshot:
+        return _write_segment(job.directory, snapshot, CorpusRedactor(job.redaction, job.scope))
+
+
+def _write_segment(directory: Path, snapshot: Snapshot, redact: CorpusRedactor) -> _Segment:
+    """Apply one cleanup and evidence policy to every acquisition path."""
     directory.mkdir(mode=0o700)
-    with ExitStack() as stack:
-        inventory = _read(stack, item)
-        normalized = inventory.normalized
-        if normalized.source.sha256 != job.digest:
-            raise ValueError(f"Source {item.source_id} changed during preparation. Retry.")
-        diagnostics: list[str] = []
-        issues: list[PrepareIssue] = []
-        spans = 0
-        with (directory / "pairs").open("xb") as pairs:
+    inventory = snapshot.inventory
+    normalized = inventory.normalized
+    assert normalized.source.sha256 is not None
+    diagnostics: list[str] = []
+    issues: list[PrepareIssue] = []
+    spans = 0
+    with (directory / "pairs").open("xb") as pairs:
 
-            def stage_pair(original: Trace, sanitized: Trace) -> None:
-                """Retain private matching data only until the ordered index consumes it."""
-                nonlocal spans
-                spans += len(sanitized.spans)
-                pairs.write(original.model_dump_json().encode() + b"\n")
-                pairs.write(canonical_json_bytes(sanitized) + b"\n")
+        def stage_pair(original: Trace, sanitized: Trace) -> None:
+            """Retain private matching data only until the ordered index consumes it."""
+            nonlocal spans
+            spans += len(sanitized.spans)
+            pairs.write(original.model_dump_json().encode() + b"\n")
+            pairs.write(canonical_json_bytes(sanitized) + b"\n")
 
-            inventory.sanitize(
-                redact=CorpusRedactor(job.redaction, job.scope), on_accepted=stage_pair
+        inventory.sanitize(redact=redact, on_accepted=stage_pair)
+    summary = normalized.summary()
+    for i, issue in enumerate(summary.issues, start=1):
+        issues.append(
+            PrepareIssue(
+                source_id=snapshot.source_id,
+                reason=_issue_code(issue.message),
+                source_record=issue.source_record,
+                message=issue.message,
             )
-        summary = normalized.summary()
-        for i, issue in enumerate(summary.issues, start=1):
-            issues.append(
-                PrepareIssue(
-                    source_id=item.source_id,
-                    reason=_issue_code(issue.message),
-                    source_record=issue.source_record,
-                    message=issue.message,
-                )
-            )
-            locator = (
-                issue.source_record
-                if re.fullmatch(r"(line|record)-[0-9]+", issue.source_record)
-                else f"exclusion {i}"
-            )
-            diagnostics.append(f"{item.source_id} {locator}: {_issue_code(issue.message)}")
-        records, mapping = _rows(item.source_id, inventory, diagnostics)
-        (directory / "records").write_bytes(records)
-        (directory / "mapping").write_bytes(mapping)
-        (directory / "metadata").write_bytes(canonical_json_bytes(normalized.metadata()))
-        report = SourceReport(
-            source_id=item.source_id,
-            namespace=item.namespace,
-            source_format=item.source,
-            source_sha256=job.digest,
-            source_bytes=(normalized.directory / "source").stat().st_size,
-            source_records=inventory.records,
-            unmapped_source_records=normalized.database.execute(
-                "SELECT COUNT(*) FROM prepare_records WHERE CAST(source_trace AS TEXT)='[]'"
-            ).fetchone()[0],
-            duplicate_records=inventory.duplicates,
-            synthetic_identities=inventory.synthetic_identities,
-            accepted_traces=summary.trace_count,
-            accepted_spans=spans,
-            exclusion_diagnostics=len(summary.issues),
-            redactions=inventory.redactions,
         )
-        return _Segment(summary.source, report, diagnostics, issues)
+        locator = (
+            issue.source_record
+            if re.fullmatch(r"(line|record)-[0-9]+", issue.source_record)
+            else f"exclusion {i}"
+        )
+        diagnostics.append(f"{snapshot.source_id} {locator}: {_issue_code(issue.message)}")
+    records, mapping = _rows(snapshot.source_id, inventory, diagnostics)
+    (directory / "records").write_bytes(records)
+    (directory / "mapping").write_bytes(mapping)
+    (directory / "metadata").write_bytes(canonical_json_bytes(normalized.metadata()))
+    report = SourceReport(
+        source_id=snapshot.source_id,
+        namespace=snapshot.namespace,
+        source_format=snapshot.source_format,
+        source_sha256=normalized.source.sha256,
+        source_bytes=snapshot.source_bytes,
+        source_records=inventory.records,
+        unmapped_source_records=inventory.unmapped_records,
+        duplicate_records=inventory.duplicates,
+        synthetic_identities=inventory.synthetic_identities,
+        accepted_traces=summary.trace_count,
+        accepted_spans=spans,
+        exclusion_diagnostics=len(summary.issues),
+        redactions=inventory.redactions,
+    )
+    return _Segment(directory, summary.source, report, diagnostics, issues)
 
 
 def _segments(jobs: list[_Job]) -> list[_Segment]:
@@ -249,8 +219,38 @@ def _segments(jobs: list[_Job]) -> list[_Segment]:
         return [tasks[job.directory].result() for job in jobs]
 
 
+def _acquire(
+    inputs: PrepareInput | Snapshot, directory: Path, redaction: RedactionPolicy
+) -> tuple[list[_Segment], SourceIdentity, str]:
+    """Apply a single redaction scope across all segments of the selected input."""
+    if isinstance(inputs, Snapshot):
+        source = inputs.inventory.normalized.source
+        assert source.sha256 is not None
+        segment = _write_segment(directory / "0", inputs, CorpusRedactor(redaction, source.sha256))
+        return [segment], source, inputs.source_format
+    sources = inputs.sources
+    digests = [source_digest(item) for item in sources]
+    scope = sha256_json(
+        [[s.source_id, s.source, s.namespace, d] for s, d in zip(sources, digests, strict=True)]
+    )
+    jobs = [
+        _Job(s, d, directory / str(i), redaction, scope)
+        for i, (s, d) in enumerate(zip(sources, digests, strict=True))
+    ]
+    segments = _segments(jobs)
+    if len(sources) == 1:
+        return segments, segments[0].source, sources[0].source
+    source = SourceIdentity(kind="file", source_id=f"collection:sha256:{scope}", sha256=scope)
+    return segments, source, "collection"
+
+
 def prepare_collection(
-    inputs: PrepareInput, *, policy: str, transformations: tuple[str, ...], stack: ExitStack
+    inputs: PrepareInput | Snapshot,
+    *,
+    redaction: RedactionPolicy,
+    policy: str,
+    transformations: tuple[str, ...],
+    stack: ExitStack,
 ) -> Collection:
     """Bind source identity, match original inputs, and spool sanitized traces in one pass.
 
@@ -258,31 +258,14 @@ def prepare_collection(
     Raw and cleaned trace objects are released between recordings. All temporary
     exports and the import spool are removed on failure or context exit.
     """
-    sources = inputs.sources
-    digests = [source_digest(item) for item in sources]
-    scope = sha256_json(
-        [[s.source_id, s.source, s.namespace, d] for s, d in zip(sources, digests, strict=True)]
-    )
     with TemporaryDirectory(prefix="exp-prepare-") as work:
-        directory = Path(work)
-        jobs = [
-            _Job(s, d, directory / str(i), inputs.redaction, scope)
-            for i, (s, d) in enumerate(zip(sources, digests, strict=True))
-        ]
-        segments = _segments(jobs)
-        single = len(sources) == 1
-        source_format = sources[0].source if single else "collection"
-        source = (
-            segments[0].source
-            if single
-            else SourceIdentity(kind="file", source_id=f"collection:sha256:{scope}", sha256=scope)
-        )
+        segments, source, source_format = _acquire(inputs, Path(work), redaction)
         reports = tuple(segment.report for segment in segments)
         diagnostics = [d for segment in segments for d in segment.diagnostics]
         issues = tuple(i for segment in segments for i in segment.issues)
         identities: list[JsonValue] | None = []
-        for job in jobs:
-            available = _ROW.validate_json((job.directory / "metadata").read_bytes())[
+        for segment in segments:
+            available = _ROW.validate_json((segment.directory / "metadata").read_bytes())[
                 "identity_evidence"
             ]
             if not isinstance(available, list):
@@ -294,9 +277,11 @@ def prepare_collection(
             "issues": [x.model_dump(mode="json", exclude={"source_id", "reason"}) for x in issues],
             "identity_evidence": identities,
             "preparation_policy": policy,
-            "redaction": inputs.redaction.model_dump(mode="json"),
+            "redaction": redaction.model_dump(mode="json"),
             "sources": [s.model_dump(mode="json") for s in reports],
         }
+        if isinstance(inputs, Snapshot) and inputs.import_id:
+            metadata["source_import_id"] = inputs.import_id
         assert_secret_free(metadata)
         builder = EvidenceBuilder()
         digest = hashlib.sha256()
@@ -305,9 +290,10 @@ def prepare_collection(
         def traces() -> Iterator[Trace]:
             """Consume each private pair exactly once and discard its source file promptly."""
             nonlocal size
-            for job, report in zip(jobs, reports, strict=True):
+            for segment in segments:
+                report = segment.report
                 builder.start_source(report.source_id, report.namespace)
-                pairs = job.directory / "pairs"
+                pairs = segment.directory / "pairs"
                 with pairs.open("rb") as stream:
                     for _ in range(report.accepted_traces):
                         original = Trace.model_validate_json(stream.readline())
@@ -328,7 +314,7 @@ def prepare_collection(
         assert source.sha256 is not None
         report = PrepareReport(
             policy=policy,
-            redaction=inputs.redaction,
+            redaction=redaction,
             sources=reports,
             counts=evidence.counts,
             source_format=source_format,
@@ -355,6 +341,6 @@ def prepare_collection(
             metadata,
             report,
             evidence,
-            b"".join((j.directory / "records").read_bytes() for j in jobs),
-            b"".join((j.directory / "mapping").read_bytes() for j in jobs),
+            b"".join((j.directory / "records").read_bytes() for j in segments),
+            b"".join((j.directory / "mapping").read_bytes() for j in segments),
         )

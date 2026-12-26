@@ -314,18 +314,20 @@ class NormalizedSource:
                     self.issues.extend(result.issues)
                     traces = result.traces
                 for trace in traces:
-                    order = (
-                        trace.spans[0].started_at.astimezone(UTC).isoformat(timespec="microseconds")
-                    )
-                    if transform is not None:
-                        trace = transform(trace)
-                    self.database.execute(
-                        "INSERT INTO normalized VALUES (?,?,?)",
-                        (order, trace.trace_id, trace.model_dump_json()),
-                    )
+                    self.add_trace(trace, transform=transform)
             except ValueError as exc:
                 self.issues.append(TraceNormalizationIssue(f"trace-{identity}", str(exc)))
         self.database.commit()
+
+    def add_trace(self, trace: Trace, *, transform: Callable[[Trace], Trace] | None = None) -> None:
+        """Stage one canonical record in the same order as newly normalized traces."""
+        order = trace.spans[0].started_at.astimezone(UTC).isoformat(timespec="microseconds")
+        if transform is not None:
+            trace = transform(trace)
+        self.database.execute(
+            "INSERT INTO normalized VALUES (?,?,?)",
+            (order, trace.trace_id, trace.model_dump_json()),
+        )
 
     def traces(self) -> Iterator[Trace]:
         """Read accepted traces in exactly the canonical order without loading the corpus."""
