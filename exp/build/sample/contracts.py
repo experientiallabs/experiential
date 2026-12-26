@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Protocol, Self
+from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import Field, model_validator
 
@@ -21,27 +21,31 @@ from exp.common.core.artifacts import (
     stable_id,
 )
 
+type Feature = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_.-]{0,127}$")]
+type Partition = Literal["fit", "held_out"]
+
 
 class ScoreKey(ContractModel):
-    """Identify one proposition within a model-scored question bank.
+    """Identify one measurement on the individual recording.
 
     Attributes:
-        bank: Environment features, shared actor errors or family-specific errors.
-        question_id: Question identity scoped to the selected bank.
-        revision: Optional independent digest pin for that bank.
+        kind: Tool availability, local signal or incident, state probability,
+            or one proposition from a whole-request actor decision.
+        key: Case-sensitive capability, signal, incident, state or skill ID.
+        revision: Optional pin for the selected family revision.
     """
 
-    bank: Literal["environment", "shared_errors", "family_errors"]
-    question_id: ArtifactId
+    kind: Literal["capability", "signal", "incident", "state", "applies", "conflict", "handled"]
+    key: Feature
     revision: Sha256 | None = None
 
 
 class ScoreFilter(ScoreKey):
-    """Require a known per-request maximum in an inclusive probability interval.
+    """Require a known measurement in an inclusive interval.
 
     Attributes:
-        minimum: Lower bound, defaulting to zero.
-        maximum: Upper bound, defaulting to one.
+        minimum: Lower bound, default zero.
+        maximum: Upper bound, default one.
     """
 
     minimum: float = Field(default=0, ge=0, le=1, strict=True)
@@ -53,6 +57,49 @@ class ScoreFilter(ScoreKey):
         if self.maximum < self.minimum:
             raise ValueError("Set the maximum score at or above the minimum.")
         return self
+
+
+class Recording(ContractModel):
+    """A separately addressable observation of the same initiating input.
+
+    Attributes:
+        request_id: Supported source request, never a substitute for the selected one.
+        environment: Exact world that supported this recording, possibly different.
+        conversation_id: Original conversation for retrieving ordered evidence.
+        trace_refs: Source recording references within the pinned checkpoint.
+    """
+
+    request_id: ArtifactId
+    environment: EnvironmentRef
+    conversation_id: ArtifactId
+    trace_refs: tuple[ArtifactId, ...]
+
+
+class Candidate(Recording):
+    """One observed cutoff, with private references for later inspection.
+
+    Attributes:
+        input_id: Exact initiating input identity, including history and declarations.
+        leakage_group_id: Indivisible split identity across all families.
+        partition: Stable allocation of the leakage group.
+        ordinal: One-based user turn within the recording.
+        other_recordings: Other supported occurrences of the exact input in the
+            selected environments. Keep their worlds, actions and labels separate.
+        state_tags: Positive broad, component and mechanics IDs, absent if unscored.
+        skills: Skills with handled or conflict verdicts, absent if unassessed.
+        errors: Confirmed local incident types and request-level conflict IDs.
+        signals: Local diagnostic types, including retries and tool failures.
+    """
+
+    input_id: ArtifactId
+    leakage_group_id: ArtifactId
+    partition: Partition
+    ordinal: int = Field(ge=1)
+    other_recordings: tuple[Recording, ...] = ()
+    state_tags: tuple[Feature, ...] | None
+    skills: tuple[Feature, ...] | None
+    errors: tuple[Feature, ...]
+    signals: tuple[Feature, ...]
 
 
 class EpisodeDefinition(ContractModel):

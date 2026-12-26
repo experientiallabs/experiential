@@ -2,52 +2,47 @@
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from threading import Lock
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter
 
 from exp.build.analyze.contracts import AnalysisBinding, AnalyzeInput, ModelPin
-from exp.build.analyze.tagging.service import CHAT_ROLES, DECISION_ROLES
+from exp.build.analyze.errors.contracts import Probability
 from exp.common.core.artifacts import (
     ContractModel,
     JsonObject,
-    assert_secret_free,
     canonical_json_bytes,
     sha256_json,
 )
+from exp.common.models import Embedding
 from exp.common.project import ProjectStore
 from exp.common.project.records import ProjectRecords
 from exp.runtime.models.gateway import GatewayOutcomeUnknown, GatewaySession
 
-_REVIEW = "review"
-_ROLES = CHAT_ROLES | DECISION_ROLES | {_REVIEW}
-_ANSWERS = TypeAdapter(dict[str, float])
+TOOL_ROLE = "tools.embed"
+_SCORES = TypeAdapter(dict[str, Probability])
 
 
 def model_pins(options: AnalyzeInput) -> dict[str, ModelPin]:
-    """Check every configured role against its gateway capability without opening a client."""
-    if set(options.roles) - _ROLES:
-        raise ValueError(
-            "Unknown model role. Check the analysis role aliases in your configuration."
+    """Resolve precisely the selected roles without opening a provider session."""
+    alias = options.embedding_model
+    endpoint = sha256_json(options.gateway.base_url)
+    pin = ModelPin(
+        endpoint_sha256=endpoint, alias=alias, model=options.gateway.require(alias, "embedding")
+    )
+    result = {TOOL_ROLE: pin}
+    if options.decision_roles:
+        alias = options.require_decision_alias(options.decision_model)
+        decision = ModelPin(
+            endpoint_sha256=endpoint,
+            alias=alias,
+            model=options.gateway.require(alias, "decision"),
         )
-    resolved = {}
-    for role in sorted(_ROLES):
-        decision = role in DECISION_ROLES
-        alias = options.roles.get(role, options.decision_model if decision else options.llm_model)
-        model = options.gateway.require(alias, "decision" if decision else "chat")
-        if model.context_tokens <= 1024 or (
-            not decision
-            and (model.max_output_tokens < 256 or model.max_output_tokens >= model.context_tokens)
-        ):
-            raise ValueError(
-                f"Insufficient capacity for {role}. Check the pinned context and output limits."
-            )
-        resolved[role] = ModelPin(alias=alias, model=model)
-    return resolved
+        result.update(dict.fromkeys(options.decision_roles, decision))
+    return result
 
 
 def operation_directory(store: ProjectStore, operation: str) -> Path:
@@ -83,10 +78,10 @@ def progress(store: ProjectStore, operation: str) -> tuple[dict[str, int], dict[
 
 
 class _Receipt(ContractModel):
-    """Completed decision or typed generation for one exact cache key.
+    """Completed embedding or decision for one exact cache key.
 
     Attributes:
-        key: Digest of model, protocol, view and questions or schema.
+        key: Digest of model, protocol, request and response schema.
         operation: Operation that originally dispatched the call.
         role: First role requesting the result, independent of reuse in later passes.
         response: Verified response encoded as canonical JSON.
@@ -105,33 +100,78 @@ class BoundModels:
         self,
         binding: AnalysisBinding,
         *,
-        store: ProjectStore | None = None,
-        operation: str = "",
+        store: ProjectStore,
+        operation: str,
         session: GatewaySession | None = None,
-        refresh: bool = False,
     ) -> None:
         """Bind one immutable configuration without loading keys or creating storage."""
         self.binding = binding
         self._session = session
         self._operation = operation
-        self._refresh = refresh
-        self._cache = (
-            ProjectRecords(store.paths.root, store.paths.project_id, "analysis-call")
-            if store
-            else None
-        )
-        self._events = _events(store, operation) if store else None
+        self._cache = ProjectRecords(store.paths.root, store.paths.project_id, "analysis-call")
+        self._events = _events(store, operation)
         # Equal prompts from different evidence units share one paid receipt.
         # Stripes bound lock storage independently of corpus size.
         self._key_locks = tuple(Lock() for _ in range(256))
 
-    def context_tokens(self, role: str) -> int:
-        """Resolve the context capacity of this model role."""
-        return self.binding.models[role].model.context_tokens
+    def _key(self, role: str, request: JsonObject) -> str:
+        """Bind receipts to the exact deployed model independently of other roles."""
+        pin = self.binding.models[role]
+        return sha256_json([self.binding.producer, pin.model_dump(mode="json"), role, request])
 
-    def output_tokens(self, role: str) -> int:
-        """Resolve the numeric output ceiling declared for this role."""
-        return self.binding.models[role].model.max_output_tokens
+    def _receipt(self, role: str, key: str) -> _Receipt | None:
+        """Reject incomplete work or mismatched pins before admitting another request."""
+        raw = self._cache.read(key)
+        if raw is None:
+            return None
+        if raw == b"pending":
+            raise ValueError(
+                f"Unresolved {role} call {key}. Reconcile the operation before retrying."
+            )
+        receipt = _Receipt.model_validate_json(raw)
+        if receipt.key != key or receipt.role != role:
+            raise ValueError("Analysis call binding changed. Restore the original project.")
+        return receipt
+
+    def has_tool_embedding(self, text: str) -> bool:
+        """Inspect verified stored vectors without creating events or loading credentials."""
+        receipt = self._receipt(TOOL_ROLE, self._key(TOOL_ROLE, {"input": text}))
+        if not receipt:
+            return False
+        Embedding.model_validate_json(receipt.response)
+        return True
+
+    @staticmethod
+    def _scores(raw: str, questions: dict[str, str]) -> dict[str, float]:
+        """Require finite probabilities for exactly the selected questions on every replay."""
+        scores = _SCORES.validate_json(raw, strict=True)
+        if scores.keys() != questions.keys():
+            raise ValueError(
+                "Decision receipt differs from the selected questions. Restore verified evidence."
+            )
+        return scores
+
+    def cached_decision(
+        self, role: str, digest: str, questions: dict[str, str]
+    ) -> dict[str, float] | None:
+        """Return verified prior scores for a dependent preview, without recording any calls."""
+        receipt = self._receipt(role, self._key(role, {"digest": digest}))
+        return self._scores(receipt.response, questions) if receipt else None
+
+    def decide(
+        self, role: str, digest: str, data: JsonObject, questions: dict[str, str]
+    ) -> dict[str, float]:
+        """Resolve a decision receipt independently of downstream score cutoffs."""
+
+        def parse(raw: str) -> dict[str, float]:
+            """Verify the scores before recording the response."""
+            return self._scores(raw, questions)
+
+        def invoke(session: GatewaySession, alias: str) -> str:
+            """Ask the packet's questions in one metered SystemOne batch."""
+            return canonical_json_bytes(session.decide(alias, data, questions)).decode()
+
+        return self._resolve(role, {"digest": digest}, parse, invoke)
 
     def _resolve[T](
         self,
@@ -141,18 +181,8 @@ class BoundModels:
         invoke: Callable[[GatewaySession, str], str],
     ) -> T:
         """Claim each dispatch before spending, leaving ambiguous attempts blocked."""
-        if self._session is None or self._events is None or self._cache is None:
-            raise ValueError("Preview cannot dispatch model calls. Authorize analysis first.")
         pin = self.binding.models[role]
-        key = sha256_json(
-            [
-                self.binding.producer,
-                self.binding.gateway_sha256,
-                pin.model_dump(mode="json"),
-                self._operation if self._refresh else None,
-                request,
-            ]
-        )
+        key = self._key(role, request)
         with self._key_locks[int(key[:2], 16)]:
             return self._resolve_key(role, key, pin.alias, parse, invoke)
 
@@ -165,18 +195,12 @@ class BoundModels:
         invoke: Callable[[GatewaySession, str], str],
     ) -> T:
         """Read or create one exact receipt while equal prompts share a stripe."""
-        assert self._session is not None and self._events is not None and self._cache is not None
-        cached = self._cache.read(key)
-        if cached is not None:
-            if cached == b"pending":
-                raise ValueError(
-                    f"Unresolved {role} call {key}. Reconcile the operation before retrying."
-                )
-            receipt = _Receipt.model_validate_json(cached)
-            if receipt.key != key:
-                raise ValueError("Analysis call binding changed. Restore the original project.")
+        receipt = self._receipt(role, key)
+        if receipt is not None:
             result = parse(receipt.response)
         else:
+            if self._session is None:
+                raise ValueError("Missing a cached model result. Review a fresh analysis preview.")
             self._cache.write(key, b"pending", exclusive=True)
             try:
                 raw = invoke(self._session, alias)
@@ -189,86 +213,20 @@ class BoundModels:
                 raise
             receipt = _Receipt(key=key, operation=self._operation, role=role, response=raw)
             self._cache.replace(key, expected=b"pending", replacement=canonical_json_bytes(receipt))
-        event = CallEvent(
-            role=role, reused=receipt.operation != self._operation or receipt.role != role
-        )
+        event = CallEvent(role=role, reused=receipt.operation != self._operation)
         self._events.append(f"{role}:{key}", canonical_json_bytes(event))
         return result
 
-    def chat[T: ContractModel](
-        self,
-        role: str,
-        instructions: str,
-        payload: JsonObject,
-        response: type[T],
-        *,
-        max_tokens: int = 4096,
-    ) -> T:
-        """Validate the exact typed response and permit one bounded repair of malformed JSON."""
+    def embed(self, text: str) -> Embedding:
+        """Resolve one unique text against the pinned vector model."""
 
-        def parse(raw: str) -> T:
-            """Validate the payload-dependent output without exposing private model text."""
-            try:
-                parsed = response.model_validate_json(raw, context=payload)
-                assert_secret_free(parsed)
-                return parsed
-            except ValueError:
-                raise ValueError(
-                    f"Invalid {role} reply. Check the model and response limit, then resume."
-                ) from None
+        def parse(raw: str) -> Embedding:
+            """Require finite, unit-normalized coordinates on every replay."""
+            return Embedding.model_validate_json(raw)
 
         def invoke(session: GatewaySession, alias: str) -> str:
-            """Keep only validated results and send no invalid content into repair prompts."""
-            prompt = instructions
-            for attempt in range(2):
-                raw = session.chat(
-                    alias, prompt, payload, max_tokens=max_tokens, reasoning_effort="none"
-                )
-                try:
-                    value = parse(raw)
-                    return canonical_json_bytes(value).decode()
-                except ValueError:
-                    if attempt:
-                        raise
-                    prompt += "\nInvalid output. Return the required JSON including all IDs."
-            raise AssertionError("missing chat attempts")
+            """Embed a single definition so additions reuse every prior definition."""
+            (vector,) = session.embed(alias, (text,))
+            return canonical_json_bytes(vector).decode()
 
-        return self._resolve(
-            role,
-            {
-                "instructions": instructions,
-                "payload": payload,
-                "max_tokens": max_tokens,
-                "schema": response.__name__,
-            },
-            parse,
-            invoke,
-        )
-
-    def decide(self, role: str, state: JsonObject, questions: dict[str, str]) -> dict[str, float]:
-        """Require one answer per ordered question, preserving probabilities on replay."""
-
-        def parse(raw: str) -> dict[str, float]:
-            """Reject mismatched, missing or invalid decisions during replay."""
-            try:
-                answers = _ANSWERS.validate_json(raw, strict=True)
-            except ValidationError:
-                raise ValueError(
-                    "Invalid cached probabilities. Restore verified analysis records."
-                ) from None
-            if answers.keys() != questions.keys() or any(
-                not math.isfinite(x) or not 0 <= x <= 1 for x in answers.values()
-            ):
-                raise ValueError("Decision evidence differs. Restore verified analysis records.")
-            return {key: answers[key] for key in questions}
-
-        def invoke(session: GatewaySession, alias: str) -> str:
-            """Use the admitted gateway's native decisions surface."""
-            return canonical_json_bytes(session.decide(alias, state, questions)).decode()
-
-        return self._resolve(
-            role,
-            {"state": state, "questions": [[k, v] for k, v in questions.items()]},
-            parse,
-            invoke,
-        )
+        return self._resolve(TOOL_ROLE, {"input": text}, parse, invoke)

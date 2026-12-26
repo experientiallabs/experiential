@@ -1,55 +1,21 @@
 """Resolve approved families against one verified, private analysis snapshot."""
 
-from collections import defaultdict
-
 from exp.build.analyze.contracts import (
     AnalysisResult,
+    EnvironmentFamily,
     FamilyEvidence,
     RecordedAction,
     RecordedCall,
     RecordedInput,
     RequestEvidence,
-    ScoredQuestion,
     TraceOrigin,
 )
-from exp.build.analyze.families.contracts import EnvironmentFamily
-from exp.build.analyze.tagging.contracts import ScoreRow, TaggingResult
-from exp.build.analyze.views import action_id, observation_id
+from exp.build.analyze.errors.contracts import ErrorVocabulary
+from exp.build.analyze.inventory import action_id, observation_id
+from exp.build.analyze.state.contracts import StateSummary, StateVocabulary
+from exp.build.analyze.state.encoding import summarize
 from exp.build.prepare.evidence_records import HistoryIndex, PreparedEvidence, PreparedRequest
 from exp.common.core.artifacts import ArtifactInput
-
-
-class _Scores:
-    """Index one question vocabulary without copying a probability per member."""
-
-    def __init__(self, result: TaggingResult) -> None:
-        """Keep shared setup indexed by conversation even if its first request was rejected."""
-        self.bank = result.bank
-        self._questions = {question.id: question for question in result.bank.questions}
-        self._setup: dict[str, ScoreRow] = {}
-        self._rows: defaultdict[str, list[ScoreRow]] = defaultdict(list)
-        for row in result.scores:
-            if row.level == "conversation":
-                self._setup[row.unit_id] = row
-            else:
-                self._rows[row.request_id].append(row)
-
-    def member(self, request: PreparedRequest) -> tuple[ScoredQuestion, ...]:
-        """Attach each applicable question to its original probability and evidence."""
-        setup = self._setup.get(request.conversation_id)
-        rows = list(self._rows.get(request.request_id, ()))
-        if setup is not None:
-            rows.insert(0, setup)
-        return tuple(
-            ScoredQuestion(
-                question=self._questions[key],
-                probability=value,
-                unit_id=row.unit_id,
-                evidence_sha256=row.evidence_sha256,
-            )
-            for row in rows
-            for key, value in zip(row.question_ids, row.values, strict=True)
-        )
 
 
 class AnalysisSnapshot:
@@ -61,15 +27,21 @@ class AnalysisSnapshot:
     """
 
     def __init__(
-        self, checkpoint: ArtifactInput, result: AnalysisResult, evidence: PreparedEvidence
+        self,
+        checkpoint: ArtifactInput,
+        result: AnalysisResult,
+        evidence: PreparedEvidence,
+        state_vocabulary: StateVocabulary | None,
+        error_vocabulary: ErrorVocabulary | None,
     ) -> None:
         """Index the already verified records once for all subsequent family selections."""
         self._checkpoint = checkpoint
-        self._approved = result.review.families
-        self._families = {family.family_id: family for family in result.review.families}
-        self._reasons = {
-            d.request_id: d.reason for d in result.review.decisions if d.verdict == "accept"
-        }
+        self._state_vocabulary = state_vocabulary
+        self._error_vocabulary = error_vocabulary
+        self._approved = result.families
+        self._families = {family.family_id: family for family in result.families}
+        self._profiles = {p.request_id: p for p in result.requests}
+        self._capabilities = result.capabilities
         self._requests = {r.request_id: r for r in evidence.requests}
         self._groups = {rid: g.lineage_group_id for g in evidence.groups for rid in g.request_ids}
         self._traces = {
@@ -84,10 +56,6 @@ class AnalysisSnapshot:
         self._history = HistoryIndex(evidence)
         self._inputs = {item.input_id: item for item in evidence.inputs}
         self._calls = {call.call_id: call for call in evidence.calls}
-        self._environment = _Scores(result.environment)
-        self._vectors = result.environment.vectors
-        self._shared = _Scores(result.shared)
-        self._additions = {key: _Scores(bank) for key, bank in result.additions.items()}
 
     @property
     def checkpoint(self) -> ArtifactInput:
@@ -96,29 +64,63 @@ class AnalysisSnapshot:
 
     @property
     def approved_families(self) -> tuple[EnvironmentFamily, ...]:
-        """Return only final accepted families in the checkpoint's review order."""
-        return self._approved
+        """Return only final accepted families in the checkpoint's deterministic order."""
+        return tuple(f.model_copy(deep=True) for f in self._approved)
 
-    def family_evidence(self, family_id: str, *, revision: str | None = None) -> FamilyEvidence:
+    @property
+    def error_vocabulary(self) -> ErrorVocabulary | None:
+        """Expose the immutable actor checks pinned by this checkpoint."""
+        return self._error_vocabulary
+
+    @property
+    def state_vocabulary(self) -> StateVocabulary | None:
+        """Return the immutable question definitions from the checkpoint."""
+        return self._state_vocabulary
+
+    def _family(self, family_id: str, revision: str | None) -> EnvironmentFamily:
         """Check the selected family before accessing any member's private records."""
         family = self._families.get(family_id)
         if family is None:
             raise ValueError("Unknown approved family. Select an ID from approved_families.")
         if revision is not None and family.revision != revision:
             raise ValueError("Family revision differs. Select the original analysis checkpoint.")
-        errors = self._additions[family_id]
-        return FamilyEvidence(
-            checkpoint=self._checkpoint,
-            family=family,
-            requests=tuple(self._member(self._requests[rid], errors) for rid in family.members),
-            environment_bank=self._environment.bank,
-            shared_error_bank=self._shared.bank,
-            family_error_bank=errors.bank,
+        return family
+
+    def family_state(
+        self,
+        family_id: str,
+        *,
+        revision: str | None = None,
+        exclude_groups: frozenset[str] = frozenset(),
+    ) -> StateSummary | None:
+        """Exclude all members of held-out groups before counting or averaging state."""
+        family = self._family(family_id, revision)
+        if not exclude_groups or self._state_vocabulary is None:
+            return family.state_summary
+        return summarize(
+            self._state_vocabulary,
+            (
+                self._profiles[k].state
+                for k in family.members
+                if self._groups[k] not in exclude_groups
+            ),
         )
 
-    def _member(self, request: PreparedRequest, errors: _Scores) -> RequestEvidence:
-        """Resolve one accepted request without adding other turns as members."""
+    def family_evidence(self, family_id: str, *, revision: str | None = None) -> FamilyEvidence:
+        """Resolve independent inputs and profiles for one exact family."""
+        family = self._family(family_id, revision)
+        return FamilyEvidence(
+            checkpoint=self._checkpoint,
+            family=family.model_copy(deep=True),
+            requests=tuple(self._member(self._requests[rid]) for rid in family.members),
+            capabilities=self._capabilities,
+        )
+
+    def _member(self, request: PreparedRequest) -> RequestEvidence:
+        """Resolve the original request and its distinct incident evidence."""
         key = request.request_id
+        profile = self._profiles[key]
+        active = set(profile.capabilities)
         return RequestEvidence(
             request_id=key,
             conversation_id=request.conversation_id,
@@ -129,11 +131,10 @@ class AnalysisSnapshot:
             calls=tuple(self._call(call_id) for call_id in request.call_ids),
             status=request.status,
             replayable=request.replayable,
-            review_reason=self._reasons[key],
-            environment=self._environment.member(request),
-            environment_vector=self._vectors[key],
-            shared_errors=self._shared.member(request),
-            family_errors=errors.member(request),
+            profile=profile.model_copy(deep=True),
+            environment_vector=tuple(
+                1 if c.capability_id in active else 0 for c in self._capabilities
+            ),
         )
 
     def _input(self, input_id: str) -> RecordedInput:
@@ -152,7 +153,7 @@ class AnalysisSnapshot:
         )
 
     def _call(self, call_id: str) -> RecordedCall:
-        """Link source spans and scoring IDs even for repeated or unpaired tool attempts."""
+        """Link source spans and evidence IDs even for repeated or unpaired tool attempts."""
         call = self._calls[call_id]
         return RecordedCall(
             call_id=call_id,

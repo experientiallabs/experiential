@@ -7,15 +7,10 @@ from typing import Literal, Protocol
 
 from pydantic import Field, JsonValue, field_validator
 
-from exp.build.analyze.contracts import (
-    QuestionBank as QuestionBank,
-)
-from exp.build.analyze.contracts import (
-    RequestEvidence as RequestEvidence,
-)
-from exp.build.analyze.contracts import (
-    ScoredQuestion as ScoredQuestion,
-)
+from exp.build.analyze.contracts import Capability
+from exp.build.analyze.contracts import ErrorKind as ErrorKind
+from exp.build.analyze.contracts import RequestEvidence as RequestEvidence
+from exp.build.analyze.contracts import SignalKind as SignalKind
 from exp.build.base.contracts import DEFAULT_CHAT_MODEL, BuildStage, StagePlan
 from exp.common.core.artifacts import (
     ArtifactEnvelope,
@@ -204,17 +199,13 @@ class SamplingEvidence(ContractModel):
 
     Attributes:
         environment_ref: Simulator this evidence supports.
-        requests: Permitted histories, tool actions, lineage and scored questions.
-        environment_bank: Ordered capability and state vocabulary.
-        shared_error_bank: Corpus-wide actor mistake questions.
-        family_error_bank: Actor mistake questions for this family alone.
+        requests: Permitted histories, actions, lineage and incident evidence.
+        capabilities: Ordered binary feature vocabulary.
     """
 
     environment_ref: EnvironmentRef
     requests: tuple[RequestEvidence, ...] = Field(min_length=1, repr=False)
-    environment_bank: QuestionBank = Field(repr=False)
-    shared_error_bank: QuestionBank = Field(repr=False)
-    family_error_bank: QuestionBank = Field(repr=False)
+    capabilities: tuple[Capability, ...] = Field(repr=False)
 
 
 class MemberSupport(ContractModel):

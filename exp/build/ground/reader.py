@@ -143,16 +143,14 @@ class GroundingSnapshot:
         return world.model_copy(deep=True)
 
     def sampling_evidence(self, ref: EnvironmentRef) -> SamplingEvidence:
-        """Resolve only supported members while preserving original order and question banks."""
+        """Resolve only supported members while preserving original order and capability IDs."""
         members = self._require(ref).member_support
         ids = {s.request_id for s in members if s.status == "supported"}
         family = self._analysis.family_evidence(ref.family_id, revision=ref.family_ref.revision)
         return SamplingEvidence(
             environment_ref=ref,
             requests=tuple(r for r in family.requests if r.request_id in ids),
-            environment_bank=family.environment_bank,
-            shared_error_bank=family.shared_error_bank,
-            family_error_bank=family.family_error_bank,
+            capabilities=family.capabilities,
         )
 
     def review(self, family_ref: FamilyRef) -> FidelityReview:

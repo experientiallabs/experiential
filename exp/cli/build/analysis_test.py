@@ -7,7 +7,6 @@ import re
 import threading
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,63 +15,42 @@ from typer.testing import CliRunner
 
 from exp.build.analyze import service
 from exp.build.analyze.artifacts import load_analyzed_corpus
-from exp.build.analyze.tests.support import chat_response
+from exp.build.analyze.tests.support import tool
 from exp.build.prepare import service as preparation
 from exp.cli.app import app
 from exp.common.core.artifacts import ArtifactInput
+from exp.common.models import GatewayDeploymentCapabilities, GatewayTokenPrices, ModelCapabilities
 from exp.common.project import ProjectStore
+from exp.runtime.gateway.catalog_authority import upsert_singleton_deployment
 from exp.runtime.gateway.lifecycle import load_gateway_components
+from exp.runtime.gateway.lifecycle_test import _configured_gateway
 from exp.runtime.gateway.native_bridge import NativeControlPlane
 from exp.runtime.gateway.tests.mandatory_guardrails_paths_test import _serving
-from exp.runtime.gateway.tests.native_json_object_test import _frame
-from exp.runtime.models.gateway_local_test import _configure
-from exp.runtime.models.providers.base import GatewayWireProfile
-from exp.runtime.models.providers.typesafe import TypeSafeClient
 
 
 @contextmanager
-def native_models(
-    root: Path, patch: pytest.MonkeyPatch, actions: list[str]
-) -> Iterator[tuple[str, str]]:
-    """Run two real gateway aliases serving controlled, local upstream responses."""
+def native_models(root: Path, actions: list[str]) -> Iterator[tuple[str, str]]:
+    """Run a native gateway with controlled embedding responses."""
 
     class Provider(BaseHTTPRequestHandler):
         """Record native gateway dispatches and supply bounded evidence."""
 
         def do_POST(self) -> None:  # noqa: N802
-            """Serve JSON SystemOne answers or the provider's chat event stream."""
+            """Serve local vectors for declared tools."""
             data = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            if self.path == "/v1/systemone":
-                actions.append("decision")
-                probability = 0.95 if "refund" in str(data["state"]).lower() else 0.05
+            if self.path == "/v1/embeddings":
+                actions.append("embed")
+                assert "lookup" in str(data["input"])
+                assert "number" not in str(data["input"])
                 raw = json.dumps(
                     {
-                        "model": "decision-model",
-                        "answers": {
-                            q: {"type": "noul", "noul": probability} for q in data["questions"]
-                        },
-                        "usage": {"input_tokens": 160, "output_tokens": 2},
+                        "model": data["model"],
+                        "object": "list",
+                        "data": [{"index": 0, "object": "embedding", "embedding": [1.0, 0.0]}],
+                        "usage": {"prompt_tokens": 20, "total_tokens": 20},
                     }
                 ).encode()
                 media = "application/json"
-            elif self.path == "/v1/chat/completions":
-                body = json.loads(data["messages"][-1]["content"])
-                actions.append(body.get("operation", body.get("purpose", "deduplicate")))
-                answer = json.dumps(chat_response(body))
-                raw = (
-                    _frame(
-                        {
-                            "choices": [
-                                {"index": 0, "delta": {"content": answer}, "finish_reason": "stop"}
-                            ]
-                        }
-                    )
-                    + _frame(
-                        {"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 60}}
-                    )
-                    + b"data: [DONE]\n\n"
-                )
-                media = "text/event-stream"
             else:
                 self.send_error(404)
                 return
@@ -90,17 +68,50 @@ def native_models(
         thread.start()
         try:
             port = server.server_address[1]
-            _, key = _configure(root, port=port)
-            original = TypeSafeClient.gateway_wire_profile
-
-            def profile(self: TypeSafeClient) -> GatewayWireProfile:
-                """Adapt the local fixture server to plain HTTP for this test only."""
-                existing = original(self)
-                assert existing.url == f"https://127.0.0.1:{port}/v1/systemone"
-                url = f"http://127.0.0.1:{port}/v1/systemone"
-                return replace(existing, url=url, decisions_url=url)
-
-            patch.setattr(TypeSafeClient, "gateway_wire_profile", profile)
+            manager, key = _configured_gateway(
+                root,
+                base_url=f"http://127.0.0.1:{port}/v1",
+                capabilities=ModelCapabilities(
+                    context_window_tokens=65536,
+                    maximum_output_tokens=8192,
+                    supports_structured_output=True,
+                ),
+                gateway_capabilities=GatewayDeploymentCapabilities(
+                    supports_structured_text=True, supports_streaming=True
+                ),
+                prices=GatewayTokenPrices(
+                    input_nano_usd_per_million_tokens=1_000_000_000,
+                    cached_input_nano_usd_per_million_tokens=750_000_000,
+                    cache_creation_input_nano_usd_per_million_tokens=2_000_000_000,
+                    cache_creation_1h_input_nano_usd_per_million_tokens=3_000_000_000,
+                    reasoning_nano_usd_per_million_tokens=4_000_000_000,
+                    output_nano_usd_per_million_tokens=2_000_000_000,
+                ),
+            )
+            normalized, snapshot, _changed = upsert_singleton_deployment(
+                root,
+                deployment_alias="embedder",
+                connection_name="provider-main",
+                provider_model="embedder-model-exact",
+                exact_model_id="embedder-revision-exact",
+                revision=None,
+                capabilities=ModelCapabilities(
+                    context_window_tokens=8192, supports_embeddings=True
+                ),
+                gateway_capabilities=GatewayDeploymentCapabilities(),
+                prices=GatewayTokenPrices(input_nano_usd_per_million_tokens=20_000_000),
+                pricing_source=None,
+                replace=False,
+            )
+            manager.activate_direct_alias(
+                alias_id="embedder",
+                alias_name="embedder",
+                revision_id="revision-embedder",
+                pool_id="embedder",
+                snapshot_ref=f"catalog-snapshots/{snapshot.name}",
+                catalog_sha256=normalized.identity_sha256(),
+            )
+            manager.add_grant(identity_id="default", alias_id="embedder")
             components = load_gateway_components(
                 root, environment={"TEST_PROVIDER_KEY": "fake-local"}
             )
@@ -121,7 +132,7 @@ def _reference(output: str) -> ArtifactInput:
 def test_prepare_analyze_restore_through_native_gateway(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify consent, all discovery roles, typed evidence, gateway accounting and portability."""
+    """Verify consent, local checks, typed evidence, gateway accounting and portability."""
     monkeypatch.setattr(service, "installed_execution_revision", lambda: "test-producer")
     monkeypatch.setattr(preparation, "installed_execution_revision", lambda: "test-producer")
     monkeypatch.delenv("EXP_GATEWAY_KEY", raising=False)
@@ -133,11 +144,13 @@ def test_prepare_analyze_restore_through_native_gateway(
             json.dumps(
                 {
                     "id": f"r{i}",
+                    "tools": [tool()],
                     "messages": [
                         {
                             "role": "user",
                             "content": f"{'Refund order' if i % 2 else 'Book room'} number {i}.",
-                        }
+                        },
+                        {"role": "assistant", "content": "Completed."},
                     ],
                 }
             )
@@ -178,52 +191,50 @@ def test_prepare_analyze_restore_through_native_gateway(
         "--bundle-out",
         str(bundle),
     ]
-    with native_models(root, monkeypatch, calls) as (url, key):
-        config.write_text(f"""llm_model = "coding"
-decision_model = "decision"
+    with native_models(root, calls) as (url, key):
+        config.write_text(f"""[tools]
+model = "embedder"
+clustering="complete_link"
+[state]
+enabled=false
+[errors]
+mode="local"
+[families]
+clustering="dbscan"
+min_neighbors=3
+min_observations=0
 [gateway]
 base_url = "{url}/v1"
-[tagging]
-author_size = 8
-pilot_size = 8
-environment_limit = 4
-shared_error_limit = 4
-family_error_limit = 4
-[review]
-batch_size = 3
 """)
         before = ProjectStore(root, "demo").artifacts.list_ids()
         dry = runner.invoke(app, [*args, "--dry-run"])
         assert dry.exit_code == 0, dry.output
-        assert "discovery.author" in dry.output and "Requests: 8" in dry.output
+        assert "tools.embed" in dry.output and "Requests: 8" in dry.output
         assert not calls and not bundle.exists()
         assert before == ProjectStore(root, "demo").artifacts.list_ids()
         monkeypatch.setenv("EXP_GATEWAY_KEY", key)
         result = runner.invoke(app, [*args, "--yes"])
         assert result.exit_code == 0, (result.output, repr(result.exception), calls)
         ref = _reference(result.output)
-        assert {
-            "decision",
-            "environment",
-            "error",
-            "draft",
-            "review",
-            "reconcile",
-            "deduplicate",
-        } <= set(calls)
-        assert calls.count("review") == 3
+        assert calls == ["embed"]
+        assert "Patterns" not in result.output
         complete = load_analyzed_corpus(ProjectStore(root, "demo"), ref)
+        assert complete.binding.policy.tool_clustering == "complete_link"
+        assert complete.binding.policy.family_clustering == "dbscan"
+        assert complete.binding.policy.family_min_neighbors == 3
         assert complete.report.requests == complete.report.assigned == 8
-        assert complete.report.shared_questions == 1
-        assert list(complete.report.family_questions.values()) == [1]
+        assert complete.report.dimensions == 1
+        assert list(complete.report.families.values()) == [8]
         assert complete.report.spent_usd > 0
         assert sum(complete.report.spend_by_alias.values()) == pytest.approx(
             complete.report.spent_usd
         )
         assert complete.report.family_revisions == {
-            family.family_id: family.revision for family in complete.result.review.families
+            family.family_id: family.revision for family in complete.result.families
         }
-        assert complete.report.selection_reasons["kept"] >= 3
+        assert complete.report.assessments == {"local": 8}
+        assert complete.report.calls == {"tools.embed": 1}
+        assert set(complete.binding.models) == {"tools.embed"}
         assert complete.binding.upstream == upstream
         assert key not in bundle.read_text()
         assert "Refund order" not in result.output

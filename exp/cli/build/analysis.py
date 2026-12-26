@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sqlite3
-import tomllib
 from pathlib import Path
 
 import typer
@@ -17,76 +16,23 @@ from exp.build.analyze.bundle import (
     restore_analyze_bundle,
     write_analyze_bundle,
 )
-from exp.build.analyze.contracts import AnalysisReport, AnalyzeInput, AnalyzePlan
-from exp.build.analyze.tagging.questions import load_question_bank
+from exp.build.analyze.contracts import STATE_ROLE, AnalysisPolicy, AnalysisReport, AnalyzePlan
+from exp.build.analyze.errors.contracts import ERROR_ROLES
+from exp.build.analyze.regroup import SavedFeatures
 from exp.build.base.contracts import BuildStage
 from exp.build.service import execute_build, plan_build
+from exp.cli.build.analysis_settings import analysis_settings, read_analysis_config
 from exp.cli.build.execute import render_spend
 from exp.cli.shared.consent import require_spend_consent
 from exp.cli.shared.options import usage_error
 from exp.cli.shared.theme import EXP_THEME
-from exp.common.core.artifacts import ArtifactInput, validate_artifact_id
+from exp.common.core.artifacts import ArtifactInput, JsonObject, validate_artifact_id
 from exp.common.core.files import write_text_atomic
 from exp.common.core.locks import FileLockTimeout
 from exp.common.project import ArtifactStoreError, ProjectStore, ProjectStoreError, artifact_input
 from exp.common.traces.sqlite_schema import TraceStoreError
 
 _console = Console(theme=EXP_THEME)
-
-
-def _settings(
-    config: Path | None,
-    bank: Path | None,
-    mode: str | None,
-    decision_model: str | None,
-    llm_model: str | None,
-    seed: int | None,
-    max_usd: float | None,
-    rerun_from: str | None,
-) -> AnalyzeInput:
-    """Resolve trusted TOML, then validate any explicit overrides as one typed input."""
-    try:
-        data = tomllib.loads(config.read_text(encoding="utf-8")) if config else {}
-    except (OSError, ValueError):
-        raise ValueError(
-            "Cannot read analysis configuration. Check the TOML file and permissions."
-        ) from None
-    if "rerun_from" in data:
-        raise ValueError("Use --rerun-from explicitly to authorize recomputation.")
-    tagging = data.setdefault("tagging", {})
-    if not isinstance(tagging, dict):
-        raise ValueError("Use a [tagging] table in analysis TOML.")
-    if bank is not None:
-        tagging["bank"] = load_question_bank(bank)
-    elif isinstance(tagging.get("bank"), str) and config:
-        tagging["bank"] = load_question_bank(config.parent / tagging["bank"])
-    if mode is not None:
-        tagging["mode"] = mode
-    if seed is not None:
-        tagging["seed"] = seed
-    for option, value in (
-        ("decision_model", decision_model),
-        ("llm_model", llm_model),
-        ("max_usd", max_usd),
-        ("rerun_from", rerun_from),
-    ):
-        if value is not None:
-            data[option] = value
-    try:
-        return AnalyzeInput.model_validate(data)
-    except ValidationError as exc:
-        details = exc.errors(include_input=False, include_context=False, include_url=False)[0]
-        field = next(
-            (
-                key
-                for key in AnalyzeInput.model_fields
-                if details["loc"] and key == details["loc"][0]
-            ),
-            "analysis settings",
-        )
-        raise ValueError(
-            f"Invalid {field}. {details['msg']}. See exp build analyze --help."
-        ) from None
 
 
 def checkpoint_reference(store: ProjectStore, value: str, owner: str) -> ArtifactInput:
@@ -105,9 +51,53 @@ def checkpoint_reference(store: ProjectStore, value: str, owner: str) -> Artifac
     return ref
 
 
+def _render_policy(policy: AnalysisPolicy) -> None:
+    """Show the effective clustering choices, including inherited offline settings."""
+    _console.print(
+        Text(
+            f"Tools: {policy.tool_clustering} at {policy.tool_similarity:g}   "
+            f"Families: {policy.family_clustering} at {policy.family_similarity:g}   "
+            f"Errors: {policy.errors}"
+        )
+    )
+    if policy.tool_clustering == "dbscan":
+        _console.print(Text(f"Tool minimum neighbors: {policy.min_neighbors}"))
+    if policy.family_clustering == "dbscan":
+        _console.print(Text(f"Family minimum neighbors: {policy.family_min_neighbors}"))
+    if policy.decision_roles:
+        _console.print(Text(f"Decision model: {policy.decision_model}"))
+    if policy.errors == "decision":
+        low, high = policy.error_ambiguity
+        _console.print(Text(f"Request errors: unknown [{low:g}, {high:g}]"))
+    if policy.state_enabled:
+        encoding = (
+            f"unknown [{policy.state_ambiguity[0]:g}, {policy.state_ambiguity[1]:g}]"
+            if policy.state_ambiguity
+            else f"binary cutoff {policy.state_threshold:g}"
+        )
+        mode = (
+            "strict"
+            if policy.strict_state
+            else ("pooled" if policy.state_weight is None else f"weight {policy.state_weight:g}")
+        )
+        limit = policy.max_state_contradictions
+        cap = f"   Contradiction limit: {limit}" if limit is not None else ""
+        _console.print(Text(f"State: {encoding}   {mode}{cap}"))
+
+
 def render_analysis_preview(plan: AnalyzePlan, *, verbose: bool) -> None:
     """Show the remaining allowance separately from projected maximum work."""
     preview = plan.preview
+    _render_policy(preview.policy)
+    if preview.state_route_threshold is not None:
+        _console.print(
+            Text(
+                f"State depth: {preview.state_depth}   "
+                f"Parent cutoff: {preview.state_route_threshold:g}"
+            )
+        )
+        if any(item.role == STATE_ROLE for item in preview.estimates):
+            _console.print("State estimates include all reachable follow-ups for uncached parents.")
     _console.print(Text(f"Input: {preview.upstream.artifact_id} sha256:{preview.upstream.sha256}"))
     _console.print(Text(f"Operation: {preview.operation_id}"))
     _console.print(Text(f"Requests: {preview.requests}   Leakage groups: {preview.groups}"))
@@ -115,25 +105,18 @@ def render_analysis_preview(plan: AnalyzePlan, *, verbose: bool) -> None:
         _console.print(Text(f"Reuse: exact completed checkpoint {preview.checkpoint.artifact_id}"))
     elif preview.pending_output:
         _console.print("Verified saved analysis. Only the completion marker remains to write.")
-    elif preview.baseline:
-        _console.print(
-            Text(f"Rerun from {preview.rerun_from} using {preview.baseline.artifact_id}")
-        )
+    _console.print(
+        Text(f"Eligible inventories: {preview.eligible}   Unique tools: {preview.tools}")
+    )
     if preview.completed_calls:
         _console.print(Text(f"Verified model calls: {preview.completed_calls}"))
-    if preview.estimates:
+    if any(role.role in ERROR_ROLES for role in preview.estimates):
         _console.print(
-            "Expected costs assume one successful pass. Bounds allow repairs and rechecks."
+            "Actor checks send sanitized instructions, arguments, full tool results and replies "
+            "to the gateway. Pending request checks reserve a full context. "
+            "Personal data may remain."
         )
-        if any(row.role.endswith(".pilot") for row in preview.estimates):
-            _console.print(
-                "Discovery assumes filled question budgets split evenly across eligible levels."
-            )
-        if verbose:
-            _console.print(
-                "Families are projected from tool inventories unless already reviewed. "
-                "Large call, action and observation populations use deterministic samples."
-            )
+    if preview.estimates:
         for role in preview.estimates:
             _console.print(
                 Text(
@@ -147,6 +130,48 @@ def render_analysis_preview(plan: AnalyzePlan, *, verbose: bool) -> None:
     render_spend(preview)
 
 
+def _render_state_levels(report: AnalysisReport) -> None:
+    """Separate clustering features from simulator-only evidence in the receipt."""
+    for row in report.state_levels:
+        label = {1: "broad", 2: "components", 3: "mechanics"}[row.level]
+        _console.print(
+            Text(
+                f"  L{row.level} {label}: {row.requests} requests, {row.questions} answers, "
+                f"{row.batches} distinct batches"
+            )
+        )
+
+
+def _render_error_checks(report: AnalysisReport, *, verbose: bool) -> None:
+    """Show the same decision coverage on publication and offline threshold trials."""
+    checks = report.error_checks
+    if checks is None:
+        return
+    conflicts = sum(row.get("conflict", 0) for row in checks.verdicts.values())
+    _console.print(
+        Text(
+            f"Assessed requests: {checks.requests}   Candidate conflicts: {conflicts}"
+            f"   Missing results: {checks.unassessable}"
+        )
+    )
+    _console.print(
+        Text(
+            f"Intact results: {checks.intact_results}   Tagged results: {checks.turns}"
+            f"   Requests using tags: {checks.shortened_requests}"
+        )
+    )
+    for reason, count in sorted(checks.abstentions.items()):
+        _console.print(Text(f"Unassessed ({reason}): {count}"))
+    if checks.shortened_turns:
+        _console.print(Text(f"Shortened action inputs: {checks.shortened_turns}"))
+    if verbose:
+        for tag, count in sorted(checks.tags.items()):
+            _console.print(Text(f"  {tag}: {count} turns"))
+        for check, counts in checks.verdicts.items():
+            labels = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+            _console.print(Text(f"  {check}: {labels or 'no comparisons'}"))
+
+
 def _receipt(
     store: ProjectStore, ref: ArtifactInput, report: AnalysisReport, *, verbose: bool
 ) -> None:
@@ -157,21 +182,32 @@ def _receipt(
     _console.print(Text(f"Checkpoint: {ref.artifact_id} sha256:{ref.sha256}"))
     _console.print(
         Text(
-            f"Families: {len(report.families)}  Clusters: {report.clusters} "
-            f" Features: {report.dimensions}"
+            f"Families: {len(report.families)}   Capabilities: {report.dimensions}"
+            f"   Tools: {report.tools}"
         )
     )
     _console.print(
+        Text(f"Assigned: {report.assigned}   Unassigned: {report.requests - report.assigned}")
+    )
+    if report.state_dimensions:
+        _console.print(
+            Text(
+                f"State features: {report.state_dimensions}"
+                f"   Scored requests: {report.state_requests}"
+            )
+        )
+    _console.print(
         Text(
-            f"Accepted: {report.assigned}  Rejected: {report.rejected} "
-            f" Uncertain: {report.uncertain}"
+            f"Signals: {sum(report.signals.values())}   Incidents: {sum(report.incidents.values())}"
         )
     )
+    _render_state_levels(report)
+    _render_error_checks(report, verbose=verbose)
     if verbose:
         for key, count in sorted(report.families.items()):
-            _console.print(
-                Text(f"  {key}: {count} requests, {report.family_questions[key]} extra errors")
-            )
+            _console.print(Text(f"  {key}: {count} requests"))
+        for reason, count in sorted(report.exclusions.items()):
+            _console.print(Text(f"  {reason}: {count} requests"))
     _console.print(Text(f"Operation spend: ${report.spent_usd:.6f}   Report: {path}"))
 
 
@@ -181,13 +217,8 @@ def dispatch_analysis(
     root: Path,
     checkpoint: str | None,
     config: Path | None,
-    bank: Path | None,
-    mode: str | None,
-    decision_model: str | None,
-    llm_model: str | None,
-    seed: int | None,
-    max_usd: float | None,
-    rerun_from: str | None,
+    reuse_features: str | None,
+    overrides: JsonObject,
     bundle_out: Path | None,
     restore: Path | None,
     yes: bool,
@@ -201,13 +232,8 @@ def dispatch_analysis(
         root: Local EXP root.
         checkpoint: Explicit preparation marker.
         config: Optional trusted TOML input.
-        bank: Explicit question bank file override.
-        mode: Bank selection override.
-        decision_model: Gateway decision alias.
-        llm_model: Gateway generation alias.
-        seed: Sampling and clustering seed.
-        max_usd: Optional absolute cap for the operation.
-        rerun_from: Requested deliberate recomputation scope.
+        reuse_features: Verified Analyze checkpoint for offline regrouping.
+        overrides: Explicit command options with unset fields left as None.
         bundle_out: Optional private transfer destination.
         restore: Verified bundle in place of a new analysis.
         yes: Authorization of the displayed estimate.
@@ -219,21 +245,11 @@ def dispatch_analysis(
     ):
         store = ProjectStore(root, project)
         try:
+            report = None
             if restore:
                 if any(
                     x is not None
-                    for x in (
-                        checkpoint,
-                        config,
-                        bank,
-                        mode,
-                        decision_model,
-                        llm_model,
-                        seed,
-                        max_usd,
-                        rerun_from,
-                        bundle_out,
-                    )
+                    for x in (checkpoint, config, reuse_features, bundle_out, *overrides.values())
                 ):
                     raise ValueError(
                         "Use --restore with PROJECT, --root, --verbose or --dry-run only."
@@ -248,6 +264,35 @@ def dispatch_analysis(
                     _console.print("Estimated cost: $0.000000. Dry run: no writes.")
                     return
                 ref = restore_analyze_bundle(store, restore)
+            elif reuse_features:
+                if checkpoint:
+                    raise ValueError(
+                        "Choose --reuse-features or --input. Saved features pin the Prepare input."
+                    )
+                original = checkpoint_reference(store, reuse_features, "analyze")
+                saved = SavedFeatures(store, original)
+                policy = analysis_settings(
+                    read_analysis_config(config), overrides, saved=saved.policy, config_path=config
+                )
+                _console.print(
+                    Text(f"Offline features: {original.artifact_id}   New model calls: 0")
+                )
+                _render_policy(policy)
+                if dry_run:
+                    trial = saved.regroup(policy)
+                    _render_state_levels(trial.report)
+                    _render_error_checks(trial.report, verbose=verbose)
+                    _console.print(
+                        Text(
+                            f"Families: {len(trial.result.families)}"
+                            f"   Assigned: {trial.report.assigned}"
+                            f"   Unassigned: {trial.report.requests - trial.report.assigned}"
+                        )
+                    )
+                    _console.print("Estimated cost: $0.000000. Dry run: no writes.")
+                    return
+                ref, report = saved.publish(policy)
+                del saved
             else:
                 if not checkpoint:
                     _console.print(
@@ -256,8 +301,8 @@ def dispatch_analysis(
                     _console.print("Estimated cost: unavailable")
                     _console.print("No model calls or checkpoints written.")
                     raise typer.Exit(1)
-                options = _settings(
-                    config, bank, mode, decision_model, llm_model, seed, max_usd, rerun_from
+                options = analysis_settings(
+                    read_analysis_config(config), overrides, config_path=config
                 )
                 upstream = checkpoint_reference(store, checkpoint, "prepare")
                 plan = plan_build(
@@ -293,10 +338,10 @@ def dispatch_analysis(
                     analyze_input=options,
                     approved_analysis=plan.preview,
                 )
-                if bundle_out:
-                    write_analyze_bundle(store, ref, bundle_out)
-                    _console.print(Text(f"Private bundle: {bundle_out}"))
-            _receipt(store, ref, load_analyzed_corpus(store, ref).report, verbose=verbose)
+            if bundle_out:
+                write_analyze_bundle(store, ref, bundle_out)
+                _console.print(Text(f"Private bundle: {bundle_out}"))
+            _receipt(store, ref, report or load_analyzed_corpus(store, ref).report, verbose=verbose)
         except ValidationError:
             raise ValueError(
                 "Analysis evidence failed validation. Restore verified evidence and retry."

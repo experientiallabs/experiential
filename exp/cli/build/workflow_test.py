@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import pytest
 from typer.testing import CliRunner
 
-from exp.build.analyze.tests.support import analyzed_project
+from exp.build.analyze.tests.support import analyzed_project, tool
 from exp.cli.app import app
 from exp.cli.build.analysis_test import native_models
 
@@ -23,6 +23,7 @@ def test_full_run_from_raw_traces_through_gateway_to_harbor(
             json.dumps(
                 {
                     "id": f"t{i}",
+                    "tools": [tool()],
                     "messages": [
                         {"role": "user", "content": f"{'Refund' if i % 2 else 'Booking'} case {i}"}
                     ],
@@ -55,12 +56,12 @@ def test_full_run_from_raw_traces_through_gateway_to_harbor(
         "--archive",
         str(archive),
     ]
-    with native_models(root, monkeypatch, calls) as (url, key):
+    with native_models(root, calls) as (url, key):
         config.write_text(
-            f'[analyze]\ndecision_model="decision"\nllm_model="coding"\nmax_usd=3\n'
+            '[analyze]\nmax_usd=3\n[analyze.tools]\nmodel="embedder"\n'
+            '[analyze.state]\nenabled=false\n[analyze.errors]\nmode="local"\n'
+            "[analyze.families]\nmin_observations=0\n"
             f'[analyze.gateway]\nbase_url="{url}/v1"\n'
-            "[analyze.tagging]\nauthor_size=8\npilot_size=8\nenvironment_limit=4\n"
-            "shared_error_limit=4\nfamily_error_limit=4\n"
             '[ground]\nsimulator_model="coding"\n[sample]\nlimit=2\nseed=4\n'
         )
         preview = runner.invoke(app, [*args, "--dry-run"])
@@ -74,7 +75,7 @@ def test_full_run_from_raw_traces_through_gateway_to_harbor(
         pins = re.findall(r"Checkpoint: (\S+-checkpoint-[0-9a-f]+)", result.output)
         assert len(pins) == 5
         assert "Harbor tasks: 2" in result.output and len(list(dest.glob("tasks/*"))) == 2
-        assert "decision" in calls and "review" in calls
+        assert calls == ["embed"]
         ordered = calls.copy()
         monkeypatch.delenv("EXP_GATEWAY_KEY")
         again = runner.invoke(app, args)

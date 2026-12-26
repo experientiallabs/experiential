@@ -11,7 +11,6 @@ from rich.text import Text
 
 from exp.build.analyze.artifacts import load_analyzed_corpus
 from exp.build.analyze.contracts import AnalyzeInput, AnalyzePlan
-from exp.build.analyze.tagging.questions import load_question_bank
 from exp.build.base.contracts import BuildStage, StagePlan
 from exp.build.bundle import read_build_bundle, write_build_bundle
 from exp.build.export.contracts import ExportInput, ExportPlan
@@ -22,6 +21,7 @@ from exp.build.sample.contracts import SampleInput, SamplePlan
 from exp.build.sample.service import load_suite
 from exp.build.service import execute_build, plan_build
 from exp.cli.build.analysis import checkpoint_reference, render_analysis_preview
+from exp.cli.build.analysis_settings import analysis_settings
 from exp.cli.build.execute import prepare_inputs, prepare_receipt, render_plan, render_spend
 from exp.cli.shared.consent import require_spend_consent
 from exp.cli.shared.options import usage_error
@@ -39,7 +39,7 @@ class _Configuration(ContractModel):
     """Trusted build settings by stage, with no persisted credentials.
 
     Attributes:
-        analyze: Optional chat and decision alias bindings, banks and policies.
+        analyze: Tool and state clustering with actor checks.
         ground: Optional simulator and fidelity controls.
         sample: Optional request selection and rubric settings.
         export: Optional exact package selection.
@@ -69,6 +69,10 @@ def _configuration(
         raise ValueError(
             "Cannot read build settings. Check the TOML file and permissions."
         ) from None
+    if command == "run" and "analyze" in data:
+        if not isinstance(data["analyze"], dict):
+            raise ValueError("Use an [analyze] table in the build configuration.")
+        data["analyze"] = analysis_settings(data["analyze"], {}, config_path=path)
     if command != "run":
         for key, value in (
             ("simulator_model", simulator_model),
@@ -81,13 +85,6 @@ def _configuration(
             if value is not None:
                 data[key] = value
         data = {command: data}
-    analysis = data.get("analyze")
-    if isinstance(analysis, dict):
-        if "rerun_from" in analysis:
-            raise ValueError("Use exp build analyze --rerun-from for explicit recomputation.")
-        tagging = analysis.get("tagging")
-        if path and isinstance(tagging, dict) and isinstance(tagging.get("bank"), str):
-            tagging["bank"] = load_question_bank(path.parent / tagging["bank"])
     try:
         return _Configuration.model_validate(data)
     except ValidationError as exc:

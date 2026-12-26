@@ -32,7 +32,7 @@ def test_analysis_ground_checkpoint_without_credentials(
     assert g.review(ref.family_ref).status == "skipped"
     evidence = g.sampling_evidence(ref)
     assert len(evidence.requests) == 2
-    assert all(m.shared_errors for m in evidence.requests)
+    assert all(m.profile.assessment == "local" for m in evidence.requests)
     assert g.report.usable == 1 and g.report.spent_usd == 0
     reused = plan_ground(store, upstream, settings)
     assert reused.checkpoint == checkpoint

@@ -41,7 +41,6 @@ _BUILD_TYPE_OWNERS = {
     "prepare.replay",
     "prepare.redaction",
     "analyze.representatives",
-    "analyze.tagging.questions",
     "sample.rubrics",
     "sample.replay",
 }
@@ -357,10 +356,10 @@ def test_nonliteral_unrelated_and_inward_dynamic_imports_are_not_flagged(source:
         ("pipeline", "from exp.build.export.contracts import ExportPlan"),
         ("ground/contracts", "from . import construction"),
         ("ground/contracts", "from exp.build.analyze.artifacts import load_analysis"),
-        ("analyze/families/contracts", "from .clustering import cluster_features"),
+        ("analyze/contracts", "from .clustering import vocabulary"),
         ("sample/__init__", "from .service import SampleStage"),
         ("sample/rubrics", "from .engine import sample_tasks"),
-        ("analyze/tagging/questions", "from .authoring import propose_questions"),
+        ("analyze/representatives", "from .engine import analyze"),
         ("sample/replay", "from exp.build.prepare.service import execute_prepare"),
     ],
 )

@@ -32,14 +32,13 @@ def test_query_order_scores_and_unknown_inputs(grounding: Grounding) -> None:
     assert tuple(t.origin.request_id for t in explicit.tasks) == exact.request_ids
     assert sample_tasks(grounding, exact) == explicit
     assert explicit.report.requests == explicit.report.tasks == 2
+    key = evidence.capabilities[0].capability_id
     policy = SampleInput(
         filters=(
-            ScoreFilter(bank="environment", question_id="account", maximum=0.1),
-            ScoreFilter(bank="shared_errors", question_id="wrong", minimum=0.5),
+            ScoreFilter(kind="signal", key="invalid_arguments", maximum=0.1),
+            ScoreFilter(kind="capability", key=key, minimum=0.5),
         ),
-        rank_by=ScoreKey(
-            bank="environment", question_id="refund", revision=evidence.environment_bank.revision
-        ),
+        rank_by=ScoreKey(kind="capability", key=key, revision=ref.family_ref.revision),
         limit=3,
     )
     matched = sample_tasks(grounding, policy)
@@ -57,20 +56,16 @@ def test_query_order_scores_and_unknown_inputs(grounding: Grounding) -> None:
         sample_tasks(
             grounding,
             SampleInput(
-                filters=(ScoreFilter(bank="environment", question_id="account", minimum=0.5),)
+                filters=(ScoreFilter(kind="signal", key="invalid_arguments", minimum=0.5),)
             ),
         )
     with pytest.raises(ValueError, match="revision"):
         sample_tasks(
             grounding,
-            SampleInput(
-                rank_by=ScoreKey(bank="environment", question_id="refund", revision="0" * 64)
-            ),
+            SampleInput(rank_by=ScoreKey(kind="capability", key=key, revision="0" * 64)),
         )
-    with pytest.raises(ValueError, match="Unknown question"):
-        sample_tasks(
-            grounding, SampleInput(rank_by=ScoreKey(bank="family_errors", question_id="wrong"))
-        )
+    with pytest.raises(ValueError, match="Unknown selector"):
+        sample_tasks(grounding, SampleInput(rank_by=ScoreKey(kind="state", key="MISSING")))
     with pytest.raises(ValueError, match="unsupported request"):
         sample_tasks(grounding, SampleInput(request_ids=("unknown",)))
     with pytest.raises(ValueError, match="environment"):

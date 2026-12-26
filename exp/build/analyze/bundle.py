@@ -15,8 +15,8 @@ from exp.build.analyze.artifacts import (
     load_analyzed_corpus,
 )
 from exp.build.analyze.contracts import AnalysisReport, AnalyzedCorpus
+from exp.build.analyze.inventory import Corpus
 from exp.build.analyze.verify import verify_analysis
-from exp.build.analyze.views import evidence_views
 from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.build.base.contracts import BuildStage, StageCheckpoint
 from exp.build.base.publication import write_private_bundle
@@ -45,7 +45,7 @@ class AnalysisBundle(ContractModel):
         prepared: Only the preparation named by this analysis.
     """
 
-    schema_version: Literal[1]
+    schema_version: Literal[4]
     reference: ArtifactInput
     marker: ArtifactManifest
     checkpoint: StageCheckpoint
@@ -83,7 +83,7 @@ class AnalysisBundle(ContractModel):
         ):
             raise ValueError("Analysis checkpoint or preparation binding mismatch.")
         evidence = self.prepared.verify()
-        verify_analysis(self.output, evidence_views(evidence))
+        verify_analysis(self.output, Corpus(evidence))
 
 
 def write_analyze_bundle(store: ProjectStore, reference: ArtifactInput, path: Path) -> None:
@@ -105,7 +105,7 @@ def analysis_snapshot(store: ProjectStore, reference: ArtifactInput) -> Analysis
     output = load_analyzed_corpus(store, reference)
     checkpoint = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
     data = AnalysisBundle(
-        schema_version=1,
+        schema_version=4,
         reference=reference,
         marker=store.artifacts.read(reference.artifact_id).manifest,
         checkpoint=checkpoint,

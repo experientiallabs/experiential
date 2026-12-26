@@ -30,9 +30,11 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   Source declarations, content, policy and producer govern exact reuse across paths. Usable traces can
   be published with explicit exclusions, but zero accepted traces create no project state.
   Prepare preserves the project configuration and stops after publishing the trace evidence.
-  `analyze PROJECT --input PREPARE_CHECKPOINT` scores requests through pinned Experiential
-  gateway aliases, clusters environment features, reviews memberships and records actor
-  errors separately. It supports read-only cost previews, resumable work, selective
+  `analyze PROJECT --input PREPARE_CHECKPOINT` groups requests using tool embeddings and
+  state decisions by default. A third level supplies Ground with state change hints.
+  Actor checks judge whole requests and only tag results needed for compression.
+  Actor scores are independent of grouping. All new decision passes use `clef`.
+  Analyze supports read-only cost previews, resumable work, selective
   recomputation and private transfer. The loopback integration uses controlled model
   responses. It checks execution and preservation of evidence. Model quality and
   production pricing remain deployment-specific.
