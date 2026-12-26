@@ -587,3 +587,53 @@ def test_embedding_alias_returns_ordered_unit_vectors_and_charges_input(
         ]
         assert gateway.summary().settled_usd == pytest.approx(9e-6)
     assert transport.requests[0].url.endswith("/v1/embeddings")
+
+
+@pytest.mark.parametrize("alias", ["tools", "decision"])
+def test_settled_non_chat_rejection_preserves_the_charge(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path, alias: str
+) -> None:
+    """Usage and rejection receipts are definitive for embedding and decision calls too."""
+    settings.models["tools"] = GatewayModel(
+        identity="tool-rev",
+        kind="embedding",
+        context_tokens=8192,
+        max_output_tokens=0,
+        input_usd_per_million=1.0,
+        output_usd_per_million=0.0,
+    )
+    response = JsonHttpResponse(
+        status_code=200,
+        body={
+            "model": alias,
+            "api_key": "reject-this-field",
+            "usage": (
+                {"prompt_tokens": 100, "total_tokens": 100}
+                if alias == "tools"
+                else {"input_tokens": 100, "output_tokens": 2}
+            ),
+        },
+    )
+    transport = ScriptedJsonTransport([response])
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        with pytest.raises(GatewayResponseRejected):
+            if alias == "tools":
+                session.embed(alias, ("example",))
+            else:
+                session.decide(alias, "test", {"c": "Complete?"})
+        assert len(transport.requests) == 1
+        assert session.last_charge_usd == pytest.approx(0.0001 if alias == "tools" else 0.0002)
+        assert session.summary().settled_usd == session.last_charge_usd
+        assert session.summary().unknown_usd == 0
+    (receipt,) = (
+        project.artifacts.read_bytes(k, "receipt.json")
+        for k in project.artifacts.list_ids()
+        if k.endswith("-rejected")
+    )
+    assert sha256_json(response.body).encode() in receipt and b"reject-this-field" not in receipt

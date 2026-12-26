@@ -416,7 +416,9 @@ def actor_input(
         if not instructions or instructions == SECRET_REDACTION_PLACEHOLDER:
             return None
         if not any(
-            message_role(m) in ("developer", "system") and m.get("content") == instructions
+            message_role(m) in ("developer", "system")
+            and _text_content(m.get("content"))
+            and message_text(m.get("content")) == instructions
             for m in messages
         ):
             system: JsonObject = {"role": "system", "content": instructions}
