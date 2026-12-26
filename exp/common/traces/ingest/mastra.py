@@ -29,6 +29,7 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_model_identity,
     declared_tool_calls,
     declared_usage,
+    invocation_attributes,
 )
 from exp.common.traces.ingest.vendor_records import (
     first_text,
@@ -69,8 +70,8 @@ def _span_observation(span: JsonObject, ordinal: int) -> tuple[VendorObservation
     source_trace_id = required_text(span.get("traceId", span.get("trace_id")), "Mastra traceId")
     source_span_id = required_text(span.get("id", span.get("spanId")), "Mastra span id")
     started_at, ended_at = source_interval(
-        span.get("startTime", span.get("start_time")),
-        span.get("endTime", span.get("end_time")),
+        span.get("startedAt", span.get("startTime", span.get("start_time"))),
+        span.get("endedAt", span.get("endTime", span.get("end_time"))),
         start_label="Mastra span startTime",
         end_label="Mastra span endTime",
     )
@@ -101,7 +102,7 @@ def _span_observation(span: JsonObject, ordinal: int) -> tuple[VendorObservation
             ),
         )
     model, declared_model = declared_model_identity(
-        attribute_object,
+        {**span, **attribute_object},
         model_keys=_MODEL_KEYS,
         provider_keys=_PROVIDER_KEYS,
     )
@@ -121,9 +122,7 @@ def _span_observation(span: JsonObject, ordinal: int) -> tuple[VendorObservation
             model=model,
             usage=_usage(attribute_object, span),
             failure_message=failure,
-            declared_attributes=(
-                {} if declared_model is None else {"gen_ai.request.model": declared_model}
-            ),
+            declared_attributes=invocation_attributes(declared_model, inputs, attribute_object),
             extensions=extensions,
         ),
     )

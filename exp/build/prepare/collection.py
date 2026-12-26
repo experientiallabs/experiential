@@ -35,6 +35,8 @@ from exp.common.core.artifacts import (
 )
 from exp.common.traces import Trace
 from exp.common.traces.ingest.preparation import PreparationInventory
+from exp.common.traces.ingest.trace_extensions import CAPTURE_HISTORY
+from exp.common.traces.ingest.vendor_trace import SOURCE_SPAN_ATTRIBUTE
 from exp.common.traces.sqlite_import import PreparedImport, prepare_import
 
 _ROW = TypeAdapter(JsonObject)
@@ -157,17 +159,28 @@ def _write_segment(directory: Path, snapshot: Snapshot, redact: CorpusRedactor) 
     diagnostics: list[str] = []
     issues: list[PrepareIssue] = []
     spans = 0
+    historical_calls = historical_actions = 0
     with (directory / "pairs").open("xb") as pairs:
 
         def stage_pair(original: Trace, sanitized: Trace) -> None:
             """Retain private matching data only until the ordered index consumes it."""
-            nonlocal spans
+            nonlocal spans, historical_calls, historical_actions
             spans += len(sanitized.spans)
+            if snapshot.source_format in {"gateway", "experiential"}:
+                history = [s for s in original.spans if s.attributes.get(CAPTURE_HISTORY)]
+                historical_calls += len({s.attributes[SOURCE_SPAN_ATTRIBUTE] for s in history})
+                historical_actions += sum("gen_ai.tool.name" in s.attributes for s in history)
             pairs.write(original.model_dump_json().encode() + b"\n")
             pairs.write(canonical_json_bytes(sanitized) + b"\n")
 
         inventory.sanitize(redact=redact, on_accepted=stage_pair)
     summary = normalized.summary()
+    if historical_calls:
+        diagnostics.append(
+            f"{snapshot.source_id} captured responses={summary.trace_count}, "
+            f"model turns from submitted history={historical_calls}, "
+            f"tool calls from submitted history={historical_actions}"
+        )
     for i, issue in enumerate(summary.issues, start=1):
         issues.append(
             PrepareIssue(

@@ -38,6 +38,7 @@ from exp.common.core.artifacts import JsonObject, canonical_json_bytes
 from exp.common.traces.ingest.vendor_observations import (
     VendorModelIdentity,
     VendorObservation,
+    declared_model_identity,
     declared_tool_calls,
 )
 from exp.common.traces.ingest.vendor_records import (
@@ -137,7 +138,14 @@ def _conversation_observations(
         if not isinstance(context, dict):
             raise VendorTraceFormatError("initial context must be an object")
         extensions["exp.request.context"] = {**context, "instruction_messages": initial_messages}
-    model = _model_identity(conversation)
+    model, declared_name = declared_model_identity(
+        conversation,
+        model_keys=_MODEL_KEYS,
+        provider_keys=_PROVIDER_KEYS,
+        revision_keys=("model_revision", "revision"),
+    )
+    if declared_name is None and first_text(conversation, _PROVIDER_KEYS):
+        raise VendorTraceFormatError("chat JSON provider requires a model name")
     request_text = _first_user_message(messages)
     if request_text is None:
         raise VendorTraceFormatError("chat JSON conversation has no user message")
@@ -156,6 +164,7 @@ def _conversation_observations(
             source_trace_id=source_trace_id,
             request_text=request_text if not observations else None,
             model=model,
+            declared_name=declared_name,
             extensions=extensions,
             names_by_id=names_by_id,
         )
@@ -204,6 +213,7 @@ def _message_observations(
     source_trace_id: str,
     request_text: str | None,
     model: VendorModelIdentity | None,
+    declared_name: str | None,
     extensions: JsonObject,
     names_by_id: dict[str, str],
 ) -> tuple[VendorObservation, ...]:
@@ -219,6 +229,7 @@ def _message_observations(
         source_trace_id: Vendor conversation key.
         request_text: Trace request text, supplied only on the first emitted observation.
         model: Declared conversation model identity.
+        declared_name: Model name even when provider metadata is missing.
         extensions: Approved EXP extension attributes for the conversation.
         names_by_id: Earlier action names for resolving results without rewriting messages.
 
@@ -269,7 +280,14 @@ def _message_observations(
             completion_text=completion or None,
             tool_calls=declared_tool_calls(message),
             model=model,
-            declared_attributes={"gen_ai.output.messages": [message]},
+            declared_attributes={
+                "gen_ai.output.messages": [message],
+                **(
+                    {"gen_ai.request.model": declared_name}
+                    if declared_name and model is None
+                    else {}
+                ),
+            },
             extensions=extensions,
             synthetic_time=synthetic,
         ),
@@ -346,33 +364,6 @@ def _extensions(conversation: JsonObject) -> JsonObject:
     if isinstance(metadata, dict) and "exp.trace.metadata" not in extensions:
         extensions["exp.trace.metadata"] = metadata
     return extensions
-
-
-def _model_identity(conversation: JsonObject) -> VendorModelIdentity | None:
-    """Retain conversation model identity only when provider and model are declared.
-
-    Args:
-        conversation: One conversation object.
-
-    Returns:
-        Declared model identity, or ``None`` when the export declares neither field.
-
-    Raises:
-        VendorTraceFormatError: Only one of provider and model is declared.
-    """
-    model_id = first_text(conversation, _MODEL_KEYS)
-    provider = first_text(conversation, _PROVIDER_KEYS)
-    if model_id is None and provider is None:
-        return None
-    if model_id is None or provider is None:
-        raise VendorTraceFormatError(
-            "chat JSON model identity needs both a provider and a model to be retained"
-        )
-    return VendorModelIdentity(
-        provider=provider,
-        model_id=model_id,
-        revision=first_text(conversation, ("model_revision", "revision")),
-    )
 
 
 def attach_request_context(

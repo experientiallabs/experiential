@@ -31,6 +31,8 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_model_identity,
     declared_tool_calls,
     declared_usage,
+    input_messages,
+    invocation_attributes,
 )
 from exp.common.traces.ingest.vendor_records import (
     VendorTraceFormatError,
@@ -226,6 +228,7 @@ def _observation(
             failure_message=failure,
             extensions=extensions,
         )
+    inputs = json_value(raw.get("input"))
     output = json_value(raw.get("output"))
     tool_calls = declared_tool_calls(output)
     model, declared_model = _model_identity(raw, trace_provider)
@@ -237,16 +240,14 @@ def _observation(
         ended_at=ended_at,
         kind="model",
         source_parent_span_id=parent,
-        request_text=request_text,
-        input_messages=json_value(raw.get("input")),
+        request_text=request_text or first_user_text(inputs),
+        input_messages=input_messages(inputs),
         completion_text=declared_completion_text(output) or None,
         tool_calls=tool_calls,
         model=model,
         usage=declared_usage(raw.get("usage", raw.get("usageDetails"))),
         failure_message=failure,
-        declared_attributes=(
-            {} if declared_model is None else {"gen_ai.request.model": declared_model}
-        ),
+        declared_attributes=invocation_attributes(declared_model, inputs, raw.get("metadata")),
         extensions=extensions,
     )
 

@@ -582,3 +582,13 @@ def test_messages_output_keeps_exact_provider_argument_text(tmp_path: Path) -> N
         span.attributes.get("gen_ai.tool.call.arguments") == arguments
         for span in result.traces[0].spans
     )
+
+
+def test_current_model_is_not_attributed_to_echoed_history(tmp_path: Path) -> None:
+    """Retain the serving deployment for the captured output even without usage metrics."""
+    path = tmp_path / "traffic.db"
+    _database(path, (_experience(),))
+    (trace,) = load_gateway_capture(path, identity_id="developer").traces
+    calls = [span for span in trace.spans if span.name == "agent.model_call"]
+    assert [c.attributes.get("gen_ai.request.model") for c in calls] == [None, "worker"]
+    assert all(c.model is None for c in calls)

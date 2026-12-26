@@ -1,5 +1,6 @@
 """Auditable deterministic record cleanup and secret redaction for prepared imports."""
 
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
@@ -13,12 +14,16 @@ from exp.common.core.artifacts import (
     sha256_bytes,
     sha256_json,
 )
-from exp.common.traces import Trace
+from exp.common.traces import Trace, TraceSpan
 from exp.common.traces.ingest.chat_json import CHAT_TRACE_ID_KEYS
 from exp.common.traces.ingest.otlp import TraceNormalizationIssue
 from exp.common.traces.ingest.streaming import NormalizedSource
 from exp.common.traces.ingest.vendor_records import first_text
-from exp.common.traces.ingest.vendor_trace import DECLARED_TRACE_ATTRIBUTE, SOURCE_TRACE_ATTRIBUTE
+from exp.common.traces.ingest.vendor_trace import (
+    DECLARED_TRACE_ATTRIBUTE,
+    SOURCE_SPAN_ATTRIBUTE,
+    SOURCE_TRACE_ATTRIBUTE,
+)
 
 PREPARATION_POLICY = "canonical-records-redaction-v3"
 _IDENTITIES = TypeAdapter(tuple[str, ...])
@@ -324,17 +329,41 @@ class PreparationInventory:
             yield payload
 
 
+def tool_observations(trace: Trace) -> dict[str, TraceSpan]:
+    """Index explicit result links using the original identifiers before redaction."""
+    owners: dict[str, str] = {}
+    for span in trace.spans:
+        source = span.attributes.get(SOURCE_SPAN_ATTRIBUTE)
+        if (
+            isinstance(source, str)
+            and span.attributes.get("gen_ai.operation.name") != "execute_tool"
+            and "gen_ai.tool.name" in span.attributes
+        ):
+            owners[span.span_id] = source
+    counts = Counter(owners.values())
+    paired: dict[str, TraceSpan] = {}
+    pending: dict[str, str] = {}
+    for span in trace.spans:
+        call_id = span.attributes.get("gen_ai.tool.call.id")
+        if span.attributes.get("gen_ai.operation.name") != "execute_tool":
+            if isinstance(call_id, str):
+                pending[call_id] = span.span_id
+            continue
+        parent = pending.pop(call_id, None) if isinstance(call_id, str) else span.parent_span_id
+        if not isinstance(call_id, str) and parent in owners and counts[owners[parent]] > 1:
+            continue
+        if parent is not None and parent not in paired:
+            paired[parent] = span
+    return paired
+
+
 def _unpaired_calls(trace: Trace) -> int:
-    """Count recorded calls without a paired result, never inventing a tool outcome."""
-    result_parents = {
-        span.parent_span_id
-        for span in trace.spans
-        if span.attributes.get("gen_ai.operation.name") == "execute_tool"
-    }
+    """Count action requests lacking an observed result under the canonical pairing rules."""
+    paired = tool_observations(trace)
     return sum(
-        "gen_ai.tool.call.arguments" in span.attributes
+        "gen_ai.tool.name" in span.attributes
         and span.attributes.get("gen_ai.operation.name") != "execute_tool"
-        and span.span_id not in result_parents
+        and span.span_id not in paired
         for span in trace.spans
     )
 

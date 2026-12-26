@@ -40,6 +40,18 @@ _NONFAILURE_STATUSES: dict[str, Literal["success", "abandoned", "unknown"]] = {
 }
 
 
+CAPTURE_HISTORY = "exp.capture.history"
+
+
+def capture_attributes(*, historical: bool, model_id: JsonValue) -> JsonObject:
+    """Distinguish submitted history from the response of a single captured exchange."""
+    if historical:
+        return {CAPTURE_HISTORY: True}
+    if isinstance(model_id, str) and model_id.strip():
+        return {CAPTURE_HISTORY: False, "gen_ai.request.model": model_id}
+    return {CAPTURE_HISTORY: False}
+
+
 def json_value(value: JsonValue | None) -> JsonValue | None:
     """Decode a JSON-encoded string while leaving native JSON and plain text unchanged.
 
@@ -273,7 +285,9 @@ def _tool_schema(raw_tool: JsonValue, *, error_type: type[ValueError]) -> ToolSc
     """
     if not isinstance(raw_tool, dict):
         raise error_type("tool definitions must be objects")
-    candidate = raw_tool.get("function") if raw_tool.get("type") == "function" else raw_tool
+    candidate = (
+        raw_tool.get("function", raw_tool) if raw_tool.get("type") == "function" else raw_tool
+    )
     if not isinstance(candidate, dict):
         raise error_type("function tool definitions need a function object")
     name = required_text(candidate.get("name"), "tool definition name", error_type=error_type)

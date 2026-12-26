@@ -30,6 +30,7 @@ from exp.build.prepare.evidence_records import (
 from exp.build.prepare.replay import classify_replay_inputs
 from exp.common.core.artifacts import JsonObject, redact_recorded_json, sha256_json, stable_id
 from exp.common.traces import INPUT_HISTORY_PREFIX_KEY, Trace, TraceSpan
+from exp.common.traces.ingest.preparation import tool_observations
 from exp.common.traces.ingest.trace_extensions import json_value
 from exp.common.traces.ingest.vendor_records import message_role
 from exp.common.traces.ingest.vendor_trace import (
@@ -183,22 +184,6 @@ def _output(trace: Trace, span: TraceSpan) -> JsonValue:
     )
 
 
-def _tool_observations(trace: Trace) -> dict[str, TraceSpan]:
-    """Index explicit result links using the original identifiers before redaction."""
-    paired: dict[str, TraceSpan] = {}
-    pending: dict[str, str] = {}
-    for span in trace.spans:
-        call_id = span.attributes.get("gen_ai.tool.call.id")
-        if span.attributes.get("gen_ai.operation.name") != "execute_tool":
-            if isinstance(call_id, str):
-                pending[call_id] = span.span_id
-            continue
-        parent = pending.pop(call_id, None) if isinstance(call_id, str) else span.parent_span_id
-        if parent is not None and parent not in paired:
-            paired[parent] = span
-    return paired
-
-
 def _call_status(span: TraceSpan, output: JsonValue, actions: tuple[ToolAction, ...]) -> CallStatus:
     """Identify partial and interrupted completions independently of tool status."""
     attrs = span.attributes
@@ -260,7 +245,7 @@ class _Recording:
         self.spans = {
             s.span_id: clean for s, clean in zip(original.spans, trace.spans, strict=True)
         }
-        self.results = _tool_observations(original)
+        self.results = tool_observations(original)
         self.used_results: set[str] = set()
         self.prefixes = [_Prefix()]
         # The canonical inventory can be the union of several invocations.
@@ -466,7 +451,7 @@ class _Recording:
         invocations: dict[str, list[TraceSpan]] = defaultdict(list)
         for span in self.original.spans:
             op = span.attributes.get("gen_ai.operation.name")
-            if op in ("execute_tool", "embeddings") or span.name == "agent.tool_call":
+            if op in ("execute_tool", "embeddings"):
                 continue
             if (
                 op not in ("chat", "text_completion", "generate_content", "user_request")

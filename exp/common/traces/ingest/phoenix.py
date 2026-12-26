@@ -34,6 +34,7 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_completion_text,
     declared_model_identity,
     declared_tool_calls,
+    invocation_attributes,
 )
 from exp.common.traces.ingest.vendor_records import (
     VendorTraceFormatError,
@@ -41,6 +42,7 @@ from exp.common.traces.ingest.vendor_records import (
     first_user_text,
     flatten_records,
     json_text,
+    json_value,
     message_text,
     required_text,
     source_timestamp,
@@ -392,8 +394,8 @@ def _span_observation(span: _PhoenixSpan, ordinal: int) -> VendorObservation | N
             failure_message=span.error,
             extensions=extensions,
         )
-    messages = _messages(span.attributes.get("llm.input_messages"))
-    outputs = _messages(span.attributes.get("llm.output_messages"))
+    messages = _messages(_indexed(span.attributes, "llm.input_messages", "message"))
+    outputs = _messages(_indexed(span.attributes, "llm.output_messages", "message"))
     model, declared_model = declared_model_identity(
         span.attributes,
         model_keys=_MODEL_KEYS,
@@ -414,8 +416,8 @@ def _span_observation(span: _PhoenixSpan, ordinal: int) -> VendorObservation | N
         model=model,
         usage=_usage(span.attributes),
         failure_message=span.error,
-        declared_attributes=(
-            {} if declared_model is None else {"gen_ai.request.model": declared_model}
+        declared_attributes=invocation_attributes(
+            declared_model, {"tools": _tools(span.attributes)}
         ),
         extensions=extensions,
     )
@@ -496,6 +498,40 @@ def _output_text(attributes: JsonObject) -> str:
     return message_text(value) if value is not None else ""
 
 
+def _indexed(attrs: JsonObject, key: str, wrapper: str) -> list[JsonValue] | None:
+    """Read native arrays or OpenInference's numbered, dotted message and tool fields."""
+    direct = json_value(attrs.get(key))
+    if isinstance(direct, list):
+        return direct
+    rows: dict[int, JsonObject] = {}
+    prefix = key + "."
+    for field, value in attrs.items():
+        if not field.startswith(prefix):
+            continue
+        index, _, path = field[len(prefix) :].partition(".")
+        if not index.isdecimal() or len(index) > 9 or not path.startswith(wrapper + "."):
+            continue
+        rows.setdefault(int(index), {})[path[len(wrapper) + 1 :]] = value
+    return [rows[i] for i in sorted(rows)] if rows else None
+
+
+def _tools(attrs: JsonObject) -> list[JsonValue] | None:
+    """Recover only advertised tools with a recorded OpenInference JSON schema."""
+    tools = _indexed(attrs, "llm.tools", "tool")
+    if tools is None:
+        return None
+    schemas: list[JsonValue] = []
+    for item in tools:
+        if not isinstance(item, dict):
+            continue
+        inner = item.get("tool", item)
+        if isinstance(inner, dict) and isinstance(
+            schema := json_value(inner.get("json_schema")), dict
+        ):
+            schemas.append(schema)
+    return schemas if schemas or not tools else None
+
+
 def _messages(value: JsonValue | None) -> JsonValue | None:
     """Unwrap OpenInference message and tool-call envelopes into plain message objects.
 
@@ -514,9 +550,19 @@ def _messages(value: JsonValue | None) -> JsonValue | None:
         if not isinstance(source, dict):
             continue
         unwrapped: JsonObject = {
-            key: source[key] for key in source if key not in {"tool_calls", "toolCalls"}
+            key: source[key]
+            for key in source
+            if key not in {"tool_calls", "toolCalls"}
+            and not key.startswith(("tool_calls.", "contents."))
         }
-        calls = source.get("tool_calls", source.get("toolCalls"))
+        parts = _indexed(source, "contents", "message_content")
+        if parts is not None and "content" not in unwrapped:
+            unwrapped["content"] = [
+                p.get("message_content", p) if isinstance(p, dict) else p for p in parts
+            ]
+        calls = _indexed(source, "tool_calls", "tool_call")
+        if calls is None:
+            calls = source.get("toolCalls")
         if isinstance(calls, list):
             unwrapped["tool_calls"] = [_tool_call(call) for call in calls]
         messages.append(unwrapped)
@@ -536,6 +582,14 @@ def _tool_call(call: JsonValue) -> JsonValue:
         inner = call.get("tool_call", call.get("toolCall"))
         if isinstance(inner, dict):
             return inner
+        if "function.name" in call:
+            return {
+                "id": call.get("id"),
+                "function": {
+                    "name": call["function.name"],
+                    "arguments": call.get("function.arguments"),
+                },
+            }
     return call
 
 

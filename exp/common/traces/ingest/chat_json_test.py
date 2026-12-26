@@ -290,8 +290,8 @@ def test_load_chat_json_file_excludes_conversation_without_user_message(tmp_path
     assert [issue.source_record for issue in result.issues] == ["record-1"]
 
 
-def test_load_chat_json_file_rejects_partial_model_identity(tmp_path: Path) -> None:
-    """A conversation that names a model without a provider is excluded, not completed."""
+def test_load_chat_json_file_retains_model_without_guessing_provider(tmp_path: Path) -> None:
+    """Chat exports can name the serving model without identifying its provider."""
     path = tmp_path / "chat.json"
     path.write_text(
         json.dumps(
@@ -309,8 +309,11 @@ def test_load_chat_json_file_rejects_partial_model_identity(tmp_path: Path) -> N
 
     result = CHAT_JSON_SOURCE.load(path)
 
-    assert result.traces == ()
-    assert "provider" in result.issues[0].message
+    assert not result.issues
+    (trace,) = result.traces
+    (call,) = trace.spans
+    assert call.model is None
+    assert call.attributes["gen_ai.request.model"] == "gpt-4o"
 
 
 def test_reused_call_id_keeps_each_unnamed_result_with_its_preceding_tool() -> None:

@@ -37,6 +37,7 @@ from exp.common.traces.ingest.vendor_observations import (
     VendorModelIdentity,
     VendorObservation,
     declared_tool_calls,
+    invocation_attributes,
 )
 from exp.common.traces.ingest.vendor_records import (
     VendorTraceFormatError,
@@ -340,6 +341,7 @@ def _event_observation(
             completion_text=None if tool_calls else _choices_text(choices),
             tool_calls=tool_calls,
             model=_model_identity(properties),
+            declared_attributes=invocation_attributes(None, {"tools": properties.get("$ai_tools")}),
             failure_message=_failure_message(properties),
             extensions=extensions,
         )

@@ -4,18 +4,43 @@ Use `exp build prepare PROJECT --traces FILE --source FORMAT` to normalize and r
 local export. The command saves the sanitized corpus in `<root>/gateway/traffic.db` and
 publishes a quality report, mappings and an immutable checkpoint. The default root is `.exp`.
 
-| `--source` | Local input |
+| `--source` | Supported JSON records and upstream references |
 |---|---|
-| `otlp` | OpenTelemetry JSON or JSONL using the supported GenAI span mapping. |
-| `otel-genai` | Exported flat GenAI span records, re-encoded into OTLP and read by the same mapping. |
-| `posthog` | PostHog LLM-observability export. |
-| `braintrust` | Braintrust log rows or an `events`, `rows`, `data`, `results`, or `items` envelope. |
-| `langfuse` | Langfuse traces with observations, or bare observations carrying `traceId`. |
-| `langsmith` | LangSmith runs, or a `runs` envelope. |
-| `mastra` | Mastra spans, or a `spans` envelope. |
-| `phoenix` | Phoenix and OpenInference spans, native nested, flat dotted, or OTLP JSON. |
-| `chat-json` | OpenAI-style chat conversations, one object, an array, or bare message arrays. |
-| `experiential` | Completed native JSON Chat Completions capture exports. |
+| `otlp` | [OTLP JSON](https://opentelemetry.io/docs/specs/otlp/) with GenAI attributes on direct spans or `resourceSpans[].scopeSpans[].spans[]`. |
+| `otel-genai` | Flat span records with identity, timestamps and an attribute map. The same [GenAI message and tool conventions](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/non-normative/examples-llm-calls.md) apply. |
+| `posthog` | [Generations](https://posthog.com/docs/ai-observability/generations) and [spans](https://posthog.com/docs/ai-observability/spans) with event properties. Include `$ai_tools` for advertised tools. |
+| `braintrust` | [Log events](https://docs.braintrust.dev/api-reference/logs/insert-project-logs-events) with span attributes, inputs, outputs, metrics and metadata. Accepts rows or an `events`, `rows`, `data`, `results`, or `items` envelope. |
+| `langfuse` | [Traces with observations](https://langfuse.com/faq/all/export-single-trace-or-session) or individual observations with `traceId`. Generation input may be a message list or a request containing `messages`. |
+| `langsmith` | [Runs](https://docs.langchain.com/langsmith/run-data-format) or a `runs` envelope. Reads message outputs and generation records. [Thread metadata](https://docs.langchain.com/langsmith/threads) identifies conversations. The top-level run session can cover a whole project. |
+| `mastra` | [Span records](https://mastra.ai/reference/observability/tracing/advanced-queries) or a `spans` envelope. Supports `spanType`, `startedAt` and `endedAt`, and model and tool attributes. |
+| `phoenix` | Native nested, flat dotted or OTLP-encoded [OpenInference spans](https://openinf.dev/spec/content/tool-calling.html), including numbered message, call and tool schema attributes. |
+| `chat-json` | A transcript of [Chat Completions messages](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create). Use a conversation object, an array of conversations, or a bare message array. |
+| `experiential` | Experiential's completed JSON Chat Completions capture records with a `request.context.messages` array and one `response.body.choices` entry. For native streamed captures use the gateway database. |
+
+These are supported input shapes. Vendor dashboards, binary transports and arbitrary
+SDK objects may need conversion. Only supply the fields observed for each request.
+A tool name in a result alone cannot establish which schemas the actor could use.
+
+### Interpreting calls and history
+
+For chat transcripts, prefer one complete history per recording. Each assistant turn
+in a transcript is evidence. A sequence of snapshots can include the same turn many
+times. An identical record with a declared source ID is counted once. A shared prefix,
+a reused tool ID or a session ID alone cannot establish that two records are copies.
+
+For native gateway and Experiential captures, Prepare keeps submitted history so a
+tool result remains available even when its earlier exchange was never captured.
+`--verbose` reports the model turns and tool calls supplied as history separately.
+The graph totals include these occurrences. Use the accepted capture count for the
+number of recorded exchanges. The current response's model and usage apply only to
+that response. A tool call can have no result in its own exchange and appear with a
+result in a later prompt. A missing result does not prove failure.
+
+OpenTelemetry can record an assistant's `tool_call` inside `gen_ai.output.messages`
+and a separate `execute_tool` span carrying its call ID. Parallel parts belong to one
+invocation. A matching execution can provide `gen_ai.tool.call.result` directly or
+a later linked tool message can supply the visible result. An execution record alone
+cannot establish that a model chose the action. A trace also needs recorded user text.
 
 Every file source accepts JSON or JSONL. A malformed JSONL line is never skipped silently: it is
 retained as an explicit normalization issue. Every normalized trace keeps the immutable source
