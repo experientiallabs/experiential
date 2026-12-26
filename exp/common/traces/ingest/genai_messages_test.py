@@ -306,3 +306,25 @@ def test_message_with_only_action_parts_still_projects_list_content() -> None:
     messages = trace.spans[0].attributes["gen_ai.output.messages"]
     assert isinstance(messages, list) and isinstance(messages[0], dict)
     assert messages[0]["content"] == [{"type": "text", "text": "Looking up weather."}]
+
+
+def test_shared_prefix_keeps_text_once_and_annotations_from_both_arrays() -> None:
+    """Merge only redundant leading parts, keeping distinct tails and intentional repeats."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    standard: JsonObject = {"type": "text", "text": "Look", "label": "prompt"}
+    genai: JsonObject = {"type": "text", "content": "Look", "source": "user"}
+    annotated: JsonObject = {"type": "text", "text": "Look", "source": "user"}
+    image: JsonObject = {"type": "image", "content": "sky"}
+    attrs["gen_ai.input.messages"] = [
+        {"role": "user", "content": "Look", "parts": [genai]},
+        {"role": "user", "content": [standard, image], "parts": [genai, genai]},
+        {"role": "user", "content": [standard], "parts": [{"type": "text", "content": "Look"}]},
+    ]
+    (trace,) = _normalize(row).traces
+    assert trace.spans[0].attributes["gen_ai.input.messages"] == [
+        {"role": "user", "content": [annotated]},
+        {"role": "user", "content": [{**standard, "source": "user"}, image, annotated]},
+        {"role": "user", "content": [standard]},
+    ]
