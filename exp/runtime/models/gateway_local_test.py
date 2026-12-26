@@ -17,6 +17,7 @@ from exp.common.models import (
     GatewayTokenPrices,
     ModelCapabilities,
 )
+from exp.common.models.catalog_prices import GatewayLongContextTier
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.common.sqlite.connection import close_idle_connections
 from exp.runtime.gateway.catalog_authority import upsert_connection, upsert_singleton_deployment
@@ -228,3 +229,28 @@ def test_pinned_calls_through_real_native_gateway(
         finally:
             server.shutdown()
             worker.join()
+
+
+@pytest.mark.parametrize(("threshold", "bound"), [(65536, 7.0), (65537, 5.0)])
+def test_embedding_pin_bounds_reachable_input_prices(
+    tmp_path: Path, threshold: int, bound: float
+) -> None:
+    """Include cache-write and reachable long-input rates without requiring output prices."""
+    _configured_gateway(
+        tmp_path,
+        capabilities=ModelCapabilities(context_window_tokens=65536, supports_embeddings=True),
+        prices=GatewayTokenPrices(
+            input_nano_usd_per_million_tokens=1_000_000_000,
+            cached_input_nano_usd_per_million_tokens=3_000_000_000,
+            cache_creation_input_nano_usd_per_million_tokens=5_000_000_000,
+            long_context=GatewayLongContextTier(
+                input_threshold_tokens=threshold,
+                input_nano_usd_per_million_tokens=7_000_000_000,
+            ),
+        ),
+    )
+    aliases: dict[str, ModelKind] = {"coding": "embedding"}
+    settings = local_gateway_settings(tmp_path, GatewaySettings(), aliases)
+    model = settings.require("coding", "embedding")
+    assert model.input_usd_per_million == bound
+    assert model.output_usd_per_million == 0

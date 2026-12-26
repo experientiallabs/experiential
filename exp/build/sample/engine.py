@@ -109,7 +109,8 @@ def _project(world: GroundedEnvironment, member: RequestEvidence) -> _Row:
             errors=tuple(sorted(conflicts.union(errors))),
             signals=tuple(sorted({s.kind for s in profile.signals})) if checked else (),
         ),
-        usable=actor_input(item, world) is not None,
+        usable=actor_input(item, world, has_actions=any(c.actions for c in member.calls))
+        is not None,
         followup=sha256_json(" ".join(text.split())) if member.ordinal > 1 and text else None,
         capabilities=profile.capabilities,
         checked=checked,
@@ -379,7 +380,9 @@ def select_candidates(grounding: Grounding, inputs: SampleInput) -> Selection:
     return CandidatePool.collect(grounding, inputs.environment_ids).select(inputs)
 
 
-def actor_input(item: RecordedInput, world: GroundedEnvironment) -> ActorDefinition | None:
+def actor_input(
+    item: RecordedInput, world: GroundedEnvironment, *, has_actions: bool = False
+) -> ActorDefinition | None:
     """Preserve the exact visible text cutoff and its own normalized declarations."""
     if item.missing or item.truncated or not item.messages:
         return None
@@ -408,6 +411,9 @@ def actor_input(item: RecordedInput, world: GroundedEnvironment) -> ActorDefinit
             system: JsonObject = {"role": "system", "content": instructions}
             messages = (system, *messages)
     tools = normalize_tools(item.tools)
+    # Later attempts do not establish a grant at the initiating cutoff.
+    if has_actions and not tools:
+        return None
     world.operations_for(tools)
     payload: JsonObject = {"model": "actor", "messages": list(messages)}
     if tools:

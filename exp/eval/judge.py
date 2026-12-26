@@ -533,12 +533,18 @@ def _judge(
         {k: v.met for k, v in answers.checks.items()},
         overall=answers.overall,
     )
-    if not grader and not alias and saved and saved.rubric_sha256 == rubric.revision:
+    if (
+        reward is not None
+        and not grader
+        and not alias
+        and saved
+        and saved.rubric_sha256 == rubric.revision
+    ):
         if record.reward is not None and record.reward != reward:
             raise ValueError(
                 "Recorded reward differs from the saved findings. Restore the rollout."
             )
-        if record.passed is not None and (reward is None or record.passed != (reward == 1)):
+        if record.passed is not None and record.passed != (reward == 1):
             raise ValueError(
                 "Recorded pass flag differs from the saved findings. Restore the rollout."
             )

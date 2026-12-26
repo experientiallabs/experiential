@@ -182,16 +182,16 @@ class _Profile:
 
     def representative(self) -> OutcomePattern | None:
         """Require independent corroboration and a majority outcome and container type."""
-        key, max_count = self.counts.most_common(1)[0]
-        similar = [v for v in self.counts if v[0] == key[0] and v[1].kind == key[1].kind]
-        if (
-            sum(self.counts[v] for v in similar) * 2 <= self.counts.total()
-            or len(self.groups[key]) < 3
-        ):
-            return None
-        return OutcomePattern(
-            failed=key[0], shape=key[1], count=max_count, example=self.sources[key]
-        )
+        totals: Counter[tuple[bool, str]] = Counter()
+        for (failed, shape), count in self.counts.items():
+            totals[failed, shape.kind] += count
+        for key, count in self.counts.most_common():
+            failed, shape = key
+            if totals[failed, shape.kind] * 2 > self.counts.total() and len(self.groups[key]) >= 3:
+                return OutcomePattern(
+                    failed=failed, shape=shape, count=count, example=self.sources[key]
+                )
+        return None
 
 
 @dataclass
@@ -267,7 +267,7 @@ class _Evidence:
                 )
         links = sorted(self.links.items(), key=lambda x: (-len(x[1]), x[0]))
         profiles = {}
-        if len(self.profiles) > 1:
+        if self.profiles:
             ordered = sorted(self.profiles.items(), key=lambda x: (-x[1].counts.total(), x[0]))
             for key, observations in ordered:
                 if pattern := observations.representative():
@@ -302,7 +302,8 @@ class _Evidence:
 def _profile_counts(
     members: list[RequestEvidence], catalog: Catalog, held_out: set[str]
 ) -> dict[str, Counter[str]]:
-    """Count profile digests before allocating any per-shape evidence."""
+    """Rank by frequency after filtering out forms without three independent groups."""
+    support: dict[tuple[str, str], set[str]] = defaultdict(set)
     counts: dict[str, Counter[str]] = defaultdict(Counter)
     for request in members:
         if request.leakage_group_id in held_out:
@@ -315,8 +316,16 @@ def _profile_counts(
                 if op:
                     args = decode(action.arguments)
                     if isinstance(args, dict):
-                        counts[op.key][argument_profile(args)] += 1
-    return counts
+                        profile = argument_profile(args)
+                        counts[op.key][profile] += 1
+                        groups = support[op.key, profile]
+                        if len(groups) < 3:
+                            groups.add(request.leakage_group_id)
+    return {
+        key: Counter({p: n for p, n in forms.items() if len(support[key, p]) >= 3})
+        for key, forms in counts.items()
+        if len(forms) > 1
+    }
 
 
 def compile_behavior(
@@ -333,7 +342,7 @@ def compile_behavior(
     """
     counters = {op.key: _Evidence() for op in operations}
     for key, counts in _profile_counts(members, catalog, held_out).items():
-        if len(counts) > 1:
+        if counts:
             selected = sorted(counts, key=lambda p: (-counts[p], p))[:24]
             counters[key].profiles = {p: _Profile() for p in selected}
     unbound = 0
@@ -371,10 +380,11 @@ def compile_behavior(
                         pending.setdefault((key, value), (op.key, path))
                 if isinstance(args, dict) and isinstance(result, dict):
                     for field_name in args.keys() & result.keys():
-                        if _safe_field(field_name) and isinstance(args[field_name], (int, str)):
-                            if args[field_name] == result[field_name] and type(
-                                args[field_name]
-                            ) is type(result[field_name]):
+                        argument, returned = args[field_name], result[field_name]
+                        if _safe_field(field_name) and isinstance(argument, (int, float, str)):
+                            if argument == returned and isinstance(argument, bool) == isinstance(
+                                returned, bool
+                            ):
                                 stats.echoes[field_name].add(group)
                             else:
                                 stats.changed.add(field_name)

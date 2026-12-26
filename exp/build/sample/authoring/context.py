@@ -295,7 +295,7 @@ def packet(
     if not world or world.ref != candidate.environment:
         raise ValueError("Candidate differs from the selected environment. Reopen Ground.")
     record = data[candidate.request_id]
-    actor = actor_input(record.item, world)
+    actor = actor_input(record.item, world, has_actions=bool(record.actions))
     if actor is None:
         return Packet(
             candidate,

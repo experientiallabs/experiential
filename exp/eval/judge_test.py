@@ -413,3 +413,37 @@ def test_critical_requirement_keeps_its_question_polarity() -> None:
     assert policy.reward({"save": True, "report": True}) == 1
     assert policy.reward({"save": False, "report": True}) == 0
     assert "positive requirements" in _PROMPT and "prohibitions" in _PROMPT
+
+
+@pytest.mark.parametrize(("original", "passed"), [(0.5, None), (None, False), (1.0, True)])
+def test_unknown_finding_leaves_replay_unscored(
+    original: float | None, passed: bool | None
+) -> None:
+    """An incomplete replay neither validates nor contradicts an earlier scalar verdict."""
+    policy = _rubric()
+    record = RecordedRollout(
+        rollout_id="trial", final_answer="done", reward=original, passed=passed
+    )
+    saved = RecordedVerdicts(
+        rubric_sha256=policy.revision,
+        rollout_sha256=record.digest,
+        grader_revision="world-v2",
+        checks={"proof": Finding(met=None, reason="Missing evidence.")},
+    )
+    result = judge_rollout(policy, record.model_copy(update={"verdicts": saved}))
+    assert result.reward is None and result.passed is None
+    assert result.verdicts.checks["proof"].met is None
+
+
+def test_known_findings_reject_contradictory_pass_flag() -> None:
+    """When replay is conclusive, a conflicting scalar verdict must still fail."""
+    policy = _rubric()
+    record = RecordedRollout(rollout_id="trial", final_answer="done", passed=False)
+    saved = RecordedVerdicts(
+        rubric_sha256=policy.revision,
+        rollout_sha256=record.digest,
+        grader_revision="world-v2",
+        checks={"proof": Finding(met=True)},
+    )
+    with pytest.raises(ValueError, match="pass flag differs"):
+        judge_rollout(policy, record.model_copy(update={"verdicts": saved}))

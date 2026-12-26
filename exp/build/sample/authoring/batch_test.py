@@ -301,3 +301,30 @@ def test_refused_repair_does_not_restart_paid_attempts(
     assert sum(r.charged_usd for r in result.authored.receipts) == pytest.approx(
         result.authored.report.spent_usd
     )
+
+
+def test_paid_unusable_completion_consumes_attempt_before_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A paid filtered response counts once even if its repair is refused and resumed."""
+    store, ref, inputs = project(tmp_path)
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    filtered = JsonHttpResponse(
+        status_code=200,
+        body={
+            **response("discard").body,
+            "choices": [{"finish_reason": "content_filter", "message": {"content": None}}],
+        },
+    )
+    refused = JsonHttpResponse(status_code=429, body={}, known_unbilled=True)
+    http = ScriptedJsonTransport([filtered, refused, response(proposal())])
+    pin = execute_sample(store, ref, inputs, plan_sample(store, ref, inputs), transport=http)
+    assert len(http.requests) == 3 and http.requests[1].payload == http.requests[2].payload
+    assert http.requests[0].payload != http.requests[1].payload
+    result = load_sample(store, pin)
+    assert result.authored
+    (receipt,) = result.authored.receipts
+    assert receipt.calls == 2 and receipt.charged_usd == pytest.approx(
+        result.authored.report.spent_usd
+    )
+    assert plan_sample(store, ref, inputs).calls == 0
