@@ -165,3 +165,73 @@ def test_linked_identifier_inside_a_long_text_receipt() -> None:
     matched = "Draft created with reference draft-123."
     text = "unrelated\n" * 40 + matched + "\ndraft-1234\npre-draft-123\ndraft-123-tail"
     assert references(text, {"draft-123", ""}) == [matched]
+
+
+def test_follow_up_pairs_parallel_observations_by_call_id() -> None:
+    """Out-of-order unnamed results must keep their original target and function."""
+    row = record("follow")
+    messages = row["messages"]
+    assert isinstance(messages, list)
+    messages[:1] = [
+        {"role": "user", "content": "Check both accounts."},
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": "a",
+                    "type": "function",
+                    "function": {"name": "check", "arguments": '{"account":"Alice"}'},
+                },
+                {
+                    "id": "b",
+                    "type": "function",
+                    "function": {"name": "check", "arguments": '{"account":"Bob"}'},
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "b", "content": "false"},
+        {"role": "tool", "tool_call_id": "a", "content": "true"},
+        {"role": "assistant", "content": "Eligibility checked."},
+        {"role": "user", "content": "Renew eligible accounts."},
+    ]
+    corpus = _corpus(row)
+    trace = Trajectory(corpus, corpus.evidence.requests[-1])
+    (turn,) = trace.turns()
+    data = trace.request_data()
+    assert data
+    expected = [
+        {"tool": "check", "arguments": {"account": "Bob"}, "result": "false"},
+        {"tool": "check", "arguments": {"account": "Alice"}, "result": "true"},
+    ]
+    assert turn.data["previous_observations"] == data["previous_observations"] == expected
+
+
+def test_request_data_is_complete_regardless_of_iteration() -> None:
+    """Inspecting one turn, all turns or none must leave exactly one ordered trajectory."""
+    corpus = _corpus(record("stable", count=2))
+    trace = Trajectory(corpus, corpus.evidence.requests[0])
+    data = trace.request_data()
+    assert data and data["capabilities"]
+    initial = json.dumps(data)
+    first = next(trace.turns())
+    assert json.dumps(trace.request_data()) == initial
+    assert list(trace.turns()) == list(trace.turns())
+    assert next(trace.turns()) == first and json.dumps(trace.request_data()) == initial
+
+
+def test_later_context_changes_keep_fidelity_flags() -> None:
+    """Changes to fidelity are relevant even when the visible objective did not change."""
+    corpus = _corpus(record("flags", count=2))
+    req = corpus.evidence.requests[0]
+    next_input = corpus.calls[req.call_ids[1]].input_id
+    corpus.inputs[next_input] = corpus.inputs[next_input].model_copy(
+        update={"redacted": True, "truncated": True}
+    )
+    trace = Trajectory(corpus, req)
+    turns = list(trace.turns())
+    assert len(turns) == 2
+    data = trace.request_data()
+    assert data and isinstance(data["trajectory"], list)
+    group = data["trajectory"][1]
+    assert isinstance(group, dict) and isinstance(group.get("context"), dict)
+    assert group["context"]["truncated"] and group["context"]["redacted"]

@@ -16,7 +16,12 @@ from exp.build.prepare.evidence_records import (
 )
 from exp.common.core.artifacts import SECRET_REDACTION_PLACEHOLDER, JsonObject, JsonValue
 from exp.common.project.request_budget import has_duplicate_recorded_json_keys
-from exp.common.traces.ingest.vendor_records import message_role, message_text
+from exp.common.traces.ingest.vendor_observations import VendorToolCall, declared_tool_calls
+from exp.common.traces.ingest.vendor_records import (
+    VendorTraceFormatError,
+    message_role,
+    message_text,
+)
 
 _REFERENCE = re.compile(
     r"(?:^|_)(?:id|ids|ref|name|path|file|branch|target|account|recipient|address|city|"
@@ -110,13 +115,28 @@ def _answer(call: PreparedCall) -> str:
     ).strip()
 
 
+def _batch_calls(message: JsonObject) -> dict[str, VendorToolCall | None]:
+    """Pair results only when an explicit call ID identifies one visible action."""
+    by_id: dict[str, VendorToolCall | None] = {}
+    try:
+        calls = declared_tool_calls(message)
+    except VendorTraceFormatError:
+        return {}
+    for call in calls:
+        if call.call_id:
+            by_id[call.call_id] = None if call.call_id in by_id else call
+    return by_id
+
+
 class _History:
     """Resolve each invocation's actual prefix with shared links for repeated context."""
 
     def __init__(self, corpus: Corpus) -> None:
         """Cache only this request's instruction cutoffs and latest observed tool batch."""
         self.corpus = corpus
-        self._known: dict[str, tuple[list[JsonValue], list[JsonValue]]] = {}
+        self._known: dict[
+            str, tuple[list[JsonValue], list[JsonValue], dict[str, VendorToolCall | None]]
+        ] = {}
 
     def view(self, item: PreparedInput, *, opening: bool = False) -> JsonObject:
         """Include prior assistant prose at the cutoff. Later speech belongs in the steps."""
@@ -128,7 +148,7 @@ class _History:
             entry = self.corpus.messages[cursor]
             path.append(entry)
             cursor = entry.previous
-        goals, observed = self._known[cursor] if cursor else ([], [])
+        goals, observed, calls = self._known[cursor] if cursor else ([], [], {})
         for entry in reversed(path):
             msg = entry.message
             role = message_role(msg)
@@ -138,12 +158,21 @@ class _History:
                 text = message_text(msg.get("content"))
                 if text:
                     goals = [*goals, {"role": role, "text": text}]
-            if role == "tool":
+            if role == "assistant":
+                calls = _batch_calls(msg)
+            elif role == "tool":
                 prev = entry.previous
                 if not prev or message_role(self.corpus.messages[prev].message) != "tool":
                     observed = []
-                observed = [*observed, {"tool": msg.get("name"), "result": msg.get("content")}]
-            self._known[entry.history_id] = (goals, observed)
+                observation: JsonObject = {"tool": msg.get("name"), "result": msg.get("content")}
+                link = msg.get("tool_call_id")
+                call = calls.get(link) if isinstance(link, str) else None
+                if call and observation["tool"] in (None, call.name):
+                    observation.update(tool=call.name, arguments=_decode(call.arguments))
+                observed = [*observed, observation]
+            else:
+                calls = {}
+            self._known[entry.history_id] = (goals, observed, calls)
         return {
             "objective": goals,
             "instructions": item.instructions,
@@ -183,15 +212,24 @@ class Trajectory:
         self._tools: list[JsonValue] = []
         self._definitions: dict[str, int] = {}
 
+        self._turns = tuple(self._build_turns())
+
     def turns(self) -> Iterator[Turn]:
-        """Yield each tool action once and retain the ordered groups for request scoring."""
+        """Iterate the same turn evidence without changing the request timeline."""
+        return iter(self._turns)
+
+    def _build_turns(self) -> Iterator[Turn]:
+        """Build action evidence and the complete ordered timeline together."""
         for call in self.calls:
             view = self._history.view(self.corpus.inputs[call.input_id])
             actions: list[JsonValue] = []
             group: JsonObject = {"status": call.status, "actions": actions}
             if call is not self.calls[-1] and (speech := _answer(call)):
                 group["speech"] = speech
-            if any(view.get(k) != self._opening.get(k) for k in ("objective", "instructions")):
+            if any(
+                view.get(k) != self._opening.get(k)
+                for k in ("objective", "instructions", "redacted", "truncated", "missing")
+            ):
                 group["context"] = {k: v for k, v in view.items() if k != "previous_observations"}
             self._steps.append(group)
             declarations = self.corpus.action_tools(call)
