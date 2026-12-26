@@ -85,7 +85,8 @@ def test_embedded_duplicate_keys_are_declined_before_dispatch() -> None:
     """Reject ambiguous encoded arguments at the same boundary used for dispatch."""
     pin = state_input().gateway.models["clef"]
     window = Window(pin, "clef", vocabulary().turn_questions)
-    assert window.fit_action({"choice": {"arguments": '{"id":1,"id":2}'}}) is None
+    with pytest.raises(ValueError, match="Unsafe recorded"):
+        window.fit_action({"choice": {"arguments": '{"id":1,"id":2}'}})
 
 
 def test_oversized_requests_never_drop_actions_or_clip_instructions() -> None:

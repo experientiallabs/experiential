@@ -76,7 +76,7 @@ def plan_review(
         action = actions[index]
         compressed = action_window.fit_action(action.data)
         if compressed is None:
-            raise ValueError("Cannot safely tag a selected observation.")
+            return None
         if not compressed.shortened:
             del action.step["shortened"]
         prepared.append((index, action, compressed))

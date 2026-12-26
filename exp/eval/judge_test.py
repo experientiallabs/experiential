@@ -447,3 +447,41 @@ def test_known_findings_reject_contradictory_pass_flag() -> None:
     )
     with pytest.raises(ValueError, match="pass flag differs"):
         judge_rollout(policy, record.model_copy(update={"verdicts": saved}))
+
+
+def test_packaged_rubric_preserves_all_supported_build_checks() -> None:
+    """Replay long author text and large check sets without shortening or renaming criteria."""
+    checks = tuple(
+        RubricCheck(
+            check_id=("check" * 110 if i == 0 else "check") + str(i),
+            label="Label" * 110 if i == 0 else "Label",
+            question="Explain the conditions. " * 750 if i == 0 else "Done?",
+        )
+        for i in range(257)
+    )
+    raw = Rubric(checks=checks).model_dump(mode="json")
+    task = TaskSnapshot(
+        TaskIdentity(
+            slug="large",
+            task_id="large",
+            revision="a" * 64,
+            package_sha256="b" * 64,
+            simulator="sim",
+        ),
+        (("tests/task.json", json.dumps({"rubric": raw}).encode(), 0o600),),
+    )
+    digest, policy = packaged_rubric(task)
+    assert digest == sha256_json(raw)
+    assert policy.checks[0].question == checks[0].question
+    assert policy.checks[0].label == checks[0].label
+    record = RecordedRollout(
+        rollout_id="large-trial", task_id="large", task_revision="a" * 64, final_answer="Done."
+    )
+    saved = RecordedVerdicts(
+        rubric_sha256=policy.revision,
+        rollout_sha256=record.digest,
+        grader_revision="sim",
+        checks={check.check_id: Finding(met=True) for check in checks},
+    )
+    result = judge_rollout(policy, record.model_copy(update={"verdicts": saved}))
+    assert result.reward == 1 and len(result.verdicts.checks) == len(checks)
