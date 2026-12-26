@@ -14,9 +14,11 @@ from exp.build.prepare.evidence_records import (
     PreparedInput,
     PreparedRequest,
 )
-from exp.common.core.artifacts import canonical_json_bytes, stable_id
+from exp.common.core.artifacts import JsonObject, canonical_json_bytes, stable_id
 from exp.common.tasks import ToolSchema
 from exp.common.traces.ingest.trace_extensions import collect_tools
+from exp.common.traces.ingest.vendor_observations import VendorToolCall, declared_tool_calls
+from exp.common.traces.ingest.vendor_records import VendorTraceFormatError
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,3 +129,16 @@ def action_id(call_id: str, span_id: str) -> str:
 def observation_id(call_id: str, result_span_id: str) -> str:
     """Address the observation paired with an action."""
     return stable_id("observation", [call_id, result_span_id])
+
+
+def batch_calls(message: JsonObject) -> dict[str, VendorToolCall | None]:
+    """Pair results only when an explicit call ID identifies one visible action."""
+    by_id: dict[str, VendorToolCall | None] = {}
+    try:
+        calls = declared_tool_calls(message)
+    except VendorTraceFormatError:
+        return {}
+    for call in calls:
+        if call.call_id:
+            by_id[call.call_id] = None if call.call_id in by_id else call
+    return by_id

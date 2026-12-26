@@ -32,6 +32,7 @@ from exp.common.core.artifacts import (
     SECRET_REDACTION_PLACEHOLDER,
     ArtifactInput,
     JsonObject,
+    JsonValue,
     sha256_json,
 )
 from exp.common.traces.ingest.vendor_records import message_role, message_text
@@ -380,6 +381,17 @@ def select_candidates(grounding: Grounding, inputs: SampleInput) -> Selection:
     return CandidatePool.collect(grounding, inputs.environment_ids).select(inputs)
 
 
+def _text_content(content: JsonValue) -> bool:
+    """Require all supplied parts to be readable by the text-only actor."""
+    return isinstance(content, str) or (
+        isinstance(content, list)
+        and all(
+            isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
+            for p in content
+        )
+    )
+
+
 def actor_input(
     item: RecordedInput, world: GroundedEnvironment, *, has_actions: bool = False
 ) -> ActorDefinition | None:
@@ -389,10 +401,7 @@ def actor_input(
     messages = item.messages
     last = messages[-1]
     content = last.get("content")
-    if not isinstance(content, str) and not (
-        isinstance(content, list)
-        and all(isinstance(p, dict) and p.get("type") == "text" for p in content)
-    ):
+    if not _text_content(content):
         return None
     request = message_text(content)
     if (
@@ -401,6 +410,8 @@ def actor_input(
     ):
         return None
     if item.instructions:
+        if not _text_content(item.instructions):
+            return None
         instructions = message_text(item.instructions)
         if not instructions or instructions == SECRET_REDACTION_PLACEHOLDER:
             return None

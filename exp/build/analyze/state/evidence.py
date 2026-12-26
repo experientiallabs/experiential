@@ -8,7 +8,7 @@ from collections import Counter
 
 from pydantic import JsonValue
 
-from exp.build.analyze.inventory import Corpus
+from exp.build.analyze.inventory import Corpus, batch_calls
 from exp.build.analyze.state.contracts import StateVocabulary
 from exp.build.prepare.evidence_records import PreparedRequest
 from exp.common.core.artifacts import JsonObject, sha256_json
@@ -25,6 +25,7 @@ def _user_context(corpus: Corpus, request: PreparedRequest) -> JsonObject:
     cursor = item.history_id
     context: JsonObject = {}
     prior: Counter[str] = Counter()
+    unnamed: set[str] = set()
     names = corpus.declarations(item) or {}
     current = True
     while cursor and not item.missing:
@@ -44,6 +45,16 @@ def _user_context(corpus: Corpus, request: PreparedRequest) -> JsonObject:
             name = entry.message.get("name")
             if isinstance(name, str) and name in names:
                 prior[name] += 1
+            elif name is None and isinstance(link := entry.message.get("tool_call_id"), str):
+                unnamed.add(link)
+        elif unnamed:
+            # Walking backwards, only the immediately preceding assistant batch
+            # can identify these results. Never consult later or unrelated calls.
+            if role == "assistant":
+                for key, call in batch_calls(entry.message).items():
+                    if key in unnamed and call and call.name in names:
+                        prior[call.name] += 1
+            unnamed.clear()
         cursor = entry.previous
     if prior:
         context["previous_observed_tools"] = sorted(k for k, _ in prior.most_common(10))

@@ -235,3 +235,12 @@ def test_later_context_changes_keep_fidelity_flags() -> None:
     group = data["trajectory"][1]
     assert isinstance(group, dict) and isinstance(group.get("context"), dict)
     assert group["context"]["truncated"] and group["context"]["redacted"]
+
+
+def test_references_recognize_punctuated_values_in_sentences() -> None:
+    """Paths, filenames, versions and addresses survive without matching longer IDs."""
+    linked = {"src/lib.py", "notes.txt", "v1.2", "dev+docs@example.org", "/a b/read.me"}
+    lines = [f"Record {key}." for key in sorted(linked)]
+    longer = ["Other notes.txt.bak", "Version v1.20", "Recipient old-dev+docs@example.org"]
+    text = "unrelated text\n" * 30 + "\n".join([*lines, *longer])
+    assert references(text, linked) == lines

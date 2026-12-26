@@ -65,6 +65,8 @@ def test_portable_trial_grades_at_the_comparison_turn_limit(tmp_path: Path) -> N
         HarborExecutor(session=session, settings=settings).run(trial, task)
     args = run.call_args.args[0]
     assert "EXPLABS_EVALUATION_TIMEOUT_SECONDS=305.0" in args
+    overlay = json.loads((tmp_path / "sandbox.json").read_bytes())
+    assert overlay["services"]["main"]["command"][-1] == "305.0"
     assert args[args.index("--verifier-timeout") + 1] == "1200"
     binding = Path(args[args.index("--path") + 1]) / "tests/task.json"
     calls: list[str] = []

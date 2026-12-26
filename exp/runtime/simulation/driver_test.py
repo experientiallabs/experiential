@@ -592,3 +592,27 @@ def test_snapshot_lookup_requires_same_tool_and_resource() -> None:
     assert episode._initial_reads("search", {"account_id": 7, "tenant": "alpha", "page": 2}) == {
         "E1": "private"
     }
+
+
+def test_integral_float_uses_the_same_private_snapshot_as_an_integer() -> None:
+    """Match equivalent nested numbers, keeping strings and booleans distinct."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"account_id": 7, "filters": [1], "page": 1}},
+            "E2": {"name": "search", "arguments": {"account_id": 7, "filters": [1], "page": 2}},
+        },
+        "frozen_observations": {"E1": "first", "E2": "second"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """No gateway request is needed to look up a frozen source."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    args: Record = {"account_id": 7.0, "filters": [1.0]}
+    assert episode._initial_reads("search", args) == {"E1": "first", "E2": "second"}
+    assert episode._initial_reads("search", {**args, "page": 2.0}) == {"E2": "second"}
+    assert not episode._initial_reads("search", {**args, "filters": [True]})
+    assert not episode._initial_reads("search", {**args, "account_id": "7"})
+    assert not episode._initial_reads("search", {**args, "account_id": 7.1})
