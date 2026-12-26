@@ -31,6 +31,7 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_model_identity,
     declared_tool_calls,
     declared_usage,
+    invocation_attributes,
 )
 from exp.common.traces.ingest.vendor_records import (
     first_text,
@@ -100,6 +101,13 @@ def _run_observation(run: JsonObject, ordinal: int) -> tuple[VendorObservation, 
             ),
         )
     model, declared_model = _model_identity(run)
+    extra = run.get("extra")
+    invocation = extra.get("invocation_params") if isinstance(extra, dict) else None
+    reply = (
+        outputs["messages"]
+        if isinstance(outputs, dict) and isinstance(outputs.get("messages"), list)
+        else outputs
+    )
     return (
         VendorObservation(
             source_trace_id=source_trace_id,
@@ -111,14 +119,12 @@ def _run_observation(run: JsonObject, ordinal: int) -> tuple[VendorObservation, 
             source_parent_span_id=parent,
             request_text=first_user_text(inputs),
             input_messages=_input_messages(inputs),
-            completion_text=declared_completion_text(outputs) or None,
-            tool_calls=declared_tool_calls(outputs),
+            completion_text=declared_completion_text(reply) or None,
+            tool_calls=declared_tool_calls(reply),
             model=model,
             usage=_usage(run, outputs),
             failure_message=failure,
-            declared_attributes=(
-                {} if declared_model is None else {"gen_ai.request.model": declared_model}
-            ),
+            declared_attributes=invocation_attributes(declared_model, inputs, invocation),
             extensions=extensions,
         ),
     )
@@ -216,7 +222,13 @@ def _extensions(run: JsonObject) -> JsonObject:
         extensions.update(approved_extensions(metadata))
         if "exp.trace.metadata" not in extensions:
             extensions["exp.trace.metadata"] = metadata
-    session_id = first_text(run, ("session_id", "sessionId", "thread_id"))
+    # The run's top-level session_id identifies the tracing project or experiment.
+    session_id = (
+        first_text(metadata, ("thread_id", "session_id", "conversation_id"))
+        if isinstance(metadata, dict)
+        else None
+    )
+    session_id = session_id or first_text(run, ("thread_id", "conversation_id"))
     if session_id is not None and "exp.conversation.id" not in extensions:
         extensions["exp.conversation.id"] = session_id
     return extensions

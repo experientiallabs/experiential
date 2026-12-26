@@ -299,6 +299,10 @@ def _render_prepare(report: PrepareReport, *, verbose: bool) -> None:
     }
     for label, value in labels.items():
         _console.print(Text(f"    {label}: {value}"))
+    if any(s.source_format in {"gateway", "experiential"} for s in report.sources):
+        _console.print(
+            "    Totals include submitted history, which can repeat. See --verbose for counts."
+        )
     if not report.redaction.effective_categories:
         _console.print(
             "    Only credentials are scrubbed. Personal and task identifiers may remain."

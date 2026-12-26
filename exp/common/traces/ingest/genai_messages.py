@@ -1,0 +1,169 @@
+"""Project OpenTelemetry GenAI message parts onto canonical messages and tool actions."""
+
+from __future__ import annotations
+
+from pydantic import JsonValue
+
+from exp.common.core.artifacts import JsonObject, sha256_json
+from exp.common.traces import TraceSpan
+from exp.common.traces.ingest.trace_extensions import json_value
+
+_INPUT = "gen_ai.input.messages"
+_OUTPUT = "gen_ai.output.messages"
+_CALL = "gen_ai.tool.call.id"
+_NAME = "gen_ai.tool.name"
+_ARGS = "gen_ai.tool.call.arguments"
+
+
+def _message(message: JsonObject) -> JsonObject:
+    """Preserve the ordered content of a message while exposing explicit text and calls."""
+    parts = message.get("parts")
+    if not isinstance(parts, list) or "content" in message:
+        return message
+    result = {k: v for k, v in message.items() if k != "parts"}
+    content: list[JsonValue] = []
+    calls: list[JsonValue] = []
+    for part in parts:
+        if (
+            isinstance(part, dict)
+            and part.get("type") == "text"
+            and isinstance(part.get("content"), str)
+        ):
+            content.append({"type": "text", "text": part["content"]})
+        elif (
+            isinstance(part, dict)
+            and part.get("type") == "tool_call"
+            and message.get("role") == "assistant"
+        ):
+            function: JsonObject = {"name": part.get("name")}
+            if "arguments" in part:
+                function["arguments"] = part["arguments"]
+            calls.append({"id": part.get("id"), "type": "function", "function": function})
+        elif (
+            isinstance(part, dict)
+            and part.get("type") == "tool_call_response"
+            and message.get("role") == "tool"
+            and len(parts) == 1
+        ):
+            result["tool_call_id"] = part.get("id")
+            result["content"] = part.get("response")
+        else:
+            content.append(part)
+    if calls:
+        result["tool_calls"] = calls
+    if (
+        len(content) == 1
+        and isinstance(content[0], dict)
+        and content[0].get("type") == "text"
+        and isinstance(content[0].get("text"), str)
+    ):
+        result["content"] = content[0]["text"]
+    elif content:
+        result["content"] = content
+    return result
+
+
+def _messages(attributes: JsonObject, key: str) -> list[JsonValue]:
+    """Normalize structured and JSON-encoded part arrays, leaving other encodings intact."""
+    raw = json_value(attributes.get(key))
+    if not isinstance(raw, list) or not any(isinstance(m, dict) and "parts" in m for m in raw):
+        return []
+    messages: list[JsonValue] = [_message(m) if isinstance(m, dict) else m for m in raw]
+    attributes[key] = messages
+    return messages
+
+
+def model_spans(span: TraceSpan) -> tuple[TraceSpan, ...]:
+    """Expand only the current output's action parts, keeping one invocation and usage.
+
+    Every generated action has its own span ID. The original span identity
+    links parallel actions and distinguishes them from subsequent executions.
+    """
+    attrs = span.attributes.copy()
+    _messages(attrs, _INPUT)
+    output = _messages(attrs, _OUTPUT)
+    normalized = span.model_copy(update={"attributes": attrs})
+    calls: list[JsonValue] = []
+    for message in output:
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        items = message.get("tool_calls")
+        if isinstance(items, list):
+            calls.extend(items)
+    if not calls:
+        return (normalized,)
+    expanded: list[TraceSpan] = []
+    for index, call in enumerate(calls):
+        func = call.get("function") if isinstance(call, dict) else None
+        if (
+            not isinstance(func, dict)
+            or not isinstance(func.get("name"), str)
+            or not func["name"].strip()
+        ):
+            raise ValueError("GenAI output tool calls need a tool name")
+        assert isinstance(call, dict)
+        fields = attrs.copy()
+        fields.setdefault("exp.source.span.id", span.span_id)
+        for key, value in (
+            (_NAME, func["name"]),
+            (_CALL, call.get("id")),
+            (_ARGS, func.get("arguments")),
+        ):
+            if value is None:
+                continue
+            if key in attrs:
+                same = (
+                    (json_value(attrs[key]) == json_value(value))
+                    if key == _ARGS
+                    else (attrs[key] == value)
+                )
+                if not same:
+                    raise ValueError("GenAI output contradicts the span's tool declaration")
+            fields[key] = value
+        projected = span.model_copy(update={"attributes": fields})
+        if index:
+            projected = projected.model_copy(
+                update={"span_id": sha256_json([span.span_id, "tool", index])[:16], "usage": None}
+            )
+        expanded.append(projected)
+    return tuple(expanded)
+
+
+def bind_visible_results(spans: list[TraceSpan]) -> None:
+    """Fill missing execution content only from a later, explicitly linked tool response.
+
+    Some exporters record the call ID on the execution and carry the observed
+    result only in subsequent prompts. Never manufacture an execution, override
+    a captured result or select between conflicting observations.
+    """
+    pending: dict[str, TraceSpan] = {}
+    observed: dict[str, tuple[JsonValue, str]] = {}
+    conflicts: set[str] = set()
+    for span in spans:
+        attrs = span.attributes
+        if attrs.get("gen_ai.operation.name") == "execute_tool":
+            key = attrs.get(_CALL)
+            if isinstance(key, str) and "gen_ai.tool.message" not in attrs:
+                pending[key] = span
+            continue
+        messages = attrs.get(_INPUT)
+        if not pending or not isinstance(messages, list):
+            continue
+        for message in messages:
+            if not isinstance(message, dict) or message.get("role") != "tool":
+                continue
+            key = message.get("tool_call_id")
+            if not isinstance(key, str) or key not in pending or "content" not in message:
+                continue
+            if pending[key].ended_at > span.started_at:
+                continue
+            value = message["content"]
+            if key in observed and observed[key][0] != value:
+                conflicts.add(key)
+            else:
+                observed.setdefault(key, (value, span.span_id))
+    for key, (value, source) in observed.items():
+        if key not in conflicts:
+            pending[key].attributes.update(
+                {"gen_ai.tool.message": value, "exp.source.tool.result.span_id": source}
+            )

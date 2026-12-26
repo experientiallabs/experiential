@@ -197,6 +197,29 @@ class VendorObservation:
             )
 
 
+def invocation_attributes(model: str | None, *declarations: JsonValue) -> JsonObject:
+    """Keep model names and advertised schemas specific to the invoking span.
+
+    An explicit empty catalog is meaningful. Never construct tool permissions
+    from names of observed actions, or borrow definitions from another turn.
+    """
+    attrs: JsonObject = {}
+    if model is not None:
+        attrs["gen_ai.request.model"] = model
+    for item in declarations:
+        if isinstance(item, dict) and isinstance(tools := item.get("tools"), list):
+            attrs["gen_ai.tool.definitions"] = tools
+            break
+    return attrs
+
+
+def input_messages(value: JsonValue) -> JsonValue:
+    """Unwrap the messages in a recorded request without turning metadata into messages."""
+    if isinstance(value, dict) and isinstance(value.get("messages"), list):
+        return value["messages"]
+    return value
+
+
 def declared_tool_calls(output: JsonValue | None) -> tuple[VendorToolCall, ...]:
     """Read the tool calls one assistant output declares, in source order.
 

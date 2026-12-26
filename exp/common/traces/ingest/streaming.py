@@ -138,7 +138,7 @@ class NormalizedSource:
                             )
                         )
                     else:
-                        self._append(identity, span.ordinal, _RAW_SPAN.dump_json(span))
+                        self._append(identity.lower(), span.ordinal, _RAW_SPAN.dump_json(span))
                     self.ordinal += 1
             elif self.source_format == "posthog":
                 if not isinstance(payload, dict):

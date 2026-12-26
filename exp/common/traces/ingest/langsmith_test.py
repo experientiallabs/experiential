@@ -16,7 +16,7 @@ def _runs() -> list[dict[str, object]]:
             "trace_id": "trace-1",
             "run_type": "llm",
             "name": "ChatOpenAI",
-            "session_id": "session-4",
+            "session_id": "project-1",
             "start_time": "2026-03-01T00:00:01Z",
             "end_time": "2026-03-01T00:00:02Z",
             "inputs": {"messages": [{"role": "user", "content": "Cancel my subscription"}]},
@@ -42,7 +42,13 @@ def _runs() -> list[dict[str, object]]:
                 ],
                 "llm_output": {"token_usage": {"prompt_tokens": 12, "completion_tokens": 3}},
             },
-            "extra": {"metadata": {"ls_provider": "openai", "ls_model_name": "gpt-4o"}},
+            "extra": {
+                "metadata": {
+                    "ls_provider": "openai",
+                    "ls_model_name": "gpt-4o",
+                    "thread_id": "session-4",
+                }
+            },
         },
         {
             "id": "run-2",
@@ -75,3 +81,13 @@ def test_load_langsmith_file_ignores_orchestration_only_traces(tmp_path: Path) -
 
     assert result.traces == ()
     assert result.issues == ()
+
+
+def test_project_session_does_not_merge_unrelated_threads(tmp_path: Path) -> None:
+    """Only thread metadata can identify a conversation within a LangSmith project."""
+    model = _runs()[0]
+    model["extra"] = {"metadata": {"ls_provider": "openai", "ls_model_name": "gpt-4o"}}
+    path = tmp_path / "runs.json"
+    path.write_text(json.dumps([model]))
+    (trace,) = LANGSMITH_SOURCE.load(path).traces
+    assert trace.conversation_id is None
