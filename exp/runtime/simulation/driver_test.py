@@ -567,3 +567,28 @@ def test_local_harbor_marks_valid_but_unavailable_verdict(
     assert not reward.with_suffix(".txt").exists()
     assert driver.main() == 125
     assert not reward.exists() and not reward.with_suffix(".txt").exists()
+
+
+def test_snapshot_lookup_requires_same_tool_and_resource() -> None:
+    """A coincidental identifier must not disclose an unrelated private snapshot."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"account_id": 7, "tenant": "alpha"}},
+        },
+        "frozen_observations": {"E1": "private"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """Lookup is local to the task."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert not episode._initial_reads("other", {"account_id": 7, "tenant": "alpha"})
+    assert not episode._initial_reads("search", {"ticket_id": 7})
+    assert not episode._initial_reads("search", {"account_id": "7"})
+    assert not episode._initial_reads("search", {"account_id": 7, "tenant": "beta"})
+    assert not episode._initial_reads("search", {"account_id": 7})
+    assert episode._initial_reads("search", {"account_id": 7, "tenant": "alpha", "page": 2}) == {
+        "E1": "private"
+    }

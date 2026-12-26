@@ -24,7 +24,7 @@ from exp.build.sample.authoring.contracts import Authoring
 from exp.build.sample.authoring.evidence import collect, recordings
 from exp.build.sample.authoring.evidence_test import action, source
 from exp.build.sample.contracts import SampleInput
-from exp.build.sample.engine import actor_input, select_candidates
+from exp.build.sample.engine import _project, actor_input, select_candidates
 from exp.build.sample.ordering_test import candidate
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes
 from exp.runtime.gateway.reservation_tokenizer import count_reservation_tokens
@@ -121,3 +121,19 @@ def test_prompt_counts_the_schema_and_keeps_the_cutoff_intact(
     short = packet(chosen, data, outcome, Authoring(max_input_tokens=16384))
     assert short.exclusion and short.exclusion.rejection == "context_limit"
     assert short.payload["U"] == full.payload["U"]
+
+
+def test_undeclared_actions_cannot_grant_actor_tools(tmp_path: Path) -> None:
+    """Decline a tool-dependent cutoff without grants and keep genuinely text-only inputs."""
+    store, ref = _observed_project(tmp_path)
+    config = GroundInput(compiler_model=None, index_transitions=False)
+    checkpoint = execute_ground(store, ref, config, plan_ground(store, ref, config))
+    ground = load_grounding(store, checkpoint)
+    (env,) = ground.usable_environments
+    world = ground.environment(env)
+    member = ground.sampling_evidence(env).requests[0]
+    assert any(call.actions for call in member.calls)
+    empty = member.input.model_copy(update={"tools": None})
+    assert not _project(world, member.model_copy(update={"input": empty})).usable
+    actor = actor_input(empty, world)
+    assert actor and not actor.tools

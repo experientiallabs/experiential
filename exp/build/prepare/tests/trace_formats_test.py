@@ -386,3 +386,43 @@ def test_capture_history_is_distinct_from_measured_responses(tmp_path: Path) -> 
     assert original.actions[0].tool_call_id == historical.actions[0].tool_call_id == "c1"
     assert original.actions[0].result_span_id is None
     assert historical.actions[0].result == "17 units"
+
+
+@pytest.mark.parametrize("encoded", [False, True])
+def test_later_prompt_supplies_missing_execution_result(tmp_path: Path, encoded: bool) -> None:
+    """Backfill linked executions from native and JSON-encoded content messages alike."""
+    spans = _otel(flat=True)
+    assert isinstance(spans, list)
+    first, tool = spans
+    assert isinstance(first, dict) and isinstance(tool, dict)
+    model, execution = first["attributes"], tool["attributes"]
+    assert isinstance(model, dict) and isinstance(execution, dict)
+    del execution["gen_ai.tool.call.result"]
+    messages = [_USER, _ANSWER, _RESULT]
+    spans.append(
+        {
+            **first,
+            "span_id": "s2",
+            "start_time": "2026-04-12T12:00:02Z",
+            "end_time": "2026-04-12T12:00:03Z",
+            "attributes": {
+                **model,
+                "gen_ai.input.messages": json.dumps(messages) if encoded else messages,
+                "gen_ai.output.messages": [{"role": "assistant", "content": "17 units"}],
+            },
+        }
+    )
+    path = tmp_path / "trace.json"
+    path.write_text(json.dumps(spans))
+    inputs = PrepareInput(path=path, source="otel-genai")
+    with ExitStack() as stack:
+        batch = prepare_collection(
+            inputs,
+            redaction=inputs.redaction,
+            policy=PREPARATION_POLICY,
+            transformations=(),
+            stack=stack,
+        )
+        assert not batch.report.issues and not batch.evidence.issues
+        (action,) = (a for call in batch.evidence.calls for a in call.actions)
+        assert action.tool_call_id == "c1" and action.result == "17 units"

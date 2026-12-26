@@ -83,10 +83,10 @@ def _freeze(packet: Packet, receipt: Receipt, payloads: dict[str, JsonValue]) ->
     # Preserve underlying measurements for bound records even if the model
     # only referenced the parent. Never copy a historical workflow outcome.
     linked = {
-        str(value)
+        (name, value)
         for asset in resources.values()
-        for value in asset.arguments.values()
-        if isinstance(value, (str, int))
+        for name, value in asset.arguments.items()
+        if name.endswith("_id") and type(value) in (str, int) and value != ""
     }
     citations = {k for b in task.conditions if b.kind != "irrelevant" for k in b.sources}
     statements: JsonObject = {}
@@ -94,7 +94,10 @@ def _freeze(packet: Packet, receipt: Receipt, payloads: dict[str, JsonValue]) ->
     knowledge: JsonObject = {}
     for key, witness in packet.inventory.witnesses.items():
         ids = witness.get("resources")
-        if isinstance(ids, dict) and any(str(v) in linked for v in ids.values()):
+        if isinstance(ids, dict) and (
+            key in citations
+            or any(type(v) in (str, int) and (name, v) in linked for name, v in ids.items())
+        ):
             witnesses[key] = witness["observation"]
             knowledge[key] = {"resources": ids, "measurements": witness["measurements"]}
         elif key in citations:

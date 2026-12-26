@@ -312,11 +312,10 @@ def _same_lookup(recorded: Record, requested: Record) -> bool:
     """Match compatible views of a nonempty lookup without equating different filters."""
     left = recorded.keys() - _VIEW_OPTIONS
     right = requested.keys() - _VIEW_OPTIONS
-    shared = left & right
     return (
-        bool(shared)
-        and (left <= right or right <= left)
-        and all(_encode(recorded[key]) == _encode(requested[key]) for key in shared)
+        bool(left)
+        and left == right
+        and all(_encode(recorded[key]) == _encode(requested[key]) for key in left)
     )
 
 
@@ -396,16 +395,8 @@ class Episode:
 
     def _initial_reads(self, name: str, args: Record) -> Record:
         """Provide relevant initial snapshots privately, never as automatic tool results."""
-        keys = {
-            str(v)
-            for k, v in args.items()
-            if type(v) in (int, str)
-            and v != ""
-            and re.search(r"(?:^|_)(?:id|key|path|number|ref|name)$", k, re.IGNORECASE)
-        }
         direct: Record = {}
         views: Record = {}
-        related: Record = {}
         for key, raw in self._index.items():
             row = _object(raw)
             lookup = _object(row["arguments"])
@@ -413,14 +404,7 @@ class Episode:
                 direct[key] = self._assets[key]
             elif row["name"] == name and _same_lookup(lookup, args):
                 views[key] = self._assets[key]
-            elif any(
-                type(v) in (str, int)
-                and str(v) in keys
-                and re.search(r"(?:^|_)(?:id|key|path|number|ref|name)$", k, re.IGNORECASE)
-                for k, v in lookup.items()
-            ):
-                related[key] = self._assets[key]
-        return direct or views or related
+        return direct or views
 
     def _action(self, call: Record, actor_content: Json = None) -> Json:
         """Reject unknown names and invalid argument envelopes before invoking the simulator."""
