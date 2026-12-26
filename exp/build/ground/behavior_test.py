@@ -2,18 +2,21 @@
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from exp.build.analyze.artifacts import load_analysis
+from exp.build.analyze.contracts import RequestEvidence
 from exp.build.analyze.service import execute_analyze, plan_analyze
 from exp.build.analyze.tests.support import KEY_ENV, FixtureGateway, fixed_input, tool
-from exp.build.ground.behavior import decode, describe
+from exp.build.ground.behavior import compile_behavior, decode, describe
 from exp.build.ground.construction import construct_family
 from exp.build.ground.contracts import FamilyRef, GroundBinding
+from exp.build.ground.tools import Catalog, Operation
 from exp.build.prepare.service_test import execute, source_file
 from exp.common.core.artifacts import JsonObject
-from exp.runtime.simulation.driver import action_guide
+from exp.runtime.simulation.driver import action_guide, argument_profile
 
 
 def test_structure_does_not_copy_recorded_values() -> None:
@@ -182,3 +185,44 @@ def test_credential_fields_and_dynamic_keys_are_omitted() -> None:
         {"api_key": "redacted", "record_37292222": "redacted", "safe": 3}, False
     ).fields == ("safe:number",)
     assert describe({"api_key": "redacted"}, False).truncated
+
+
+def test_frequent_profile_after_many_unique_inputs_is_retained() -> None:
+    """The first 128 unusual inputs cannot conceal a later recurring shape."""
+    op = Operation("operation", "cap", ("read",), ("0" * 64,))
+    catalog = Mock(spec=Catalog)
+    catalog.lookup.return_value = op
+    members: list[RequestEvidence] = []
+    for i in range(134):
+        args = {"regular": True} if i >= 128 else {f"key{i}": True}
+        action = Mock(
+            name="action",
+            action_id=f"a-{i}",
+            observation_id=f"obs-{i}",
+            arguments=args,
+            result={"ok": True} if i >= 128 else [],
+            failed=False,
+        )
+        call = Mock(call_id=f"call-{i}", actions=(action,))
+        members.append(Mock(request_id=f"r-{i}", leakage_group_id=f"g-{i}", calls=(call,)))
+    (spec,), unbound = compile_behavior(members, catalog, (op,), set())
+    assert unbound == 0
+    assert spec.profiles[argument_profile({"regular": True})].count == 6
+    assert len(spec.profiles) <= 24
+
+
+def test_fallback_uses_total_outcomes_before_ranking_shapes() -> None:
+    """Separate success forms can jointly outnumber one common failure."""
+    guide: JsonObject = {
+        "profiles": {},
+        "observed_successes": 10,
+        "observed_failures": 7,
+        "responses": [
+            {"count": n, "failed": fail, "error": None, "partial": False, "result": value}
+            for n, fail, value in [(7, True, "error"), (6, False, "first"), (4, False, "second")]
+        ],
+    }
+    hint = action_guide(guide, {})
+    assert hint["typically_failed"] is False and hint["typical_result"] == "first"
+    guide["observed_failures"] = 12
+    assert action_guide(guide, {})["typically_failed"] is True

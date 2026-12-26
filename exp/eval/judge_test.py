@@ -7,17 +7,21 @@ import pytest
 from pydantic import JsonValue
 
 from exp.build.sample.rubrics import Rubric, RubricCheck
+from exp.common.core.artifacts import sha256_json
 from exp.eval.evidence import Finding, RecordedRollout, RecordedVerdicts, Verdicts
 from exp.eval.judge import (
+    _PROMPT,
     Check,
     JudgeRubric,
     Rule,
     _payload,
     execute_judging,
     judge_rollout,
+    packaged_rubric,
     plan_judging,
     read_judgments,
 )
+from exp.runtime.harbor.tasks import TaskIdentity, TaskSnapshot
 from exp.runtime.models.gateway import GatewayModel, GatewaySettings
 from exp.runtime.transport.contracts import JsonHttpResponse
 from exp.runtime.transport.scripted import ScriptedJsonTransport
@@ -371,3 +375,41 @@ def test_offline_grade_rejects_contradictory_original_reward() -> None:
     )
     with pytest.raises(ValueError, match="reward differs"):
         judge_rollout(policy, record.model_copy(update={"verdicts": saved}))
+
+
+def test_packaged_reference_scopes_fresh_judgments_without_copying_setup() -> None:
+    """The wire hash covers the rubric, while a fresh judge also needs its reference."""
+    raw = _rubric().model_dump(mode="json", exclude={"reference"})
+    reference = {"objective": "Account B requires approval"}
+    binding = {"rubric": raw, "reference": reference, "initial_state": {"hidden": "private setup"}}
+    task = TaskSnapshot(
+        TaskIdentity(
+            slug="demo", task_id="demo", revision="a" * 64, package_sha256="b" * 64, simulator="sim"
+        ),
+        (("tests/task.json", json.dumps(binding).encode(), 0o600),),
+    )
+    wire, policy = packaged_rubric(task)
+    assert wire == sha256_json(raw)
+    assert policy.reference == reference and policy.revision != _rubric().revision
+    payload = _payload(policy, RecordedRollout(rollout_id="r", final_answer="done"))
+    assert "Account B requires approval" in str(payload) and "private setup" not in str(payload)
+
+
+def test_critical_requirement_keeps_its_question_polarity() -> None:
+    """A positive outcome can veto reward without becoming a prohibition."""
+    policy = JudgeRubric(
+        checks=(
+            Check(
+                check_id="save",
+                label="Save",
+                question="Was a copy saved?",
+                category="outcome",
+                critical=True,
+                weight=0,
+            ),
+            Check(check_id="report", label="Report", question="Did the actor report it?"),
+        )
+    )
+    assert policy.reward({"save": True, "report": True}) == 1
+    assert policy.reward({"save": False, "report": True}) == 0
+    assert "positive requirements" in _PROMPT and "prohibitions" in _PROMPT

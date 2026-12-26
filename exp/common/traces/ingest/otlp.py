@@ -394,10 +394,10 @@ def _normalize_trace_group(
     for span, attrs, _ in normalized_evidence:
         if attrs["gen_ai.operation.name"] in {"chat", "text_completion", "generate_content"}:
             try:
-                for projected in model_spans(span):
-                    if (
-                        "gen_ai.tool.call.id" in projected.attributes
-                        and "gen_ai.tool.call.id" not in attrs
+                parts = model_spans(span)
+                for projected in parts:
+                    if "gen_ai.tool.call.id" in projected.attributes and (
+                        len(parts) > 1 or "gen_ai.tool.call.id" not in attrs
                     ):
                         part_owners[projected.span_id] = span.span_id
                     spans.append(projected)

@@ -81,8 +81,9 @@ class _Row:
         return None if values is None else values[("applies", "conflict", "handled").index(kind)]
 
 
-def _project(ref: EnvironmentRef, member: RequestEvidence) -> _Row:
+def _project(world: GroundedEnvironment, member: RequestEvidence) -> _Row:
     """Keep positive state and decided skills separate from raw measurements."""
+    ref = world.ref
     item, profile = member.input, member.profile
     last = item.messages[-1] if item.messages else {}
     text = message_text(last.get("content")) if message_role(last) == "user" else ""
@@ -108,7 +109,7 @@ def _project(ref: EnvironmentRef, member: RequestEvidence) -> _Row:
             errors=tuple(sorted(conflicts.union(errors))),
             signals=tuple(sorted({s.kind for s in profile.signals})) if checked else (),
         ),
-        usable=bool(text.strip()) and not item.truncated and not item.missing,
+        usable=actor_input(item, world) is not None,
         followup=sha256_json(" ".join(text.split())) if member.ordinal > 1 and text else None,
         capabilities=profile.capabilities,
         checked=checked,
@@ -239,7 +240,8 @@ class CandidatePool:
                     "Grounded evidence is inconsistent. Restore a verified checkpoint."
                 )
             capabilities.update(c.capability_id for c in evidence.capabilities)
-            rows.extend(_project(ref, r) for r in evidence.requests)
+            world = grounding.environment(ref)
+            rows.extend(_project(world, r) for r in evidence.requests)
             del evidence
         if len({r.candidate.request_id for r in rows}) != len(rows):
             raise ValueError("Repeated supported request. Check the grounding membership.")
@@ -359,8 +361,17 @@ class CandidatePool:
         if remaining <= 0 or selection.report.eligible <= selection.report.attempted:
             return ()
         primary = {c.input_id for c in selection.candidates}
-        pool = self.select(inputs.model_copy(update={"limit": None}))
-        return tuple(c for c in pool.candidates if c.input_id not in primary)[:remaining]
+        pool = self.select(inputs.model_copy(update={"limit": None, "max_attempts": None}))
+        # Rejections are unknown at planning time. Preserve an alternative for each family
+        # and enforce the global attempt budget only when drawing authoring rounds.
+        spares: list[Candidate] = []
+        counts: Counter[str] = Counter()
+        for candidate in pool.candidates:
+            family = candidate.environment.family_id
+            if candidate.input_id not in primary and counts[family] < remaining:
+                spares.append(candidate)
+                counts[family] += 1
+        return tuple(spares)
 
 
 def select_candidates(grounding: Grounding, inputs: SampleInput) -> Selection:

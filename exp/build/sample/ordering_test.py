@@ -54,3 +54,21 @@ def test_coverage_counts_only_actual_admissions() -> None:
         valid = [r for r in draw if r.request_id not in {"item-0", "item-1"}]
         assert len(draw) == len(set(draw)) == len(rows)
         assert set(labels[valid[0].request_id] + labels[valid[1].request_id]) == {"A", "B", "C"}
+
+
+def test_deferred_recording_does_not_claim_another_familys_input() -> None:
+    """Defer both recordings until one of their families can actually admit the input."""
+    a = candidate(0, group=0)
+    shared = candidate(1, group=0)
+    last = candidate(2, group=2)
+    env = a.environment.model_copy(
+        update={
+            "environment_id": "z-world",
+            "family_ref": a.environment.family_ref.model_copy(update={"family_id": "other"}),
+        }
+    )
+    peer = shared.model_copy(update={"request_id": "peer", "environment": env})
+    draw = list(
+        ordered([a, shared, last, peer], seed=9, labels={}, ranks={}, unusable=set(), limit=2)
+    )
+    assert draw == [a, last, peer]

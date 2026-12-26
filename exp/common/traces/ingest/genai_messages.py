@@ -18,7 +18,7 @@ _ARGS = "gen_ai.tool.call.arguments"
 def _message(message: JsonObject) -> JsonObject:
     """Preserve the ordered content of a message while exposing explicit text and calls."""
     parts = message.get("parts")
-    if not isinstance(parts, list) or "content" in message:
+    if not isinstance(parts, list):
         return message
     result = {k: v for k, v in message.items() if k != "parts"}
     content: list[JsonValue] = []
@@ -45,12 +45,20 @@ def _message(message: JsonObject) -> JsonObject:
             and message.get("role") == "tool"
             and len(parts) == 1
         ):
-            result["tool_call_id"] = part.get("id")
-            result["content"] = part.get("response")
+            if part.get("id") is not None:
+                if result.get("tool_call_id") not in (None, part["id"]):
+                    raise ValueError("Conflicting tool result identities")
+                result["tool_call_id"] = part["id"]
+            if result.get("content") is None:
+                result["content"] = part.get("response")
         else:
             content.append(part)
     if calls:
+        if result.get("tool_calls") not in (None, [], calls):
+            raise ValueError("Conflicting tool call declarations")
         result["tool_calls"] = calls
+    if result.get("content") is not None:
+        return result
     if (
         len(content) == 1
         and isinstance(content[0], dict)
@@ -92,6 +100,15 @@ def model_spans(span: TraceSpan) -> tuple[TraceSpan, ...]:
             calls.extend(items)
     if not calls:
         return (normalized,)
+    # Singular attributes describe one action, even when the output declares siblings.
+    owner = 0
+    if len(calls) > 1 and _CALL in attrs:
+        matching = [
+            i for i, c in enumerate(calls) if isinstance(c, dict) and c.get("id") == attrs[_CALL]
+        ]
+        if len(matching) != 1:
+            raise ValueError("Span tool ID must identify one output call")
+        owner = matching[0]
     expanded: list[TraceSpan] = []
     for index, call in enumerate(calls):
         func = call.get("function") if isinstance(call, dict) else None
@@ -109,9 +126,11 @@ def model_spans(span: TraceSpan) -> tuple[TraceSpan, ...]:
             (_CALL, call.get("id")),
             (_ARGS, func.get("arguments")),
         ):
+            if index != owner:
+                fields.pop(key, None)
             if value is None:
                 continue
-            if key in attrs:
+            if key in fields:
                 same = (
                     (json_value(attrs[key]) == json_value(value))
                     if key == _ARGS

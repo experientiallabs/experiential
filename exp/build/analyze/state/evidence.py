@@ -30,7 +30,7 @@ def _user_context(corpus: Corpus, request: PreparedRequest) -> JsonObject:
     while cursor and not item.missing:
         entry = corpus.messages[cursor]
         role = message_role(entry.message)
-        if role == "user":
+        if role in ("user", "human"):
             text = message_text(entry.message.get("content")).strip()
             if text and text != "[REDACTED]":
                 size = 600 if current else 360

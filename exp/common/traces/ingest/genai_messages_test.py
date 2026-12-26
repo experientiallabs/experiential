@@ -5,6 +5,7 @@ from copy import deepcopy
 from exp.common.core.artifacts import JsonObject, SourceIdentity
 from exp.common.traces.ingest.otel_genai import normalize_otel_genai_payloads
 from exp.common.traces.ingest.otlp import TraceNormalizationResult
+from exp.common.traces.ingest.preparation import tool_observations
 
 _SOURCE = SourceIdentity(kind="file", source_id="example")
 
@@ -149,3 +150,61 @@ def test_tool_response_in_input_is_not_another_action() -> None:
         and s.attributes["gen_ai.tool.call.id"] == "c1"
     )
     assert response.attributes["gen_ai.tool.message"] == "Oslo time"
+
+
+def test_mixed_content_and_parts_preserve_explicit_calls_and_results() -> None:
+    """Visible text can accompany structured actions and execution identities."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    messages = attrs["gen_ai.output.messages"]
+    assert isinstance(messages, list) and isinstance(messages[0], dict)
+    messages[0]["content"] = "Checking both."
+    attrs["gen_ai.input.messages"] = [
+        {"role": "user", "content": "Find both."},
+        {
+            "role": "tool",
+            "content": "visible",
+            "parts": [{"type": "tool_call_response", "id": "old", "response": "visible"}],
+        },
+    ]
+    (trace,) = _normalize(row).traces
+    first, second = trace.spans
+    assert [x.attributes["gen_ai.tool.call.id"] for x in (first, second)] == ["c1", "c2"]
+    inputs = first.attributes["gen_ai.input.messages"]
+    outputs = first.attributes["gen_ai.output.messages"]
+    assert isinstance(inputs, list) and isinstance(inputs[-1], dict)
+    assert inputs[-1]["tool_call_id"] == "old" and inputs[-1]["content"] == "visible"
+    assert isinstance(outputs, list) and isinstance(outputs[0], dict)
+    assert outputs[0]["content"] == "Checking both."
+
+
+def test_parallel_call_fields_apply_only_to_the_matching_declaration() -> None:
+    """Keep span-level attributes from overwriting independent parallel siblings."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    attrs.update(
+        {
+            "gen_ai.tool.call.id": "c1",
+            "gen_ai.tool.name": "lookup",
+            "gen_ai.tool.call.arguments": '{"city":"Oslo"}',
+        }
+    )
+    result = _normalize(row, _tool("c2", "Eastern"), _tool("c1", "Central"))
+    assert not result.issues
+    (trace,) = result.traces
+    assert trace.spans[1].attributes["gen_ai.tool.call.arguments"] == {"city": "Boston"}
+    attrs["gen_ai.tool.call.arguments"] = '{"city":"wrong"}'
+    assert _normalize(row, _tool("c1", "wrong")).issues
+
+
+def test_parent_alone_does_not_identify_a_parallel_result() -> None:
+    """The invocation's parent ID cannot identify a specific parallel call."""
+    execution = _tool("unknown", "Eastern")
+    execution["parent_span_id"] = "m"
+    attrs = execution["attributes"]
+    assert isinstance(attrs, dict)
+    del attrs["gen_ai.tool.call.id"]
+    (trace,) = _normalize(_model(), execution).traces
+    assert not tool_observations(trace)

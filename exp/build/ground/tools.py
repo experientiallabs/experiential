@@ -110,11 +110,13 @@ class Catalog:
         last: JsonValue = None
         bindings: dict[str, str] = {}
         pending: dict[str, dict[str, str]] = {}
+        inventories: dict[str, dict[str, str]] = {}
+        declarations: dict[str, JsonObject] = {}
         for item in (request.input, *(c.input for c in request.calls)):
             if last is not item.tools:
                 last = item.tools
                 digest = sha256_json(last)
-                if digest not in self._sets:
+                if digest not in self._sets and digest not in inventories:
                     entries = {}
                     for tool in normalize_tools(last):
                         fn = tool["function"]
@@ -125,12 +127,16 @@ class Catalog:
                                 "Unknown declaration. Check the approved family inventory."
                             )
                         key = sha256_json(tool)
-                        self._tools.setdefault(key, tool)
-                        self._name[key] = name
+                        declarations[key] = tool
                         entries[name] = key
-                    self._sets[digest] = entries
-                bindings = self._sets[digest]
+                    inventories[digest] = entries
+                bindings = self._sets[digest] if digest in self._sets else inventories[digest]
             pending[item.input_id] = bindings
+        # Do not let a later invalid inventory contribute evidence of alias conflicts.
+        self._sets.update(inventories)
+        self._tools.update(declarations)
+        for entries in inventories.values():
+            self._name.update({key: name for name, key in entries.items()})
         self._inputs.update(pending)
 
     def partition(self) -> tuple[Operation, ...]:
