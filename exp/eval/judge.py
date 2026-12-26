@@ -31,6 +31,7 @@ from exp.eval.evidence import (
     Reward,
     Verdicts,
     decode_json,
+    decode_judgment,
     read_input,
     read_rollouts,
 )
@@ -327,7 +328,7 @@ class _GatewayGrader:
     def grade(self, rubric: JudgeRubric, evidence: RecordedRollout) -> Verdicts:
         """Return a strict verdict document, rejecting malformed model output."""
         raw = self.session.chat(self.alias, _PROMPT, _payload(rubric, evidence))
-        return Verdicts.model_validate(decode_json(raw.encode()))
+        return Verdicts.model_validate(decode_judgment(raw.encode()))
 
 
 def _plan(
@@ -667,4 +668,4 @@ def execute_judging(
 def read_judgments(directory: Path) -> tuple[Assessment, ...]:
     """Read a verified private batch without running its graders."""
     data = verified_bytes(directory, ("judgments.jsonl",))["judgments.jsonl"]
-    return tuple(Assessment.model_validate(decode_json(line)) for line in data.splitlines())
+    return tuple(Assessment.model_validate(decode_judgment(line)) for line in data.splitlines())

@@ -47,6 +47,18 @@ def decode_json(data: bytes, *, rollout_batch: bool = False) -> JsonValue:
         raise ValueError("JSON batch exceeds 128 MiB. Split the input.")
     if len(data) > MAX_RECORD_BYTES and not (rollout_batch and data.lstrip().startswith(b"[")):
         raise ValueError("JSON record exceeds 8 MiB. Split the input.")
+    return _decode_document(data, rollout_batch=rollout_batch)
+
+
+def decode_judgment(data: bytes) -> JsonValue:
+    """Read verdicts and assessments under the same bound as the published judgment file."""
+    if len(data) > MAX_BATCH_BYTES:
+        raise ValueError("Judgment exceeds 128 MiB. Split the rubric.")
+    return _decode_document(data, rollout_batch=False)
+
+
+def _decode_document(data: bytes, *, rollout_batch: bool) -> JsonValue:
+    """Apply strict decoding after the caller has checked its document size limit."""
     try:
         value: JsonValue = json.loads(
             data.decode("utf-8"),
