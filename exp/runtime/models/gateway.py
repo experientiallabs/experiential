@@ -111,7 +111,7 @@ class GatewayCompletionLimit(GatewayCallError):
 
 
 class GatewayResponseRejected(GatewayCallError):
-    """A settled completion failed the provider output boundary and was discarded."""
+    """A settled response failed the provider output boundary and was discarded."""
 
 
 class GatewayOutcomeUnknown(GatewayCallError):
@@ -475,7 +475,7 @@ class GatewaySession:
                 timeout_seconds=self._settings.timeout_seconds,
             )
         except RejectedProviderResponse as exc:
-            if path != "chat/completions" or call.settled_usd is None:
+            if call.settled_usd is None:
                 raise GatewayOutcomeUnknown(
                     "Rejected response. Reconcile gateway usage first."
                 ) from None
