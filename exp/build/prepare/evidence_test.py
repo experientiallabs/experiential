@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import ExitStack
 from pathlib import Path
 
 from exp.build.prepare.collection import prepare_collection
@@ -290,11 +291,15 @@ def test_reused_chat_id_keeps_distinct_replies_in_the_same_source(tmp_path: Path
         for answer in ("first", "second", "first")
     ]
     path.write_text(json.dumps(records), encoding="utf-8")
-    collection = prepare_collection(
-        PrepareInput(path=path, source="chat-json"), policy="test", transformations=()
-    )
-    evidence = collection.evidence
-    assert collection.report.duplicate_records == 1
+    with ExitStack() as stack:
+        collection = prepare_collection(
+            PrepareInput(path=path, source="chat-json"),
+            policy="test",
+            transformations=(),
+            stack=stack,
+        )
+        evidence = collection.evidence
+        assert collection.report.duplicate_records == 1
     assert len(evidence.requests) == len(evidence.calls) == 2
     assert (
         len(evidence.groups) == evidence.counts.conversations == evidence.counts.unique_inputs == 1
@@ -339,3 +344,25 @@ def test_shared_histories_grow_linearly_with_emitted_calls() -> None:
         sizes.append(len(canonical_json_bytes(evidence)))
         assert len(evidence.histories) == len(trace.message_history)
     assert sizes[1] < 5 * sizes[0]
+
+
+def test_compact_spans_preserve_repeated_outputs_and_actual_tools() -> None:
+    """A later schema change and an omitted schema must survive a full evidence round trip."""
+    trace = _chat("one", "yes", "two", "yes", "three", "yes", "four", "yes")
+    for i, span in enumerate(trace.spans):
+        if i != 2:
+            span.attributes["gen_ai.tool.definitions"] = [{"name": "a" if i < 2 else "b"}]
+    packed = trace.compact()
+    assert packed.spans[1].attribute_refs["gen_ai.tool.definitions"] == 0
+    first = prepare_evidence([_source("input", trace)])
+    second = prepare_evidence([_source("input", packed)])
+    assert first.inputs == second.inputs
+    assert first.calls == second.calls
+    assert first.requests == second.requests
+    assert first.groups == second.groups
+    assert [item.tools for item in second.inputs] == [
+        [{"name": "a"}],
+        [{"name": "a"}],
+        None,
+        [{"name": "b"}],
+    ]

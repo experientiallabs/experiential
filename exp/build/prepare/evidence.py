@@ -68,6 +68,7 @@ class _Index:
         input_keys: Private lookup from original actor inputs to retained references.
         histories: Prefix identity to sanitized node in topological order.
         inputs: Unique actor inputs including their visible schemas and context.
+        tool_sets: Sanitized definitions shared by exact content across actor inputs.
         requests: Logical request records in declaration order.
         calls: Model invocations in declaration order.
         issues: Content-free diagnostic records.
@@ -77,6 +78,7 @@ class _Index:
     input_keys: dict[str, str] = field(default_factory=dict)
     histories: dict[str, HistoryMessage] = field(default_factory=dict)
     inputs: dict[str, PreparedInput] = field(default_factory=dict)
+    tool_sets: dict[str, JsonValue] = field(default_factory=dict)
     requests: list[PreparedRequest] = field(default_factory=list)
     calls: list[PreparedCall] = field(default_factory=list)
     issues: list[EvidenceIssue] = field(default_factory=list)
@@ -117,16 +119,17 @@ class _Index:
             self.input_keys[identity] = key
             context = clean["context"]
             assert isinstance(context, dict)
+            tools = clean["tools"]
+            shared = self.tool_sets.setdefault(sha256_json(tools), tools)
             self.inputs[key] = PreparedInput(
                 input_id=key,
                 history_id=prefix.history_id,
-                tools=clean["tools"],
                 instructions=clean["instructions"],
                 context=context,
                 redacted=prefix.redacted or raw != clean,
                 missing=missing,
                 truncated=truncated,
-            )
+            ).model_copy(update={"tools": shared})
         return key
 
     def finish(self, traces: list[EvidenceTrace]) -> PreparedEvidence:
@@ -154,7 +157,7 @@ class _Index:
 
 def _visible(trace: Trace, span: TraceSpan, *, use_trace_tools: bool) -> JsonObject:
     """Keep policy and schemas specific to this invocation when available."""
-    attrs = span.attributes
+    attrs = trace.span_attributes(span)
     tools = json_value(attrs.get("gen_ai.tool.definitions", attrs.get("exp.request.tools")))
     context = dict(trace.initial_context)
     if attrs.get(VENDOR_ATTRIBUTE) in ("chat-json", "experiential"):
@@ -170,9 +173,9 @@ def _visible(trace: Trace, span: TraceSpan, *, use_trace_tools: bool) -> JsonObj
     }
 
 
-def _output(span: TraceSpan) -> JsonValue:
+def _output(trace: Trace, span: TraceSpan) -> JsonValue:
     """Retain structured outputs in preference to their flattened text projection."""
-    attrs = span.attributes
+    attrs = trace.span_attributes(span)
     return (
         json_value(attrs["gen_ai.output.messages"])
         if "gen_ai.output.messages" in attrs
@@ -384,7 +387,7 @@ class _Recording:
             arguments=attrs.get("gen_ai.tool.call.arguments"),
             tool_call_id=call_id if isinstance(call_id, str) else None,
             result_span_id=result.span_id if result else None,
-            result=result.attributes.get("gen_ai.tool.message", _output(result))
+            result=result.attributes.get("gen_ai.tool.message", _output(self.trace, result))
             if result
             else None,
             failed=bool(
@@ -439,7 +442,7 @@ class _Recording:
             self._warn("missing_input", "No complete input history was recorded for this call.")
         elif truncated:
             self._warn("truncated_input", "The source reports an incomplete input history.")
-        output = _output(actor)
+        output = _output(self.trace, actor)
         actions = tuple(self._action(s) for s in spans if "gen_ai.tool.name" in s.attributes)
         model = (
             actor.model.model_id if actor.model else actor.attributes.get("gen_ai.request.model")
@@ -534,12 +537,14 @@ def _signature(trace: Trace) -> str:
     positions = {span.span_id: i for i, span in enumerate(trace.spans)}
     rows: list[JsonValue] = []
     for span in trace.spans:
-        row = span.model_dump(mode="json", exclude={"span_id", "parent_span_id", "attributes"})
+        row = span.model_dump(
+            mode="json", exclude={"span_id", "parent_span_id", "attributes", "attribute_refs"}
+        )
         if span.parent_span_id is not None:
             row["parent"] = positions.get(span.parent_span_id, span.parent_span_id)
         row["attributes"] = {
             k: v
-            for k, v in span.attributes.items()
+            for k, v in trace.span_attributes(span).items()
             if k
             not in (
                 DECLARED_TRACE_ATTRIBUTE,
@@ -551,6 +556,76 @@ def _signature(trace: Trace) -> str:
         rows.append(row)
     payload["spans"] = rows
     return sha256_json(payload)
+
+
+class EvidenceBuilder:
+    """Reconcile source-scoped inputs incrementally without retaining trace pairs."""
+
+    def __init__(self) -> None:
+        """Keep only the sanitized index and cross-record identity keys."""
+        self.index = _Index()
+        self.traces: list[EvidenceTrace] = []
+        self.seen: set[str] = set()
+        self.sessions: dict[str, str] = {}
+        self.copies: dict[tuple[str, str], dict[str, tuple[int, ...]]] = {}
+        self.source_id: str | None = None
+        self.namespace: str | None = None
+
+    def start_source(self, source_id: str, namespace: str | None) -> None:
+        """Enter the next source in canonical label order, even for empty segments."""
+        if source_id in self.seen:
+            raise ValueError("supply a unique source_id for each recording source")
+        self.seen.add(source_id)
+        self.source_id = source_id
+        self.namespace = namespace
+
+    def append(self, original: Trace, trace: Trace) -> None:
+        """Match on original evidence and retain only sanitized fields for one recording."""
+        index = self.index
+        source_id = self.source_id
+        if source_id is None:
+            raise ValueError("declare a preparation source before appending traces")
+        link = EvidenceTrace.bind(source_id, trace)
+        self.traces.append(link)
+        origin = _origin(original)
+        namespace = self.namespace
+        if origin.startswith(("prepare-record-", "chat-json:")):
+            namespace = None
+        scope = ("shared", namespace) if namespace else ("source", source_id)
+        session = (
+            ("conversation", original.conversation_id)
+            if original.conversation_id
+            else ("trace", origin)
+        )
+        conversation = self.sessions.setdefault(
+            sha256_json([*scope, *session]), stable_id("conversation", [link.trace_ref])
+        )
+        signature = _signature(original) if namespace else None
+        prior = self.copies.setdefault((namespace, origin), {}) if namespace else {}
+        if signature is not None and signature in prior:
+            for position in prior[signature]:
+                r = index.requests[position]
+                index.requests[position] = r.model_copy(
+                    update={"trace_refs": (*r.trace_refs, link.trace_ref)}
+                )
+            return
+        if prior or DECLARED_TRACE_ATTRIBUTE in original.spans[0].attributes:
+            index.issues.append(
+                EvidenceIssue(
+                    source_id=source_id,
+                    trace_ref=link.trace_ref,
+                    code="identity_conflict",
+                    message="A declared source identity has conflicting evidence. Kept both.",
+                )
+            )
+        start = len(index.requests)
+        _Recording(index, original, trace, link, conversation).build()
+        if signature is not None:
+            prior[signature] = tuple(range(start, len(index.requests)))
+
+    def finish(self) -> PreparedEvidence:
+        """Close the corpus-wide graph and check all references and leakage groups."""
+        return self.index.finish(self.traces)
 
 
 def prepare_evidence(
@@ -568,53 +643,10 @@ def prepare_evidence(
     Raises:
         ValueError: Duplicate source identity, unsafe sanitization or invalid evidence.
     """
-    index = _Index()
-    traces: list[EvidenceTrace] = []
-    seen: set[str] = set()
-    sessions: dict[str, str] = {}
-    copies: dict[tuple[str, str], dict[str, tuple[int, ...]]] = {}
+    builder = EvidenceBuilder()
     for source in sources:
-        if source.source_id in seen:
-            raise ValueError("supply a unique source_id for each recording source")
-        seen.add(source.source_id)
+        builder.start_source(source.source_id, source.namespace)
         for original in source.traces:
             value, _ = sanitize(original.model_dump(mode="json"))
-            trace = Trace.model_validate(value)
-            link = EvidenceTrace.bind(source.source_id, trace)
-            traces.append(link)
-            origin = _origin(original)
-            namespace = source.namespace
-            if origin.startswith(("prepare-record-", "chat-json:")):
-                namespace = None
-            scope = ("shared", namespace) if namespace else ("source", source.source_id)
-            session = (
-                ("conversation", original.conversation_id)
-                if original.conversation_id
-                else ("trace", origin)
-            )
-            conversation = sessions.setdefault(
-                sha256_json([*scope, *session]), stable_id("conversation", [link.trace_ref])
-            )
-            signature = _signature(original) if namespace else None
-            prior = copies.setdefault((namespace, origin), {}) if namespace else {}
-            if signature is not None and signature in prior:
-                for position in prior[signature]:
-                    r = index.requests[position]
-                    index.requests[position] = r.model_copy(
-                        update={"trace_refs": (*r.trace_refs, link.trace_ref)}
-                    )
-                continue
-            if prior or DECLARED_TRACE_ATTRIBUTE in original.spans[0].attributes:
-                index.issues.append(
-                    EvidenceIssue(
-                        source_id=source.source_id,
-                        trace_ref=link.trace_ref,
-                        code="identity_conflict",
-                        message="A declared source identity has conflicting evidence. Kept both.",
-                    )
-                )
-            start = len(index.requests)
-            _Recording(index, original, trace, link, conversation).build()
-            if signature is not None:
-                prior[signature] = tuple(range(start, len(index.requests)))
-    return index.finish(traces)
+            builder.append(original, Trace.model_validate(value))
+    return builder.finish()

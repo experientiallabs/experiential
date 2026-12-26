@@ -1,22 +1,31 @@
 """Check cross-source semantics through persisted, independently verified preparations."""
 
 import json
+import weakref
 from pathlib import Path
+from typing import Never
 
 import pytest
 
+from exp.build.base.checkpoints import load_checkpoint
+from exp.build.base.contracts import BuildStage
 from exp.build.prepare.contracts import PrepareInput, PrepareSource
+from exp.build.prepare.evidence import EvidenceBuilder
 from exp.build.prepare.redaction import RedactionPolicy
 from exp.build.prepare.replay import classify_replay_inputs
 from exp.build.prepare.service import (
+    EVIDENCE_PATH,
     execute_prepare,
     load_preparation,
     load_prepared_evidence,
     plan_prepare,
 )
+from exp.build.service import execute_build
 from exp.common.project import ProjectStore
+from exp.common.traces import Trace
 from exp.common.traces.ingest.otlp_test import _payload
 from exp.common.traces.ingest.persistence import read_ingested_traces
+from exp.common.traces.sqlite import SQLiteTraceStore
 
 
 def _chat(path: Path, prompt: str, answer: str, label: str) -> PrepareSource:
@@ -153,3 +162,82 @@ def test_mixed_checkpoint_retains_both_drafts_and_tool_evidence(tmp_path: Path) 
     assert replay.draft_count == evidence.counts.unanswered == 2
     assert replay.replayable_count == evidence.counts.replayable == 2
     assert [e.reason for e in replay.exclusions] == ["tool_call"]
+
+
+def test_repeated_tool_definitions_survive_compact_storage(tmp_path: Path) -> None:
+    """Share definitions on disk and preserve the actual tool ordering at every cutoff."""
+    marker = "ordered-schema-description"
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": marker if name == "z" else "Other",
+                "strict": True,
+                "parameters": {"type": "object", "additionalProperties": False},
+            },
+        }
+        for name in ("z", "a")
+    ]
+    messages = [
+        {"role": role, "content": f"{role} {index}"}
+        for index in range(12)
+        for role in ("user", "assistant")
+    ]
+    path = tmp_path / "chat.json"
+    path.write_text(json.dumps({"messages": messages, "tools": tools}))
+    inputs = PrepareInput(path=path, source="chat-json")
+    store = ProjectStore(tmp_path / "state", "example")
+    ref = execute_prepare(store, inputs, plan_prepare(store, inputs))
+    output, evidence = load_preparation(store, ref)
+    checkpoint = load_checkpoint(store.artifacts, ref, stage=BuildStage.PREPARE)
+    payload = store.artifacts.read_bytes(checkpoint.output.artifact_id, EVIDENCE_PATH)
+    assert payload.count(marker.encode()) == 1
+    assert len(evidence.inputs) == len(evidence.calls) == 12
+    for index, call in enumerate(evidence.calls):
+        assert evidence.inputs[index].tools == tools
+        assert evidence.call_messages(call.call_id) == tuple(messages[: 2 * index + 1])
+    (trace,) = read_ingested_traces(store.paths.root, output.import_id).traces
+    assert trace.model_dump_json().count(marker) == 2
+    assert all(trace.span_attributes(span)["exp.request.tools"] == tools for span in trace.spans)
+
+
+def test_originals_and_sanitized_traces_are_released_during_prepare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both passes retain bounded trace pairs, including publication and verified reload."""
+    count = 20
+    path = tmp_path / "export.jsonl"
+    path.write_text(
+        "".join(
+            json.dumps({"id": str(i), "messages": [{"role": "user", "content": f"task {i}"}]})
+            + "\n"
+            for i in range(count)
+        )
+    )
+    pairs: list[weakref.ReferenceType[Trace]] = []
+    append = EvidenceBuilder.append
+
+    def observe(self: EvidenceBuilder, original: Trace, trace: Trace) -> None:
+        """Check that earlier raw and sanitized recordings have left the working set."""
+        assert sum(ref() is not None for ref in pairs) <= 1
+        pairs.extend((weakref.ref(original), weakref.ref(trace)))
+        append(self, original, trace)
+
+    def forbid_materialization(self: SQLiteTraceStore, import_id: str) -> Never:
+        """Every full checkpoint check must use the streaming import visitor."""
+        pytest.fail(f"Unexpected whole-import read for {import_id}")
+
+    monkeypatch.setattr(EvidenceBuilder, "append", observe)
+    monkeypatch.setattr(SQLiteTraceStore, "read_import", forbid_materialization)
+    store = ProjectStore(tmp_path / "project", "demo")
+    (reference,) = execute_build(
+        "demo",
+        root=store.paths.root,
+        stage=BuildStage.PREPARE,
+        prepare_input=PrepareInput(path=path, source="chat-json"),
+    )
+    output, evidence = load_preparation(store, reference)
+    assert len(pairs) == 2 * count
+    assert not any(ref() is not None for ref in pairs)
+    assert output.trace_count == evidence.counts.requests == count

@@ -17,6 +17,7 @@ from exp.common.core.artifacts import (
     envelope_matches_manifest,
     validate_artifact_file_path,
 )
+from exp.common.core.record_arrays import ArrayFormatError, RecordArrays
 from exp.common.core.verified_cache import VerifiedCache
 from exp.common.project.artifact_sqlite import (
     StoredArtifact,
@@ -580,6 +581,23 @@ def _scan_kind(relative_path: str) -> str:
     return suffix if suffix in (".json", ".jsonl") else "text"
 
 
+def _scan_json(payload: bytes) -> None:
+    """Scan line-framed arrays record by record and other JSON as a single document."""
+    if payload.startswith(b'{\n"'):
+        try:
+            arrays = RecordArrays(payload)
+            while not arrays.finished:
+                key = arrays.name()
+                assert_secret_free({key: []})
+                for row in arrays.rows():
+                    assert_secret_free(_JSON_VALUE_ADAPTER.validate_json(row))
+            return
+        except (ArrayFormatError, ValidationError):
+            # Pretty-printed objects may share the opening delimiter.
+            pass
+    assert_secret_free(_JSON_VALUE_ADAPTER.validate_json(payload))
+
+
 def _assert_payload_secret_free(
     relative_path: str, payload: bytes, sha256: str | None = None
 ) -> None:
@@ -596,18 +614,16 @@ def _assert_payload_secret_free(
         return
     suffix = Path(relative_path).suffix
     try:
-        text = payload.decode("utf-8")
-    except UnicodeDecodeError:
-        return
-    try:
         if suffix == ".json":
-            assert_secret_free(_JSON_VALUE_ADAPTER.validate_json(payload))
+            _scan_json(payload)
         elif suffix == ".jsonl":
-            for line in text.split("\n"):
+            for line in payload.split(b"\n"):
                 if line:
                     assert_secret_free(_JSON_VALUE_ADAPTER.validate_json(line))
         else:
-            assert_text_secret_free(text)
+            assert_text_secret_free(payload.decode("utf-8"))
+    except UnicodeDecodeError:
+        return
     except ValidationError as exc:
         raise ArtifactStoreError(
             f"artifact data file {relative_path} contains invalid JSON"

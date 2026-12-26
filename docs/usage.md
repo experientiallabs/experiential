@@ -127,6 +127,14 @@ instructions, tools, context and flags for missing, truncated or redacted input.
 Missing inputs cannot be materialized. A final unanswered user message has its own
 request and no invented model call.
 
+Preparation stages traces on private temporary disk and verifies the saved import
+one trace at a time. Leave space for temporary files on the volume used by
+`TMPDIR`. The request index and serialized artifact still grow with the corpus.
+Repeated tool definitions share storage. The evidence reader resolves each
+input's ordered tool list, preserving changes between calls and the distinction
+between an omitted list and an empty one. When inspecting the underlying
+recording, use `trace.span_attributes(span)` to resolve shared attributes.
+
 The output artifact contains `prepared.json`, `report.json`, `source-records.jsonl`,
 `trace-map.jsonl` and `evidence.json`. The header binds the canonical import in
 `gateway/traffic.db` by identity and ordered-content digest. To move the result, write

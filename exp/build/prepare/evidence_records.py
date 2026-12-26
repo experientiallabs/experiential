@@ -59,13 +59,13 @@ class EvidenceTrace(ContractModel):
     span_ids: tuple[str, ...]
 
     @classmethod
-    def bind(cls, source_id: str, trace: Trace) -> Self:
+    def bind(cls, source_id: str, trace: Trace, *, digest: str | None = None) -> Self:
         """Bind the exact sanitized record and qualify its local trace identity."""
         return cls(
             trace_ref=stable_id("trace", [source_id, trace.trace_id]),
             source_id=source_id,
             trace_id=trace.trace_id,
-            trace_sha256=sha256_json(trace),
+            trace_sha256=digest if digest is not None else sha256_json(trace),
             span_ids=tuple(s.span_id for s in trace.spans),
         )
 
@@ -369,7 +369,22 @@ class PreparedEvidence(ContractModel):
                 raise ValueError("invalid evidence diagnostic source, prepare fresh evidence")
         if self.groups != request_groups(self.requests, self.calls, self.inputs):
             raise ValueError("leakage membership differs from evidence, prepare fresh evidence")
-        assert_secret_free(self)
+        for rows in (
+            self.traces,
+            self.histories,
+            self.requests,
+            self.calls,
+            self.groups,
+            self.issues,
+        ):
+            for row in rows:
+                assert_secret_free(row)
+        checked: set[int] = set()
+        for item in self.inputs:
+            assert_secret_free(item.model_dump(mode="json", exclude={"tools"}))
+            if id(item.tools) not in checked:
+                assert_secret_free(item.tools)
+                checked.add(id(item.tools))
         return self
 
     def verify_sources(self, sources: Iterable[EvidenceSource]) -> None:
