@@ -316,10 +316,7 @@ def _recorded_tools(world: GroundedEnvironment, member: RequestEvidence) -> tupl
     """Honor an explicit declaration, otherwise expose only tools this request used."""
     if member.input.tools is not None:
         tools = normalize_tools(member.input.tools)
-        if any(tool not in world.tools for tool in tools):
-            raise ValueError(
-                "Recorded tools differ from the world. Rebuild grounding for this family."
-            )
+        world.operations_for(tools)
         return tools
     observed = {action.name for call in member.calls for action in call.actions}
     tools = tuple(

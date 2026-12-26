@@ -7,8 +7,10 @@ from exp.build.analyze.errors.vocabulary import vocabulary
 from exp.build.analyze.tests.support import state_input
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes
 from exp.common.project.request_budget import validate_recorded_request
+from exp.runtime.gateway import decisions_contracts
 from exp.runtime.gateway.decisions_contracts import DecisionQuestion, DecisionRequest, NoulQuestion
 from exp.runtime.gateway.reservation_tokenizer import count_reservation_tokens
+from exp.runtime.models.gateway import GatewayModel
 
 
 @pytest.mark.parametrize("level", ["turn", "request"])
@@ -100,3 +102,27 @@ def test_oversized_requests_never_drop_actions_or_clip_instructions() -> None:
     assert canonical_json_bytes(timeline) == original
     with pytest.raises(ValueError, match="Unsafe"):
         window.intact({"api_key": "should-never-be-sent"})
+
+
+def test_decision_byte_limit_includes_spaces_between_elements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fitted packet must pass the same byte check as the complete decision body."""
+    monkeypatch.setattr(decisions_contracts, "MAX_DECISION_INPUT_BYTES", 9000)
+    pin = GatewayModel(
+        identity="decision",
+        kind="decision",
+        context_tokens=100000,
+        max_output_tokens=256,
+        input_usd_per_million=1,
+        output_usd_per_million=0,
+    )
+    questions = {"Q": "Did it work?"}
+    bank: dict[str, DecisionQuestion] = {"Q": NoulQuestion(instructions=questions["Q"])}
+    data: JsonObject = {"observation": {"result": [1] * 3000}}
+    with pytest.raises(ValueError):
+        DecisionRequest(state=data, questions=bank)
+    window = Window(pin, "clef", questions)
+    packet = window.fit_action(data)
+    assert packet and packet.shortened
+    DecisionRequest(state=packet.data, questions=bank)
