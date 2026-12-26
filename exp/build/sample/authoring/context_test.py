@@ -8,6 +8,7 @@ import pytest
 from exp.build.ground.contracts import GroundInput
 from exp.build.ground.review_test import _observed_project
 from exp.build.ground.service import execute_ground, load_grounding, plan_ground
+from exp.build.sample.authoring import context
 from exp.build.sample.authoring.batch import prepare, resolve_gateway
 from exp.build.sample.authoring.batch_test import project
 from exp.build.sample.authoring.context import (
@@ -21,7 +22,7 @@ from exp.build.sample.authoring.context import (
     response_format,
 )
 from exp.build.sample.authoring.contracts import Authoring
-from exp.build.sample.authoring.evidence import collect, recordings
+from exp.build.sample.authoring.evidence import Inventory, collect, recordings
 from exp.build.sample.authoring.evidence_test import action, source
 from exp.build.sample.contracts import SampleInput
 from exp.build.sample.engine import _project, actor_input, select_candidates
@@ -137,3 +138,52 @@ def test_undeclared_actions_cannot_grant_actor_tools(tmp_path: Path) -> None:
     assert not _project(world, member.model_copy(update={"input": empty})).usable
     actor = actor_input(empty, world)
     assert actor and not actor.tools
+
+
+def test_optional_read_overflow_does_not_reject_a_fitting_cutoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recheck the actual citation schema and remove low-priority reads after an underestimate."""
+    store, ref, settings = project(tmp_path)
+    reader = load_grounding(store, ref)
+    selection = select_candidates(reader, settings)
+    chosen = selection.candidates[0]
+    outcome = next(
+        o for o in reader.outcomes if o.environment and o.environment.ref == chosen.environment
+    )
+    data = recordings(reader, selection)
+
+    def overfill(payload: JsonObject, inventory: Inventory, budget: int) -> None:
+        """Force the estimate to miss the last read without depending on tokenizer details."""
+        payload["reads"] = {"E1": {"value": "small"}, "E2": {"value": "large " * budget}}
+
+    monkeypatch.setattr(context, "_fill", overfill)
+    config = Authoring(max_input_tokens=16384)
+    result = packet(chosen, data, outcome, config)
+    assert not result.exclusion and result.actor
+    assert result.payload["reads"] == {"E1": {"value": "small"}}
+    assert result.payload["U"] == list(result.actor.messages)
+    schema = author_schema(result.slots, result.payload)
+    assert b'"E2"' not in canonical_json_bytes(schema)
+    assert (
+        _tokens(result.payload)
+        + _tokens(schema)
+        + count_reservation_tokens(INSTRUCTIONS + REPAIR)
+        + 256
+        <= config.max_input_tokens
+    )
+
+
+def test_instructions_are_preserved_only_if_fully_textual(tmp_path: Path) -> None:
+    """Do not silently lose a diagram or malformed text inside the system instructions."""
+    store, ref, _ = project(tmp_path)
+    reader = load_grounding(store, ref)
+    (env,) = reader.usable_environments
+    world = reader.environment(env)
+    item = reader.sampling_evidence(env).requests[0].input
+    text: JsonObject = {"type": "text", "text": "Observe limits"}
+    for part in ({"type": "image", "content": "diagram"}, {"type": "text"}):
+        mixed = item.model_copy(update={"instructions": [text, part]})
+        assert actor_input(mixed, world) is None
+    actor = actor_input(item.model_copy(update={"instructions": [text]}), world)
+    assert actor and actor.messages[0] == {"role": "system", "content": "Observe limits"}

@@ -269,7 +269,7 @@ def _fill(payload: JsonObject, inventory: Inventory, budget: int) -> None:
         extra = _tokens(richer) - _tokens(row)
         if extra <= available:
             reads[key] = richer
-            available -= extra
+            available -= max(0, extra)
     # Spend remaining space on excerpts only after offering complete reads first.
     for key, row in rows.items():
         if reads[key] is not row or available < 128:
@@ -281,7 +281,34 @@ def _fill(payload: JsonObject, inventory: Inventory, budget: int) -> None:
             extra = _tokens(excerpt) - _tokens(row["preview"])
             if extra <= available:
                 row["preview"] = excerpt
-                available -= extra
+                available -= max(0, extra)
+
+
+def _fit_reads(payload: JsonObject, slots: int, budget: int) -> bool:
+    """Keep the largest fitting priority prefix, including the exact response schema."""
+    reads = payload["reads"]
+    assert isinstance(reads, dict)
+
+    def fits() -> bool:
+        """Measure the prompt and the schema containing only its remaining evidence IDs."""
+        return _tokens(payload) + _tokens(author_schema(slots, payload)) <= budget
+
+    if fits():
+        return True
+    entries = list(reads.items())
+    low, high = 0, len(entries)
+    payload["reads"] = {}
+    if not fits():
+        return False
+    while low + 1 < high:
+        mid = (low + high) // 2
+        payload["reads"] = dict(entries[:mid])
+        if fits():
+            low = mid
+        else:
+            high = mid
+    payload["reads"] = dict(entries[:low])
+    return True
 
 
 def packet(
@@ -365,7 +392,7 @@ def packet(
             payload["history"] = inventory.history[:1]
     _fill(payload, inventory, available)
     exclusion = None
-    if _tokens(payload) + _tokens(author_schema(slots, payload)) > budget:
+    if not _fit_reads(payload, slots, budget):
         exclusion = Decision(
             rejection="context_limit",
             reason="Required input exceeds the author context.",

@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from exp.build.analyze.inventory import Corpus
+from exp.build.analyze.inventory import Corpus, batch_calls
 from exp.build.prepare.evidence_records import (
     PreparedCall,
     PreparedInput,
@@ -16,9 +16,8 @@ from exp.build.prepare.evidence_records import (
 )
 from exp.common.core.artifacts import SECRET_REDACTION_PLACEHOLDER, JsonObject, JsonValue
 from exp.common.project.request_budget import has_duplicate_recorded_json_keys
-from exp.common.traces.ingest.vendor_observations import VendorToolCall, declared_tool_calls
+from exp.common.traces.ingest.vendor_observations import VendorToolCall
 from exp.common.traces.ingest.vendor_records import (
-    VendorTraceFormatError,
     message_role,
     message_text,
 )
@@ -92,11 +91,22 @@ def references(value: JsonValue, linked: set[str]) -> JsonValue:
     if isinstance(decoded, str):
         if len(decoded) <= 256:
             return decoded
+        # Plain IDs use the token set. Match richer references literally so
+        # punctuation in a path or version cannot change the expression.
+        literals = [
+            re.escape(v) for v in linked if v and not re.fullmatch(r"[\w-]+", v) and v in decoded
+        ]
+        extra = (
+            re.compile(r"(?<![\w./@+-])(?:" + "|".join(literals) + r")(?![\w-]|[./@+][\w-])")
+            if literals
+            else None
+        )
         return [
             line
             for line in decoded.splitlines()
             if _OUTCOME.search(line)
             or line.strip() in linked
+            or (extra and extra.search(line))
             or any(token in linked for token in re.findall(r"[\w-]+", line))
         ]
     return project(decoded, "")
@@ -113,19 +123,6 @@ def _answer(call: PreparedCall) -> str:
         for m in messages
         if isinstance(m, dict) and message_role(m) == "assistant"
     ).strip()
-
-
-def _batch_calls(message: JsonObject) -> dict[str, VendorToolCall | None]:
-    """Pair results only when an explicit call ID identifies one visible action."""
-    by_id: dict[str, VendorToolCall | None] = {}
-    try:
-        calls = declared_tool_calls(message)
-    except VendorTraceFormatError:
-        return {}
-    for call in calls:
-        if call.call_id:
-            by_id[call.call_id] = None if call.call_id in by_id else call
-    return by_id
 
 
 class _History:
@@ -159,7 +156,7 @@ class _History:
                 if text:
                     goals = [*goals, {"role": role, "text": text}]
             if role == "assistant":
-                calls = _batch_calls(msg)
+                calls = batch_calls(msg)
             elif role == "tool":
                 prev = entry.previous
                 if not prev or message_role(self.corpus.messages[prev].message) != "tool":
