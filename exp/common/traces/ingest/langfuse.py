@@ -30,6 +30,7 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_error_message,
     declared_model_identity,
     declared_tool_calls,
+    declared_tool_result_text,
     declared_usage,
 )
 from exp.common.traces.ingest.vendor_records import (
@@ -222,7 +223,7 @@ def _observation(
             request_text=request_text,
             tool_name=required_text(raw.get("name"), "Langfuse tool observation name"),
             tool_arguments=json_text(json_value(raw.get("input"))),
-            tool_message=declared_completion_text(json_value(raw.get("output"))),
+            tool_message=declared_tool_result_text(json_value(raw.get("output"))),
             failure_message=failure,
             extensions=extensions,
         )

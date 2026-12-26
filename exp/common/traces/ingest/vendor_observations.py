@@ -293,6 +293,25 @@ def _tool_call(raw_call: JsonObject) -> VendorToolCall:
     )
 
 
+def declared_tool_result_text(output: JsonValue | None) -> str:
+    """Keep structured tool results intact while unwrapping single-field envelopes.
+
+    Args:
+        output: Result recorded by the tool observation.
+
+    Returns:
+        Compact JSON for multi-field objects, or the text of a simple result.
+    """
+    if isinstance(output, dict):
+        if len(output) > 1:
+            return json_text(output)
+        for key in _NESTING_KEYS:
+            nested = output.get(key)
+            if isinstance(nested, dict):
+                return declared_tool_result_text(nested)
+    return declared_completion_text(output)
+
+
 def declared_completion_text(output: JsonValue | None) -> str:
     """Read visible assistant text from one declared model output.
 
