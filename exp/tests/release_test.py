@@ -2704,7 +2704,7 @@ def _installed_release_driver() -> None:
             )
             missing = "requires --traces" if stage in ("prepare", "run") else "requires --input"
             assert missing in result.stdout
-            free = stage in ("prepare", "run", "sample", "export")
+            free = stage in ("prepare", "run", "export")
             assert (
                 "Estimated cost: $0.000000" if free else "Estimated cost: unavailable"
             ) in result.stdout

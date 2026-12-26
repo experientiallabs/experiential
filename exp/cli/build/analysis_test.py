@@ -17,6 +17,7 @@ from exp.build.analyze import service
 from exp.build.analyze.artifacts import load_analyzed_corpus
 from exp.build.analyze.tests.support import tool
 from exp.build.prepare import service as preparation
+from exp.build.sample.authoring.contracts_test import proposal
 from exp.cli.app import app
 from exp.common.core.artifacts import ArtifactInput
 from exp.common.models import GatewayDeploymentCapabilities, GatewayTokenPrices, ModelCapabilities
@@ -30,13 +31,13 @@ from exp.runtime.gateway.tests.mandatory_guardrails_paths_test import _serving
 
 @contextmanager
 def native_models(root: Path, actions: list[str]) -> Iterator[tuple[str, str]]:
-    """Run a native gateway with controlled embedding responses."""
+    """Run a native gateway with controlled embedding and authoring responses."""
 
     class Provider(BaseHTTPRequestHandler):
         """Record native gateway dispatches and supply bounded evidence."""
 
         def do_POST(self) -> None:  # noqa: N802
-            """Serve local vectors for declared tools."""
+            """Serve local vectors and schema-constrained Sample decisions."""
             data = json.loads(self.rfile.read(int(self.headers["content-length"])))
             if self.path == "/v1/embeddings":
                 actions.append("embed")
@@ -51,6 +52,43 @@ def native_models(root: Path, actions: list[str]) -> Iterator[tuple[str, str]]:
                     }
                 ).encode()
                 media = "application/json"
+            elif self.path == "/v1/chat/completions":
+                actions.append("author")
+                assert data["response_format"]["json_schema"]["strict"] is True
+                base = {
+                    "id": "chatcmpl-author",
+                    "object": "chat.completion.chunk",
+                    "created": 1,
+                    "model": data["model"],
+                }
+                frames = [
+                    {
+                        **base,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "finish_reason": None,
+                                "delta": {
+                                    "role": "assistant",
+                                    "content": proposal().model_dump_json(),
+                                },
+                            }
+                        ],
+                    },
+                    {**base, "choices": [{"index": 0, "finish_reason": "stop", "delta": {}}]},
+                    {
+                        **base,
+                        "choices": [],
+                        "usage": {
+                            "prompt_tokens": 100,
+                            "completion_tokens": 30,
+                            "total_tokens": 130,
+                        },
+                    },
+                ]
+                raw = b"".join(f"data: {json.dumps(frame)}\n\n".encode() for frame in frames)
+                raw += b"data: [DONE]\n\n"
+                media = "text/event-stream"
             else:
                 self.send_error(404)
                 return

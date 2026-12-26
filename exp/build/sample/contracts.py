@@ -1,14 +1,21 @@
-"""Public inputs, immutable task definitions and readers for interactive sampling."""
+"""Selection policies and compact, evidence-bound candidate checkpoints."""
 
 from __future__ import annotations
 
 from typing import Annotated, Literal, Protocol, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from exp.build.base.contracts import BuildStage, StagePlan
 from exp.build.ground.contracts import EnvironmentRef, GroundedEnvironment
-from exp.build.sample.rubrics import Rubric, RubricCheck
+from exp.build.sample.authoring.contracts import (
+    Asset,
+    Authoring,
+    AuthoringReport,
+    AuthorPin,
+    Receipt,
+)
+from exp.build.sample.rubrics import Rubric
 from exp.common.core.artifacts import (
     ArtifactEnvelope,
     ArtifactId,
@@ -17,10 +24,11 @@ from exp.common.core.artifacts import (
     JsonObject,
     Sha256,
     assert_secret_free,
-    sha256_json,
-    stable_id,
 )
+from exp.common.models import ReasoningEffort
+from exp.runtime.models.gateway import GatewaySettings
 
+type Strategy = Literal["representative", "balanced", "state", "error", "skill"]
 type Feature = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_.-]{0,127}$")]
 type Partition = Literal["fit", "held_out"]
 
@@ -56,6 +64,81 @@ class ScoreFilter(ScoreKey):
         """Reject inverted score ranges before opening any project."""
         if self.maximum < self.minimum:
             raise ValueError("Set the maximum score at or above the minimum.")
+        return self
+
+
+class SampleInput(ContractModel):
+    """Select grounded candidates and author private tasks by default.
+
+    Attributes:
+        authoring: Task generation controls. Set None for free candidate selection.
+        gateway: Runtime connection and pins, excluded from saved selections.
+        max_usd: Optional cumulative generation cap, independent of selection identity.
+        strategy: Frequency-weighted draw, equal environment coverage or coverage
+            of positive state, confirmed errors or assessed skills.
+        focus: Optional subset of state, error or skill IDs. Match any listed ID.
+        turns: Auto suppresses recurring follow-up text across independent groups.
+            Other modes select opening requests, follow-ups or all turns explicitly.
+        partition: Restrict to the fixed fit or held-out groups, or include both.
+        seed: Reproducible selection seed. Changing it never changes partitions.
+        limit: Maximum candidates and accepted tasks per Ground family. Defaults
+            to one for automatic selection. Explicit request IDs bypass the cap.
+        max_attempts: Global cap on admission attempts, including failures.
+            An explicit allowance above the initial draw permits replacements.
+        required_count: Global minimum admitted count for publication, one by default.
+        environment_ids: Exact usable environment IDs, default all.
+        request_ids: Exact supported requests in order, bypassing automatic selection.
+        filters: All measurements must match on the same recording.
+        rank_by: Descending score with stable identity ties instead of a random draw.
+    """
+
+    authoring: Authoring | None = Field(default_factory=Authoring)
+    gateway: GatewaySettings = Field(default_factory=GatewaySettings, exclude=True)
+    max_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False, exclude=True)
+    strategy: Strategy = "representative"
+    focus: tuple[Feature, ...] = ()
+    turns: Literal["auto", "opening", "followup", "all"] = "auto"
+    partition: Literal["all", "fit", "held_out"] = "all"
+    seed: int = Field(default=0, ge=0, strict=True)
+    max_attempts: int | None = Field(default=None, gt=0, strict=True)
+    required_count: int | None = Field(default=None, gt=0, strict=True)
+    environment_ids: tuple[ArtifactId, ...] = ()
+    request_ids: tuple[ArtifactId, ...] = ()
+    limit: int | None = Field(
+        default_factory=lambda data: None if data.get("request_ids") else 1, gt=0, strict=True
+    )
+    filters: tuple[ScoreFilter, ...] = ()
+    rank_by: ScoreKey | None = None
+
+    @model_validator(mode="after")
+    def _selection(self) -> Self:
+        """Require one unambiguous selection order and reachable count bounds."""
+        if any(
+            len(ids) != len(set(ids))
+            for ids in (self.request_ids, self.environment_ids, self.focus)
+        ):
+            raise ValueError("Choose unique request, environment and focus IDs.")
+        if self.request_ids and (
+            self.limit
+            or self.max_attempts
+            or self.filters
+            or self.rank_by
+            or self.strategy != "representative"
+            or self.turns != "auto"
+        ):
+            raise ValueError("Choose either explicit requests or automatic sampling.")
+        if self.focus and self.strategy not in ("state", "error", "skill"):
+            raise ValueError("Use focus with the state, error or skill strategy.")
+        if self.rank_by and self.strategy != "representative":
+            raise ValueError("Choose either rank_by or a coverage strategy.")
+        if self.limit and self.max_attempts and self.max_attempts < self.limit:
+            raise ValueError("Set max_attempts at least as high as limit.")
+        bound = self.max_attempts or len(self.request_ids)
+        if bound and self.required_count and self.required_count > bound:
+            raise ValueError("Reduce required_count to fit the selection.")
+        if not self.authoring and (self.max_usd is not None or self.gateway != GatewaySettings()):
+            raise ValueError("Configure an authoring model before setting a gateway or cost cap.")
+        assert_secret_free(self)
         return self
 
 
@@ -102,6 +185,109 @@ class Candidate(Recording):
     signals: tuple[Feature, ...]
 
 
+class SampleReport(ContractModel):
+    """Content-free selection funnel measured in requests and distinct inputs.
+
+    Attributes:
+        strategy: Selection policy requested by the caller.
+        requests: Supported requests across selected environments before filtering.
+        skipped: Counts by mutually exclusive exclusion reason before admission.
+        eligible: Distinct automatic candidates or explicitly requested recordings.
+        attempted: Candidates checked for usable initiating inputs.
+        rejected: Attempted candidates with incomplete or unusable inputs.
+        selected: Number of candidates retained.
+        shortfall: Unfilled candidate slots summed across the scoped Ground families.
+        environments: Selected counts by environment.
+        partitions: Selected counts by leakage partition.
+        coverage: Counts for the state, skill or error IDs targeted by the strategy.
+        spent_usd: Local selection never calls a provider.
+    """
+
+    strategy: Strategy
+    requests: int = Field(ge=0)
+    skipped: dict[str, int]
+    eligible: int = Field(ge=0)
+    attempted: int = Field(ge=0)
+    rejected: int = Field(ge=0)
+    selected: int = Field(ge=0)
+    shortfall: int = Field(ge=0)
+    environments: dict[ArtifactId, int]
+    partitions: dict[Partition, int]
+    coverage: dict[Feature, int]
+    spent_usd: Literal[0] = 0
+
+
+class Selection(ContractModel):
+    """Ordered candidate inventory without copied transcripts or task definitions.
+
+    Attributes:
+        ground_checkpoint: Exact predecessor containing private source evidence.
+        settings: Complete deterministic selection policy.
+        candidates: Approved cutoffs in the order selected.
+        rejected_ids: Attempted cutoffs excluded by local validation.
+        report: Selection and coverage totals.
+    """
+
+    ground_checkpoint: ArtifactInput
+    settings: SampleInput
+    candidates: tuple[Candidate, ...]
+    rejected_ids: tuple[ArtifactId, ...]
+    report: SampleReport
+
+
+class SamplePreview(ContractModel):
+    """Exact local selection before publication.
+
+    Attributes:
+        upstream: Verified Ground checkpoint.
+        output_id: Deterministic result ID.
+        checkpoint: Existing completion when available.
+        selection_sha256: Digest of the ordered candidates, settings and report.
+        report: Counts for the requested selection.
+        blockers: Reasons the preview cannot be published.
+        calls: Remaining author calls including possible repairs and replacements.
+        estimated_cost_usd: Maximum additional authorized cost.
+        ceiling_usd: Cumulative operation allowance.
+        accounted_usd: Previously settled charges for this operation.
+        author_model: Generation alias, absent for selection alone.
+        author_reasoning_effort: Requested effort, or None for the deployment setting.
+        author_input_tokens: Prompt ceiling including the schema, zero for local selection.
+        author_completion_tokens: Joint reasoning and JSON limit, zero for local selection.
+    """
+
+    upstream: ArtifactInput
+    output_id: ArtifactId
+    checkpoint: ArtifactInput | None
+    selection_sha256: Sha256
+    report: SampleReport
+    blockers: tuple[str, ...]
+    calls: int = 0
+    estimated_cost_usd: float = 0
+    ceiling_usd: float = 0
+    accounted_usd: float = 0
+    author_model: str | None = None
+    author_reasoning_effort: ReasoningEffort | None = None
+    author_input_tokens: int = Field(default=0, ge=0)
+    author_completion_tokens: int = Field(default=0, ge=0)
+
+
+class SamplePlan(StagePlan):
+    """Bind the exact selection to pipeline preflight.
+
+    Attributes:
+        stage: Always Sample.
+        preview: Exact coverage and candidate digest.
+    """
+
+    stage: Literal[BuildStage.SAMPLE] = BuildStage.SAMPLE
+    preview: SamplePreview
+
+    @property
+    def planned_output_id(self) -> str:
+        """Return the exact output for the authorized selection."""
+        return self.preview.output_id
+
+
 class EpisodeDefinition(ContractModel):
     """Bound one actor attempt using sequential tool calls and a final answer.
 
@@ -112,102 +298,6 @@ class EpisodeDefinition(ContractModel):
 
     max_turns: int = Field(default=12, gt=0, strict=True)
     max_actions: int = Field(default=16, gt=0, strict=True)
-
-
-class TaskInput(ContractModel):
-    """A caller-provided interactive task or explicit variation.
-
-    Attributes:
-        task_id: Caller-assigned stable identity, unique within the suite.
-        environment_id: Exact world within the selected grounding checkpoint.
-        request: Visible initiating user turn.
-        kind: Origin of the supplied example. A derived task requires a parent.
-        parent_request_id: Supported request providing lineage for a derived task.
-        title: Optional actor-visible title.
-        history: Ordered visible messages before the new user turn.
-        initial_state: Concrete private starting facts for the attempt.
-        policy: Private world guidelines, separate from the actor instructions.
-        permissions: Task-specific permissions interpreted by the simulator.
-        goal: Private objective, defaulting to the request.
-        rubric: Supplied effective task checks or the local baseline when omitted.
-    """
-
-    task_id: ArtifactId
-    environment_id: ArtifactId
-    request: str = Field(min_length=1, repr=False)
-    kind: Literal["authored", "synthetic", "derived"] = "authored"
-    parent_request_id: ArtifactId | None = None
-    title: str | None = Field(default=None, min_length=1)
-    history: tuple[JsonObject, ...] = Field(default=(), repr=False)
-    initial_state: JsonObject = Field(default_factory=dict, repr=False)
-    policy: JsonObject = Field(default_factory=dict, repr=False)
-    permissions: JsonObject = Field(default_factory=dict, repr=False)
-    goal: str | None = Field(default=None, min_length=1, repr=False)
-    rubric: Rubric | None = Field(default=None, repr=False)
-
-    @model_validator(mode="after")
-    def _check_origin(self) -> Self:
-        """Keep parent linkage explicit and refuse empty visible or private goals."""
-        if (self.kind == "derived") != (self.parent_request_id is not None):
-            raise ValueError("Supply parent_request_id exactly for a derived task.")
-        if not self.request.strip() or not (self.goal or self.request).strip():
-            raise ValueError("Supply nonblank task text and goal.")
-        return self
-
-
-class SampleInput(EpisodeDefinition):
-    """Local, deterministic selection policy applied to approved grounding members.
-
-    Attributes:
-        seed: Seed for sampling without replacement. Defaults to zero.
-        limit: Maximum recorded requests across the selected worlds.
-        required_count: Optional minimum number of active tasks after admission.
-        environment_ids: Unique selected environment IDs, all usable worlds by default.
-        request_ids: Exact recorded selection in supplied order, exclusive with queries.
-        filters: Predicates that must all match. Missing values never match.
-        rank_by: Optional descending score ranking with stable identity tie breaking.
-        include_recorded: Whether to include recorded tasks in addition to supplied tasks.
-        recorded_rubrics: Optional task-specific checks by exact supported request ID.
-        authored: Explicit authored, generated or derived cases in supplied order.
-        shared_checks: Checks prepended to every task's effective rubric.
-        instructions: Optional shared grading guidance.
-    """
-
-    seed: int = Field(default=0, strict=True)
-    limit: int | None = Field(default=None, gt=0, strict=True)
-    required_count: int | None = Field(default=None, gt=0, strict=True)
-    environment_ids: tuple[ArtifactId, ...] = ()
-    request_ids: tuple[ArtifactId, ...] = ()
-    filters: tuple[ScoreFilter, ...] = ()
-    rank_by: ScoreKey | None = None
-    include_recorded: bool = True
-    recorded_rubrics: dict[ArtifactId, Rubric] = Field(default_factory=dict, repr=False)
-    authored: tuple[TaskInput, ...] = Field(default=(), repr=False)
-    shared_checks: tuple[RubricCheck, ...] = Field(default=(), repr=False)
-    instructions: str | None = Field(default=None, min_length=1, repr=False)
-
-    @model_validator(mode="after")
-    def _unambiguous(self) -> Self:
-        """Reject contradictory sources and ambiguous identity selections."""
-        selections = (
-            self.environment_ids,
-            self.request_ids,
-            tuple(t.task_id for t in self.authored),
-            tuple(check.check_id for check in self.shared_checks),
-        )
-        if any(len(ids) != len(set(ids)) for ids in selections):
-            raise ValueError("Select unique environment, request, task and check IDs.")
-        query = self.filters or self.rank_by or self.limit
-        if self.request_ids and query:
-            raise ValueError("Choose either explicit request IDs or a score or limit query.")
-        if not self.include_recorded and (
-            query or self.request_ids or self.recorded_rubrics or not self.authored
-        ):
-            raise ValueError(
-                "For authored-only sampling, provide cases and omit recorded selectors."
-            )
-        assert_secret_free(self)
-        return self
 
 
 class TaskRef(ContractModel):
@@ -336,25 +426,6 @@ class TaskDefinition(ContractModel):
         return self.origin.kind
 
 
-class FrozenTask(TaskDefinition):
-    """One stored task with a lightweight world reference.
-
-    Attributes:
-        task_id: Logical identity stable across revisions of the same intent.
-        environment: Exact world pin.
-        initialization: Per-attempt initialization facts.
-    """
-
-    task_id: ArtifactId
-    environment: EnvironmentRef
-    initialization: InitialConditions = Field(repr=False)
-
-    @property
-    def ref(self) -> TaskRef:
-        """Bind the world and effective task independently of other selected tasks."""
-        return TaskRef(task_id=self.task_id, revision=sha256_json(self))
-
-
 class ResolvedTask(TaskDefinition):
     """A trusted caller's complete task, including private evidence.
 
@@ -369,139 +440,8 @@ class ResolvedTask(TaskDefinition):
     weight: float = Field(gt=0, allow_inf_nan=False)
 
 
-class CandidateOutcome(ContractModel):
-    """Admission decision for one selected candidate.
-
-    Attributes:
-        candidate_id: Source request ID or supplied task ID.
-        environment: Exact environment revision.
-        task: Frozen task reference on success.
-        reason: Content-free disposition or exclusion reason.
-    """
-
-    candidate_id: ArtifactId
-    environment: EnvironmentRef
-    task: TaskRef | None
-    reason: str = Field(min_length=1)
-
-
-class SampleReport(ContractModel):
-    """Content-free coverage summary of a deterministic local build.
-
-    Attributes:
-        requests: Supported requests before selection.
-        tasks: Total admitted tasks.
-        excluded: Selected cases that could not be admitted.
-        shortfall: Recorded selection shortfall against the requested limit.
-        environments: Admitted counts per world ID.
-        origins: Admitted counts by source kind.
-        spent_usd: Local construction is free.
-    """
-
-    requests: int = Field(ge=0)
-    tasks: int = Field(ge=0)
-    excluded: int = Field(ge=0)
-    shortfall: int = Field(ge=0)
-    environments: dict[ArtifactId, int]
-    origins: dict[str, int]
-    spent_usd: Literal[0] = 0
-
-
-class InteractiveSuite(ContractModel):
-    """Ordered task bindings without duplicating each world's private resources.
-
-    Attributes:
-        ground_checkpoint: Exact grounding predecessor.
-        settings: Selection policy and explicitly supplied cases.
-        tasks: Admitted tasks in suite order.
-        outcomes: All selected candidate dispositions.
-        report: Content-free coverage and admission counts.
-    """
-
-    ground_checkpoint: ArtifactInput
-    settings: SampleInput = Field(repr=False)
-    tasks: tuple[FrozenTask, ...] = Field(min_length=1, repr=False)
-    outcomes: tuple[CandidateOutcome, ...]
-    report: SampleReport
-
-    @property
-    def suite_ref(self) -> SuiteRef:
-        """Bind the entire ordered selection and its effective policy."""
-        return SuiteRef(
-            suite_id=stable_id("suite", [t.task_id for t in self.tasks]),
-            revision=sha256_json(self),
-        )
-
-
-class SampleResult(ArtifactEnvelope):
-    """Durable interactive domain output.
-
-    Attributes:
-        schema_version: Closed sampling output schema.
-        suite: Ordered tasks and their verified predecessor.
-    """
-
-    schema_version: Literal[1] = 1
-    suite: InteractiveSuite = Field(repr=False)
-
-
-class SamplePreview(ContractModel):
-    """Local cost and coverage estimate for an exact selection.
-
-    Attributes:
-        upstream: Exact predecessor.
-        output_id: Planned immutable domain output identity.
-        checkpoint: Verified exact completion, when available.
-        suite_ref: Content digest and logical suite identity.
-        report: Selection and admission inventory.
-    """
-
-    upstream: ArtifactInput
-    output_id: ArtifactId
-    checkpoint: ArtifactInput | None
-    suite_ref: SuiteRef
-    report: SampleReport
-
-    @property
-    def requests(self) -> int:
-        """Return the eligible input size."""
-        return self.report.requests
-
-    @property
-    def tasks(self) -> int:
-        """Return the admitted task count."""
-        return self.report.tasks
-
-    @property
-    def excluded(self) -> int:
-        """Return the number of omitted selected candidates."""
-        return self.report.excluded
-
-
-class SamplePlan(StagePlan):
-    """Preview with an exact task inventory.
-
-    Attributes:
-        stage: Always sampling.
-        preview: Source identity and task coverage.
-    """
-
-    stage: Literal[BuildStage.SAMPLE] = BuildStage.SAMPLE
-    preview: SamplePreview
-
-    @property
-    def planned_output_id(self) -> str:
-        """Return the separately identified domain output."""
-        return self.preview.output_id
-
-
 class Suite(Protocol):
-    """Read exact, verified interactive task definitions without model access."""
-
-    @property
-    def checkpoint(self) -> ArtifactInput:
-        """Return the immutable completed sampling reference."""
-        ...
+    """Minimum contract for packaging runnable tasks."""
 
     @property
     def suite_ref(self) -> SuiteRef:
@@ -513,16 +453,54 @@ class Suite(Protocol):
         """Return active task references in stable suite order."""
         ...
 
-    @property
-    def outcomes(self) -> tuple[CandidateOutcome, ...]:
-        """Return all candidate dispositions."""
-        ...
-
-    @property
-    def report(self) -> SampleReport:
-        """Return the validated inventory."""
-        ...
-
     def resolve(self, ref: TaskRef) -> ResolvedTask:
         """Resolve exact task content or raise ValueError on any identity mismatch."""
         ...
+
+
+class FrozenTask(TaskDefinition):
+    """Private per-task bindings without repeated world definitions or payloads.
+
+    Attributes:
+        environment: Verified Ground definition.
+        initialization: Private startup facts, policy and task permissions.
+        assets: Reference labels mapped to reusable initial observations.
+        ref: Immutable identity of the bound definition.
+    """
+
+    environment: EnvironmentRef
+    initialization: InitialConditions = Field(repr=False)
+    assets: dict[str, Asset] = Field(repr=False)
+    ref: TaskRef
+
+
+class AuthoredSuite(ContractModel):
+    """Frozen output of task authoring, reproducible without gateway access.
+
+    Attributes:
+        pin: Gateway deployment and pricing used for this run.
+        receipts: Ordered decisions, including explicit rejections.
+        tasks: Admitted task definitions in selection order.
+        payloads: Deduplicated exact initial values referenced by the tasks.
+        report: Admission and metering totals.
+    """
+
+    pin: AuthorPin
+    receipts: tuple[Receipt, ...] = Field(repr=False)
+    tasks: tuple[FrozenTask, ...] = Field(repr=False)
+    payloads: dict[Sha256, JsonValue] = Field(repr=False)
+    report: AuthoringReport
+
+
+class SampleResult(ArtifactEnvelope):
+    """Exact selection and optional generated tasks.
+
+    Attributes:
+        schema_version: Closed Sample output format.
+        selection: Ordered candidate pool and its verified Ground predecessor.
+        authored: Private task assets for a paid authoring build.
+    """
+
+    schema_version: Literal[3] = 3
+    selection: Selection
+    authored: AuthoredSuite | None = Field(default=None, repr=False)

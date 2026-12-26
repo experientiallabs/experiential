@@ -19,7 +19,7 @@ from exp.build.export.service import load_export
 from exp.build.ground.contracts import GroundInput, GroundPlan
 from exp.build.ground.service import load_grounding
 from exp.build.sample.contracts import SampleInput, SamplePlan
-from exp.build.sample.service import load_suite
+from exp.build.sample.service import load_sample, sampling_session
 from exp.build.service import execute_build, plan_build
 from exp.cli.build.analysis import checkpoint_reference, render_analysis_preview
 from exp.cli.build.analysis_settings import analysis_settings
@@ -42,7 +42,7 @@ class _Configuration(ContractModel):
     Attributes:
         analyze: Tool and state clustering with actor checks.
         ground: Optional simulator and fidelity controls.
-        sample: Optional request selection and rubric settings.
+        sample: Candidate selection and private task authoring settings.
         export: Optional exact package selection.
     """
 
@@ -65,6 +65,11 @@ def _configuration(
     seed: int | None,
     limit: int | None,
     max_usd: float | None,
+    author_model: str | Literal[False] | None = None,
+    strategy: str | None = None,
+    turns: str | None = None,
+    partition: str | None = None,
+    focus: list[str] | None = None,
 ) -> _Configuration:
     """Parse one stage table or a complete run document before opening a project."""
     try:
@@ -77,6 +82,16 @@ def _configuration(
         if not isinstance(data["analyze"], dict):
             raise ValueError("Use an [analyze] table in the build configuration.")
         data["analyze"] = analysis_settings(data["analyze"], {}, config_path=path)
+    if command == "sample" and author_model is not None:
+        if author_model is False:
+            data["authoring"] = False
+        else:
+            section = data.get("authoring", {})
+            if section is False:
+                section = {}
+            if not isinstance(section, dict):
+                raise ValueError("Use an [authoring] table in the sampling configuration.")
+            data["authoring"] = {**section, "model": author_model}
     if command != "run":
         for key, value in (
             ("simulator_model", simulator_model),
@@ -87,15 +102,21 @@ def _configuration(
             ("family_ids", family_ids),
             ("seed", seed),
             ("limit", limit),
+            ("strategy", strategy),
+            ("turns", turns),
+            ("partition", partition),
+            ("focus", focus),
             ("max_usd", max_usd),
         ):
             if value is not None:
                 data[key] = value
         data = {command: data}
     try:
-        ground = data.get("ground")
-        if isinstance(ground, dict) and ground.get("compiler_model") is False:
-            ground["compiler_model"] = None
+        # TOML has no null value. False explicitly disables these paid steps.
+        for stage, option in (("ground", "compiler_model"), ("sample", "authoring")):
+            section = data.get(stage)
+            if isinstance(section, dict) and section.get(option) is False:
+                section[option] = None
         return _Configuration.model_validate(data)
     except ValidationError as exc:
         detail = exc.errors(include_input=False, include_context=False, include_url=False)[0]
@@ -147,10 +168,46 @@ def _details(plan: StagePlan, *, verbose: bool) -> None:
                     )
                 )
     elif isinstance(plan, SamplePlan):
+        if plan.preview.author_model:
+            _console.print(
+                Text(
+                    f"Author: {plan.preview.author_model}   Max new calls: {plan.preview.calls}   "
+                    f"Additional cap: ${plan.preview.estimated_cost_usd:.6f}"
+                )
+            )
+            effort = plan.preview.author_reasoning_effort or "deployment default"
+            _console.print(
+                Text(
+                    f"Author reasoning: {effort}   "
+                    f"Input limit: {plan.preview.author_input_tokens} tokens   "
+                    f"Completion limit: {plan.preview.author_completion_tokens} tokens "
+                    "including reasoning"
+                )
+            )
+            if plan.preview.calls:
+                if effort == "high":
+                    _console.print(
+                        "For long calls on a local gateway, use exp run --request-timeout 1800."
+                    )
+                _console.print(
+                    "The author receives sanitized request text, tools and private observations."
+                )
         s = plan.preview.report
         _console.print(
-            Text(f"Tasks: {s.tasks}   Excluded: {s.excluded}   Shortfall: {s.shortfall}")
+            Text(
+                f"Strategy: {s.strategy}   Eligible: {s.eligible}   Candidates: {s.selected}   "
+                f"Rejected: {s.rejected}   Shortfall: {s.shortfall}"
+            )
         )
+        if verbose:
+            for title, counts in (
+                ("Skipped", s.skipped),
+                ("Environment", s.environments),
+                ("Partition", s.partitions),
+                ("Coverage", s.coverage),
+            ):
+                for key, count in sorted(counts.items()):
+                    _console.print(Text(f"  {title} {key}: {count}"))
     elif isinstance(plan, ExportPlan):
         e = plan.preview
         _console.print(
@@ -203,12 +260,33 @@ def _receipt(
                 _console.print(Text(f"  World: {world.environment_id}@{world.revision}"))
         report = g
     elif stage == BuildStage.SAMPLE:
-        suite = load_suite(store, reference)
-        _console.print(Text(f"Tasks: {suite.report.tasks}   Excluded: {suite.report.excluded}"))
-        if verbose:
-            for ref in suite.task_refs:
-                _console.print(Text(f"  {ref.task_id}@{ref.revision}"))
-        report = suite.report
+        sample = load_sample(store, reference)
+        if sample.authored:
+            report = sample.authored.report
+            _console.print(
+                Text(
+                    f"Authored {report.accepted} tasks from {report.attempted} candidates. "
+                    f"Private assets: {report.assets}"
+                )
+            )
+            for reason, count in report.rejected.items():
+                _console.print(Text(f"  Excluded {reason}: {count}"))
+            if verbose:
+                for task in sample.authored.tasks:
+                    _console.print(Text(f"  {task.ref.task_id}@{task.ref.revision}"))
+        else:
+            report = sample.selection.report
+            _console.print(
+                Text(f"Selected {report.selected} candidates for authoring. No tasks generated.")
+            )
+            if verbose:
+                for candidate in sample.selection.candidates:
+                    _console.print(
+                        Text(
+                            f"  {candidate.request_id}  {candidate.partition}  "
+                            f"{len(candidate.other_recordings) + 1} recording(s)"
+                        )
+                    )
     else:
         dataset = load_export(store, reference)
         _console.print(
@@ -250,6 +328,11 @@ def dispatch_workflow(
     family_ids: list[str] | None = None,
     seed: int | None = None,
     limit: int | None = None,
+    author_model: str | Literal[False] | None = None,
+    strategy: str | None = None,
+    turns: str | None = None,
+    partition: str | None = None,
+    focus: list[str] | None = None,
     max_usd: float | None = None,
     yes: bool = False,
     verbose: bool = False,
@@ -260,8 +343,11 @@ def dispatch_workflow(
 ) -> None:
     """Bind one command, authorize each exact paid plan and report durable checkpoints."""
     stage = None if command == "run" else BuildStage(command)
-    with usage_error(
-        ValueError, ArtifactStoreError, ProjectStoreError, TraceStoreError, FileLockTimeout
+    with (
+        sampling_session(),
+        usage_error(
+            ValueError, ArtifactStoreError, ProjectStoreError, TraceStoreError, FileLockTimeout
+        ),
     ):
         try:
             store = ProjectStore(root, project)
@@ -301,6 +387,11 @@ def dispatch_workflow(
                             review_mode,
                             seed,
                             limit,
+                            author_model,
+                            strategy,
+                            turns,
+                            partition,
+                            focus,
                             max_usd,
                         )
                     )
@@ -340,6 +431,11 @@ def dispatch_workflow(
                     family_ids=family_ids or None,
                     seed=seed,
                     limit=limit,
+                    author_model=author_model,
+                    strategy=strategy,
+                    turns=turns,
+                    partition=partition,
+                    focus=focus,
                     max_usd=max_usd,
                 )
                 if dry_run:

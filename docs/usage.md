@@ -29,17 +29,17 @@ The root surface is deliberately small:
 ## Staged environment build
 
 `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
-Preparation is deterministic and provider-free. Analysis uses the Experiential gateway.
-The default grounding, sampling and packaging steps run locally. Optional grounding
-probes and actual Harbor trials can incur inference charges.
+Preparation is deterministic and provider-free. Export runs locally. Analyze, Ground and
+Sample use the Experiential gateway by default. Preview costs with `--dry-run` and set a
+per-family Sample limit to bound task generation. Harbor trials incur separate charges.
 
 | Command | Purpose and saved output |
 | --- | --- |
 | `exp build prepare PROJECT --traces FILE --source FORMAT` | Prepare one or more local exports and save one verified corpus and checkpoint. |
 | `exp build analyze PROJECT --input PREPARE_CHECKPOINT` | Group requests by tools and state components. Save family memberships, unassigned requests, actor incident evidence, a report and an exact checkpoint. |
 | `exp build ground PROJECT --input ANALYZE_CHECKPOINT` | Build a private LLM simulator for each selected approved family. |
-| `exp build sample PROJECT --input GROUND_CHECKPOINT` | Select supported requests and freeze task inputs, episodes and rubrics. |
-| `exp build export PROJECT --input SAMPLE_CHECKPOINT` | Materialize a private Harbor dataset and optionally a ZIP. |
+| `exp build sample PROJECT --input GROUND_CHECKPOINT` | Select candidates and freeze private tasks and rubrics. Use `--selection-only` for local selection. |
+| `exp build export PROJECT --input SAMPLE_CHECKPOINT` | Package an authored selection as a private Harbor dataset or ZIP. |
 | `exp build run PROJECT --traces FILE --source FORMAT` | Plan all stages, then authorize paid work as its inputs resolve. Use `--input CHECKPOINT` instead of traces to resume after a saved stage. |
 
 Every command accepts `--root ROOT` and `--dry-run`. The file adapters are
@@ -330,39 +330,22 @@ leakage groups before computing positive, negative and unknown counts and
 mean probability. Counts are per request. Unscored requests contribute to
 `requests` but never to `scored` or the mean. Disabled scoring gives `None`.
 
-### Continue from analysis through Harbor
+### Continue from analysis through task authoring
 
-Each command accepts the exact preceding checkpoint ID, optionally pinned as
-`ID@SHA256`. To finish a saved analysis in a single invocation, use the same
-project and root as the source checkpoint.
-
-```bash
-exp build run support-agent --input "$ANALYZE_CHECKPOINT" --dry-run
-exp build run support-agent --input "$ANALYZE_CHECKPOINT" \
-  --out ./private-dataset --archive ./private-tasks.zip
-```
-
-Alternatively, inspect and control each stage independently. Grounding defaults
-to `deepseek-v4.1-flash-1214` for the simulator and optional replay
-review. Use `--simulator-model` to override it independently of analysis.
-Sampling and export preserve this selection. The verifier uses the same simulator
-to grade the trial, so it needs access to that alias. Choose the actor at trial time.
+Use the same project and root as the source checkpoint. Each stage accepts
+the exact preceding checkpoint ID, optionally pinned as `ID@SHA256`.
+Ground compilation, Sample authoring, simulation and final grading default to
+`deepseek-v4.1-flash-1214`. Configure that priced chat alias with
+structured output support. Use `--simulator-model` to change the simulator,
+its final grader and optional review. Export requires authored tasks.
 
 ```bash
-exp build ground support-agent --input "$ANALYZE_CHECKPOINT" \
-  --review-mode disabled --verbose
-exp build sample support-agent --input "$GROUND_CHECKPOINT" --limit 10 --seed 42
-exp build export support-agent --input "$SAMPLE_CHECKPOINT" \
-  --out ./private-selection --bundle-out ./private-build.json
-exp build export restored --restore ./private-build.json --out ./restored-selection
+exp build ground support-agent --input "$ANALYZE_CHECKPOINT" --review-mode disabled --verbose
+exp build sample support-agent --input "$GROUND_CHECKPOINT" --strategy balanced --limit 10 --seed 42
 ```
 
-Each step reports its checkpoint and a local report. The default export directory
-is beneath the project's runtime directory. Use a new or identical destination.
-The ZIP has one directory per task and a manifest at its root. A checkpoint bundle
-includes the full authorized upstream evidence. Restrict access to every output,
-including the ZIP and verifier files. Anyone who can read the package can see
-private grading and simulation data.
+Each stage prints its checkpoint and a local report. Sample supports `--bundle-out FILE` and
+`--restore FILE`. The private bundle includes full upstream evidence, even for a small selection.
 
 **Grounding.** Ground builds one private simulator specification per
 selected family. Select a subset with repeated `--family ID`. It uses the exact
@@ -463,40 +446,84 @@ Use `--dry-run --verbose` and `--max-usd` to inspect scope and limit spend.
 For strict deployment identity, supply a pinned simulator in the ground gateway
 model table. An unpinned alias with review disabled relies on the job's gateway.
 
-**Sampling.** By default each supported record produces a task using its
-observed cutoff, available actions, private evidence and template checks.
-Use a stage TOML file via `--config` for exact selections, feature or error
-filters, supplied cases and custom rubrics. Task-specific deciding checks
-are recommended before training. Inspect the actual examples and task inputs.
-Generation of new scenarios by a model and automatic calibration are outside
-this baseline.
+**Sampling.** Sample selects and authors up to one task per family by default. Use
+`--limit N` or set `limit = N` under `[sample]` to change this cap. Preview with `--dry-run --verbose`.
+Standalone `--selection-only` or `authoring = false` stops before authoring. Export needs authored tasks.
 
-For a whole run, put each stage's options under its own table. For an individual
-command omit the corresponding outer table. The following example uses
-configured local gateway aliases for analysis.
+| `--strategy` | How Sample selects candidates |
+| --- | --- |
+| `representative` | Default. Shuffle recordings before deduplication so frequent inputs have more chances to appear early. |
+| `balanced` | Favor the least represented usable environments. |
+| `state` | Cover positive Analyze tags, including mechanics when scored. |
+| `error` | Cover confirmed local incidents and request-level conflict verdicts. Tool failures alone do not qualify. |
+| `skill` | Cover handled and conflicting skills from Analyze decision checks. |
 
-```toml
-[analyze]
-max_usd = 10.0
+For state, error or skill, repeat `--focus ID` to target any listed ID. Matches count toward all targeted labels.
 
-[analyze.tools]
-model = "text-embedding-3-small"
-
-[ground]
-simulator_model = "deepseek-v4.1-flash-1214"
-review_mode = "disabled"
-
-[sample]
-limit = 10
-seed = 42
-max_turns = 12
-max_actions = 16
+```bash
+exp build sample support-agent --input "$GROUND_CHECKPOINT" --strategy state --focus ROW --focus GRANT --limit 20
+exp build sample support-agent --input "$GROUND_CHECKPOINT" --strategy skill --focus RECOVERY --partition held_out
 ```
 
-Use `exp build run support-agent --traces traces.jsonl --source chat-json --config run.toml`
-for the entire build. A preview marks estimates pending where the preceding
-evidence is unknown. Completed checkpoints remain usable after a later refusal
-or interruption. Run the same settings to reuse matching outputs.
+Sample groups identical initiating inputs, histories and tools, retaining links to other recordings.
+The seeded draw favors independent groups. `--turns auto` skips follow-ups repeating the same
+text across three or more leakage groups. Override with `opening`, `followup` or `all`.
+Choose `--partition fit`, `held_out` or `all` (default). A fixed hash reserves about one fifth of
+groups for held-out across seeds and environments. Ground may already have used these recordings.
+
+Use `--config FILE` for optional `environment_ids`, exact ordered `request_ids`,
+`max_attempts`, `required_count`, `[[filters]]` and descending `[rank_by]`.
+Explicit requests bypass the family cap and deduplication and must fit the selected split.
+Ranking replaces the random draw. Missing scores cannot qualify. All filters
+must match the same recording. Capability and signal presence score zero or one,
+confirmed incidents score 0.5, and `state`, `applies`, `conflict` and `handled`
+use the saved raw probabilities. For example, to inspect failed operations,
+
+```toml
+limit = 20
+seed = 42
+
+[[filters]]
+kind = "signal"
+key = "failed_tool"
+minimum = 1.0
+```
+
+Use `exp.build.sample.service.load_candidates(store, checkpoint)` for candidate IDs and coverage.
+
+**Authoring.** Use `--author-model` to select another alias supporting strict JSON Schema.
+The author receives sanitized messages, tools and private observations that may contain personal data.
+
+```bash
+exp build sample support-agent --input "$GROUND_CHECKPOINT" --config sample.toml --dry-run
+exp build sample support-agent --input "$GROUND_CHECKPOINT" --config sample.toml --max-usd 2
+exp build export support-agent --input "$SAMPLE_CHECKPOINT" --out ./private-tasks
+```
+
+```toml
+limit = 10
+max_attempts = 15
+required_count = 5
+[authoring]
+model = "deepseek-v4.1-flash-1214"
+max_input_tokens = 524288
+max_output_tokens = 327680
+reasoning_effort = "high"
+max_repairs = 1
+```
+
+The default author uses high reasoning. Other aliases use their own effort unless overridden.
+The limits above are defaults. Reasoning and JSON share the output allowance. Smaller deployments
+reduce both budgets as needed. Preview the effective limits and up to one repair with `--dry-run`.
+High reasoning defaults to a 1,800-second client timeout. Override it with `gateway.timeout_seconds`.
+The local gateway has its own 120-second deadline. For long calls use `exp run --request-timeout 1800`.
+A global `max_attempts` above the draw allows same-family replacements. `required_count` is global.
+`load_sample(store, checkpoint).authored` exposes decisions, starting facts, cited
+assets and weighted checks. `load_suite` resolves each task independently offline.
+Check the inferred state and grading criteria before training. Historical reads
+can be incomplete or stale. Each deciding check earns its relative weight on success.
+Failing a critical prohibition forces zero credit. An unavailable deciding check
+otherwise leaves the attempt unscored.
 
 **Harbor execution.** The Linux package targets trusted users and the Harbor
 1.4 task schema. Each task leaves the verifier environment to the trial runner.
@@ -529,12 +556,6 @@ An unsafe file fails before model dispatch and produces no reward. A valid grade
 to `/logs/verifier/reward.txt`. Unavailable grading fails the verifier without
 a numeric reward. Packaging runs no trial. Test the chosen runtime and models
 before treating a particular task as verified.
-
-Python callers use `load_grounding`, `load_suite` and `load_export` from their
-respective stage service modules. Each accepts a project store and an exact
-checkpoint. Resolve a world and its supported evidence through the grounding
-reader, or use `suite.resolve(task_ref)` to obtain one entire private task.
-The export reader supports `materialize(directory)` and `write_archive(path)`.
 
 ### Mining and replaying plain chat in Python
 
@@ -587,8 +608,8 @@ and `seed` for a repeatable subset. Each represented conversation has total weig
 one. Send only `case.messages` to the candidate. A later case includes earlier
 recorded replies but never its own target. Store the suite privately and verify
 `suite.revision` when restoring it. Recorded replies can be wrong. The caller
-supplies judgments against the policy, and `reward` averages the deciding checks.
-An unavailable deciding judgment yields `None`.
+supplies judgments against the policy. `reward` averages the deciding checks by
+weight. A failed critical check gives zero. Otherwise a missing deciding judgment yields `None`.
 
 ## Evaluate Harbor tasks
 

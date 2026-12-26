@@ -40,11 +40,10 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   production pricing remain deployment-specific.
   `ground` compiles family rules and indexes recorded transitions. Review is disabled
   by default. Optional advisory and blocking probes measure replay of recorded examples.
-  `sample` selects recorded requests or accepts supplied cases with private task bindings.
-  Its default rubrics are deterministic templates. `export` produces a private Linux
-  Harbor collection with an optional ZIP. A packaged result records file verification.
-  Model quality, live connectivity, deployment availability and runtime costs require
-  separate checks. `run` starts from exports or continues after a saved checkpoint.
+  `sample` selects candidate requests with private lineage and coverage metadata.
+  By default Sample uses a structured chat alias to bind private evidence,
+  starting conditions and grading rubrics. Only authored tasks can proceed to
+  Harbor export. Structural validation cannot guarantee simulation or grading accuracy.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is

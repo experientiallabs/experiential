@@ -52,7 +52,7 @@ YES = typer.Option(
 OUT = typer.Option(None, "--out", help="Private Harbor dataset directory. Defaults to the project.")
 ARCHIVE = typer.Option(None, "--archive", help="Also write the private Harbor dataset as a ZIP.")
 SEED = typer.Option(None, "--seed", min=0, help="Override the configured seed.")
-LIMIT = typer.Option(None, "--limit", min=1, help="Maximum number of recorded requests to select.")
+LIMIT = typer.Option(None, "--limit", min=1, help="Maximum candidates per family (default 1).")
 REVIEW_MODE = typer.Option(None, "--review-mode", help="disabled (default), advisory or blocking.")
 SIMULATOR = typer.Option(None, "--simulator-model", help="Experiential chat alias for simulation.")
 FAMILY = typer.Option(None, "--family", help="Approved family ID. Repeat to select a subset.")
