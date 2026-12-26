@@ -356,6 +356,34 @@ def test_contract_pairs_tool_calls(case: _PairingCase, tmp_path: Path) -> None:
         assert (call.usage.input_tokens, call.usage.output_tokens) == case.usage
 
 
+@pytest.mark.parametrize(
+    ("vendor", "records", "field", "output"),
+    [
+        ("braintrust", _braintrust_rows, "output", {"content": "booked", "seats": 2}),
+        ("langfuse", _langfuse_observations, "output", {"data": [], "error": "order not found"}),
+        ("langsmith", _langsmith_runs, "outputs", {"message": "plan found", "success": False}),
+        ("mastra", _mastra_spans, "output", {"text": "disk pressure", "severity": "high"}),
+    ],
+)
+def test_contract_keeps_structured_tool_results(
+    vendor: str,
+    records: Callable[[], list[dict[str, object]]],
+    field: str,
+    output: JsonObject,
+    tmp_path: Path,
+) -> None:
+    """A text-like field in a tool result must not hide sibling fields or errors."""
+    document = records()
+    document[1][field] = output
+
+    result = _LOADERS[vendor](_written(tmp_path, document))
+
+    assert result.issues == ()
+    message = result.traces[0].spans[1].attributes["gen_ai.tool.message"]
+    assert isinstance(message, str)
+    assert json.loads(message) == output
+
+
 @pytest.mark.parametrize("case", _MODEL_EVIDENCE_CASES, ids=lambda case: case.vendor)
 def test_contract_keeps_model_name_without_provider(
     case: _ModelEvidenceCase, tmp_path: Path

@@ -293,6 +293,33 @@ def _tool_call(raw_call: JsonObject) -> VendorToolCall:
     )
 
 
+def declared_tool_result_text(output: JsonValue | None) -> str:
+    """Keep structured tool results intact while unwrapping single-field envelopes.
+
+    Args:
+        output: Result recorded by the tool observation.
+
+    Returns:
+        Compact JSON for multi-field objects, or the text of a simple result.
+
+    Raises:
+        VendorTraceFormatError: A structured tool result cannot be stored as UTF-8 JSON.
+    """
+    if isinstance(output, dict):
+        if len(output) > 1:
+            try:
+                return json_text(output)
+            except ValueError as exc:
+                raise VendorTraceFormatError(
+                    "tool result must contain valid Unicode and finite numbers"
+                ) from exc
+        for key in _NESTING_KEYS:
+            nested = output.get(key)
+            if isinstance(nested, dict):
+                return declared_tool_result_text(nested)
+    return declared_completion_text(output)
+
+
 def declared_completion_text(output: JsonValue | None) -> str:
     """Read visible assistant text from one declared model output.
 

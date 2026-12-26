@@ -30,6 +30,7 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_error_message,
     declared_model_identity,
     declared_tool_calls,
+    declared_tool_result_text,
     declared_usage,
 )
 from exp.common.traces.ingest.vendor_records import (
@@ -94,7 +95,7 @@ def _run_observation(run: JsonObject, ordinal: int) -> tuple[VendorObservation, 
                 request_text=first_user_text(inputs),
                 tool_name=required_text(run.get("name"), "LangSmith tool run name"),
                 tool_arguments=json_text(inputs),
-                tool_message=declared_completion_text(outputs),
+                tool_message=declared_tool_result_text(outputs),
                 failure_message=failure,
                 extensions=extensions,
             ),

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from exp.common.core.artifacts import JsonObject
 from exp.common.traces.ingest.vendor_observations import (
     VendorModelIdentity,
     VendorObservation,
@@ -15,6 +16,7 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_error_message,
     declared_model_identity,
     declared_tool_calls,
+    declared_tool_result_text,
     declared_usage,
 )
 from exp.common.traces.ingest.vendor_records import VendorTraceFormatError
@@ -37,6 +39,12 @@ def test_declared_tool_calls_reads_openai_and_nested_shapes() -> None:
     )
     assert declared_tool_calls({"text": "no tools here"}) == ()
     assert declared_tool_calls(None) == ()
+
+
+def test_declared_tool_result_text_keeps_fields_inside_an_output_wrapper() -> None:
+    """Unwrapping the vendor envelope must retain the complete tool response."""
+    result: JsonObject = {"data": [], "error": "order not found"}
+    assert declared_tool_result_text({"output": result}) == '{"data":[],"error":"order not found"}'
 
 
 def test_declared_completion_text_prefers_visible_assistant_text() -> None:
