@@ -163,6 +163,7 @@ class NormalizedSource:
         record_transform: Callable[[JsonValue, int], JsonValue | None] | None = None,
         record_observer: Callable[[int, tuple[str, ...]], None] | None = None,
         content_identity: bool = False,
+        compact: bool = False,
     ) -> None:
         """Parse a stable private snapshot and group interleaved records on disk.
 
@@ -172,6 +173,7 @@ class NormalizedSource:
                 that record. Ordinals identify decoded records, not emitted observations.
             record_observer: Optional audit callback receiving the canonical adapter's
                 actual source-trace grouping identities for each retained record.
+            compact: Share repeated attributes in staged traces.
             content_identity: Use format plus original-byte digest as source identity,
                 keeping local file paths out of immutable preparation evidence.
         """
@@ -185,6 +187,7 @@ class NormalizedSource:
             )
         record_index = 0
         self.issues.extend(archive.issues)
+        self.database.execute("BEGIN")
         profile_eligible = True
         for index, node in enumerate(archive.documents(), 1):
             profile_eligible = (
@@ -241,7 +244,7 @@ class NormalizedSource:
             and not self.issues
         ):
             self._environment_profile()
-        self.finish()
+        self.finish(transform=Trace.compact if compact else None)
 
     def _environment_profile(self) -> None:
         """Apply the complete environment profile only if every contiguous trace qualifies."""

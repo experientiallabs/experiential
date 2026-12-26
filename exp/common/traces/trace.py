@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, cast
+from typing import Annotated, Literal, cast
 
 from pydantic import AwareDatetime, Field, JsonValue, field_validator, model_validator
 
@@ -14,6 +14,7 @@ from exp.common.core.artifacts import (
     Sha256,
     SourceIdentity,
     StructuredFailure,
+    canonical_json_bytes,
     validate_artifact_file_path,
 )
 from exp.common.models import ModelSnapshot, Usage
@@ -62,6 +63,15 @@ class TraceOutcome(ContractModel):
         return self
 
 
+_SHARED_ATTRIBUTES = (
+    "exp.request.tools",
+    "gen_ai.tool.definitions",
+    "exp.request.context",
+    "gen_ai.prompt",
+    "gen_ai.output.messages",
+)
+
+
 class TraceSpan(ContractModel):
     """One ordered OpenTelemetry-style event in a normalized production trace.
 
@@ -72,7 +82,9 @@ class TraceSpan(ContractModel):
         name: Name of the observed span. Minimum length 1, maximum length 256.
         started_at: Start time recorded for this observation.
         ended_at: Completion time when available.
-        attributes: Attributes attached to the span. Empty by default.
+        attributes: Inline attributes. Use Trace.span_attributes for the resolved view.
+        attribute_refs: Shared attribute names mapped to earlier zero-based span positions.
+            Omitted when all attributes are inline.
         model: Model identity recorded on the span.
         usage: Token usage reported for the operation.
         failure: Failure evidence for an unsuccessful operation.
@@ -84,6 +96,9 @@ class TraceSpan(ContractModel):
     started_at: AwareDatetime
     ended_at: AwareDatetime
     attributes: JsonObject = Field(default_factory=dict)
+    attribute_refs: dict[str, Annotated[int, Field(ge=0, strict=True)]] = Field(
+        default_factory=dict, exclude_if=lambda refs: not refs
+    )
     model: ModelSnapshot | None = None
     usage: Usage | None = None
     failure: StructuredFailure | None = None
@@ -169,7 +184,48 @@ class Trace(ContractModel):
         span_ids = tuple(span.span_id for span in value)
         if len(set(span_ids)) != len(span_ids):
             raise ValueError("trace span IDs must be unique")
+        for index, span in enumerate(value):
+            for key, position in span.attribute_refs.items():
+                if (
+                    key not in _SHARED_ATTRIBUTES
+                    or key in span.attributes
+                    or position >= index
+                    or key not in value[position].attributes
+                ):
+                    raise ValueError("invalid shared attribute reference, re-export the trace")
         return value
+
+    def span_attributes(self, span: TraceSpan) -> JsonObject:
+        """Resolve exactly the attributes declared on this span, including shared values."""
+        if not span.attribute_refs:
+            return span.attributes
+        return {
+            **span.attributes,
+            **{k: self.spans[i].attributes[k] for k, i in span.attribute_refs.items()},
+        }
+
+    def compact(self) -> Trace:
+        """Share exact repeated definitions, prompts and parallel outputs within this trace.
+
+        A missing field remains absent. Keys refer directly to an earlier inline value.
+        Canonical JSON distinguishes array order, booleans and numeric representations.
+        """
+        first: dict[tuple[str, bytes], int] = {}
+        spans: list[TraceSpan] = []
+        for i, span in enumerate(self.spans):
+            attrs = span.attributes
+            refs = dict(span.attribute_refs)
+            for key in _SHARED_ATTRIBUTES:
+                if key in attrs:
+                    identity = (key, canonical_json_bytes(attrs[key]))
+                    position = first.setdefault(identity, i)
+                    if position != i:
+                        refs[key] = position
+            if refs != span.attribute_refs:
+                inline = {k: v for k, v in attrs.items() if k not in refs}
+                span = span.model_copy(update={"attributes": inline, "attribute_refs": refs})
+            spans.append(span)
+        return self.model_copy(update={"spans": tuple(spans)})
 
     @model_validator(mode="after")
     def _require_resolvable_history_prefixes(self) -> Trace:

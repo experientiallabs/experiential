@@ -169,3 +169,59 @@ def test_trace_rejects_unresolvable_or_unreferenced_history(
     """A dangling, malformed, doubled or partly unreferenced history never validates."""
     with pytest.raises(ValidationError, match=message):
         Trace.model_validate(_with_input(attributes, history))
+
+
+def test_attribute_sharing_preserves_exact_visible_payloads() -> None:
+    """Only identical payloads can share one value, independent of call ordering."""
+    template = _trace()
+    key = "exp.request.tools"
+    attrs: list[JsonObject] = [
+        {key: [{"name": "a", "flags": [True, 2]}]},
+        {},
+        {key: []},
+        {key: [{"name": "a", "flags": [1, 2]}]},
+        {key: [{"name": "a", "flags": [2, True]}]},
+        {key: [{"flags": [True, 2], "name": "a"}]},
+        {key: []},
+    ]
+    spans = tuple(
+        template.spans[0].model_copy(update={"span_id": str(i), "attributes": value})
+        for i, value in enumerate(attrs)
+    )
+    trace = template.model_copy(update={"spans": spans})
+    packed = Trace.model_validate_json(trace.compact().model_dump_json())
+    assert [s.attribute_refs for s in packed.spans] == [{}, {}, {}, {}, {}, {key: 0}, {key: 2}]
+    assert packed.compact() == packed
+    for actual, original in zip(packed.spans, attrs, strict=True):
+        assert canonical_json_bytes(packed.span_attributes(actual)) == canonical_json_bytes(
+            original
+        )
+
+
+@pytest.mark.parametrize(
+    ("name", "position", "present"),
+    [
+        ("exp.request.tools", -1, False),
+        ("exp.request.tools", False, False),
+        ("exp.request.tools", 1, False),
+        ("exp.request.tools", 2, False),
+        ("exp.request.tools", 0, True),
+        ("gen_ai.prompt", 0, False),
+        ("gen_ai.tool.name", 0, False),
+    ],
+)
+def test_attribute_references_require_an_earlier_inline_value(
+    name: str, position: int | bool, present: bool
+) -> None:
+    """Reject invalid, forward, conflicting, absent and unapproved attribute targets."""
+    raw = _trace().model_dump(mode="json")
+    first = raw["spans"][0]
+    first["attributes"] = {"exp.request.tools": [], "gen_ai.tool.name": "lookup"}
+    second = {
+        **first,
+        "span_id": "span-2",
+        "attributes": first["attributes"] if present else {},
+        "attribute_refs": {name: position},
+    }
+    with pytest.raises(ValidationError, match="attribute"):
+        Trace.model_validate({**raw, "spans": [first, second]})

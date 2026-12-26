@@ -19,7 +19,7 @@ from exp.common.traces.ingest.streaming import NormalizedSource
 from exp.common.traces.ingest.vendor_records import first_text
 from exp.common.traces.ingest.vendor_trace import DECLARED_TRACE_ATTRIBUTE, SOURCE_TRACE_ATTRIBUTE
 
-PREPARATION_POLICY = "canonical-records-redaction-v2"
+PREPARATION_POLICY = "canonical-records-redaction-v3"
 _IDENTITIES = TypeAdapter(tuple[str, ...])
 
 

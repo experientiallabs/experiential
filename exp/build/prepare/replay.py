@@ -256,7 +256,7 @@ def _canonical_chat(trace: Trace) -> ReplayInput | ReplayExclusion:
     transcript: list[JsonObject] = []
     interrupted: set[int] = set()
     for span in trace.spans:
-        attrs = span.attributes
+        attrs = trace.span_attributes(span)
         raw = json_value(trace.input_messages(span))
         if raw is None and attrs.get("gen_ai.operation.name") != "chat":
             continue

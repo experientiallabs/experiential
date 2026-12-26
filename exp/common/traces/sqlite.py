@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import stat
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +18,7 @@ from exp.common.core.artifacts import (
     JsonObject,
     SourceIdentity,
     canonical_json_bytes,
+    sha256_bytes,
     sha256_json,
     stable_id,
     validate_artifact_id,
@@ -89,22 +90,30 @@ def _enable_wal(connection: sqlite3.Connection) -> None:
         connection.execute(f"PRAGMA busy_timeout={timeout_ms}")
 
 
-class TraceImportEvidence(ContractModel):
+class TraceImportHeader(ContractModel):
     """Immutable normalization evidence independent of when a store received it.
 
     Attributes:
         import_id: Content identity of the complete normalized import.
         source_format: Declared normalizer, such as chat-json or gateway.
         source: Original file or scoped capture provenance.
-        traces: Exact normalized records in source order.
         metadata: Producer-owned normalization issues and model-identity provenance.
     """
 
     import_id: str
     source_format: str = Field(min_length=1)
     source: SourceIdentity
-    traces: tuple[Trace, ...]
     metadata: JsonObject
+
+
+class TraceImportEvidence(TraceImportHeader):
+    """An import with all of its verified records materialized.
+
+    Attributes:
+        traces: Exact normalized records in source order.
+    """
+
+    traces: tuple[Trace, ...]
 
 
 class StoredTraceImport(TraceImportEvidence):
@@ -144,18 +153,27 @@ def _import_id(
     source_format: str, source: SourceIdentity, traces: Sequence[Trace], metadata: JsonObject
 ) -> str:
     """Bind an import to its source, ordered records, and complete normalization metadata."""
+    return _identity(
+        source_format,
+        source,
+        [
+            {"sha256": sha256_json(_record(trace)), "source": trace.source.model_dump(mode="json")}
+            for trace in traces
+        ],
+        metadata,
+    )
+
+
+def _identity(
+    source_format: str, source: SourceIdentity, records: list[JsonObject], metadata: JsonObject
+) -> str:
+    """Bind the verified record digests and provenance to the immutable import."""
     return stable_id(
         "import",
         {
             "source_format": source_format,
             "source": source.model_dump(mode="json"),
-            "records": [
-                {
-                    "sha256": sha256_json(_record(trace)),
-                    "source": trace.source.model_dump(mode="json"),
-                }
-                for trace in traces
-            ],
+            "records": list(records),
             "metadata": metadata,
         },
     )
@@ -164,7 +182,7 @@ def _import_id(
 class SQLiteTraceStore:
     """Shared immutable trace storage with atomic, idempotent project membership.
 
-    Construction and reads create no files. Only write_import obtains write authority.
+    Construction and reads create no files. Only import publication needs write authority.
     Native capture retains ownership of gateway_captures and its retention policy.
     Canonical imports preserve selected evidence independently of capture expiration.
     Project association is the publication boundary; unlinked staging is never readable.
@@ -243,9 +261,9 @@ class SQLiteTraceStore:
         if not source_format.strip():
             raise ValueError("source_format must not be empty")
         with prepare_import(source_format, source, traces, metadata) as prepared:
-            return self._publish(project_id, source_format, source, metadata, prepared)
+            return self.publish_prepared(project_id, source_format, source, metadata, prepared)
 
-    def _publish(
+    def publish_prepared(
         self,
         project_id: str,
         source_format: str,
@@ -259,6 +277,9 @@ class SQLiteTraceStore:
         verified prefix, but read_import and list_imports never expose them. Published
         evidence is checked without filling in missing or corrupt records.
         """
+        validate_artifact_id(project_id)
+        if not source_format.strip():
+            raise ValueError("source_format must not be empty")
         header = (
             source_format,
             canonical_json_bytes(source).decode(),
@@ -370,25 +391,38 @@ class SQLiteTraceStore:
 
     def read_import(self, import_id: str) -> StoredTraceImport:
         """Read and verify a frozen import, including every source and normalization exclusion."""
+        traces: list[Trace] = []
+        header, created_at = self.visit_import(import_id, traces.append)
+        return StoredTraceImport(
+            import_id=import_id,
+            source_format=header.source_format,
+            source=header.source,
+            metadata=header.metadata,
+            created_at=created_at,
+            traces=tuple(traces),
+        )
+
+    def visit_import(
+        self, import_id: str, visit: Callable[[Trace], None]
+    ) -> tuple[TraceImportHeader, datetime]:
+        """Verify a complete snapshot while allowing one-record-at-a-time inspection.
+
+        Callbacks can observe an unverified prefix. Only a successful return establishes
+        the integrity of the whole import. Consumers must defer publication until then.
+        """
         try:
             with self._connect() as connection:
-                result = self._read_import(connection, import_id)
-                if (
-                    _import_id(result.source_format, result.source, result.traces, result.metadata)
-                    != import_id
-                ):
-                    raise TraceStoreError(
-                        "Stored import evidence differs from its immutable identity."
-                    )
-                return result
+                return self._scan(connection, import_id, visit)
         except ValidationError as exc:
             raise TraceStoreError(
                 "Stored import is corrupt; restore it from a verified source."
             ) from exc
 
     @staticmethod
-    def _read_import(connection: sqlite3.Connection, import_id: str) -> StoredTraceImport:
-        """Reconstruct one import through an already owned transaction."""
+    def _scan(
+        connection: sqlite3.Connection, import_id: str, visit: Callable[[Trace], None]
+    ) -> tuple[TraceImportHeader, datetime]:
+        """Verify ordered content and provenance within the caller's read transaction."""
         row = connection.execute(
             "SELECT source_format,source,metadata,created_at FROM trace_imports i "
             "WHERE import_id=? "
@@ -397,7 +431,7 @@ class SQLiteTraceStore:
         ).fetchone()
         if row is None:
             raise TraceStoreError("Trace import was not found; select a saved import identity.")
-        traces = []
+        records: list[JsonObject] = []
         for ordinal, trace_id, digest, payload, source in connection.execute(
             "SELECT m.ordinal,r.trace_id,r.record_sha256,r.payload,m.source "
             "FROM trace_import_records m "
@@ -407,19 +441,24 @@ class SQLiteTraceStore:
         ):
             content = _JSON_OBJECT.validate_json(payload)
             if (
-                ordinal != len(traces)
+                ordinal != len(records)
                 or content.get("trace_id") != trace_id
-                or sha256_json(content) != digest
+                or sha256_bytes(payload.encode()) != digest
             ):
                 raise TraceStoreError("Stored trace bytes do not match their content digest.")
-            traces.append(
-                Trace.model_validate({**content, "source": TraceSource.model_validate_json(source)})
+            trace = Trace.model_validate(
+                {**content, "source": TraceSource.model_validate_json(source)}
             )
-        return StoredTraceImport(
+            if sha256_json(_record(trace)) != digest:
+                raise TraceStoreError("Stored import evidence differs from its immutable identity.")
+            records.append({"sha256": digest, "source": trace.source.model_dump(mode="json")})
+            visit(trace)
+        header = TraceImportHeader(
             import_id=import_id,
             source_format=row[0],
             source=SourceIdentity.model_validate_json(row[1]),
             metadata=_JSON_OBJECT.validate_json(row[2]),
-            created_at=row[3],
-            traces=tuple(traces),
         )
+        if _identity(header.source_format, header.source, records, header.metadata) != import_id:
+            raise TraceStoreError("Stored import evidence differs from its immutable identity.")
+        return header, TypeAdapter(AwareDatetime).validate_python(row[3])

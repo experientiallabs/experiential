@@ -10,6 +10,7 @@ from exp.build.export.contracts import ExportInput
 from exp.build.ground.contracts import GroundInput
 from exp.build.pipeline import execute_stages, plan_stages
 from exp.build.prepare.contracts import PrepareInput
+from exp.build.prepare.service import preparation_session
 from exp.build.registry import BuildPlan, select_stages
 from exp.build.sample.contracts import SampleInput
 from exp.common.core.artifacts import ArtifactInput
@@ -79,6 +80,7 @@ def plan_build(
     )
 
 
+@preparation_session()
 def execute_build(
     project: str,
     *,

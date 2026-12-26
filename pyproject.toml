@@ -106,6 +106,8 @@ exclude = ["exp/runtime/gateway/native/target"]
 python_files = ["*_test.py"]
 # One root gate over the single package.
 testpaths = ["exp"]
+# Both exp/build and exp/cli/build contain tests. Skip native build output instead.
+norecursedirs = ["*.egg", ".*", "_darcs", "CVS", "dist", "node_modules", "target", "venv", "{arch}"]
 
 [tool.ruff]
 line-length = 100
