@@ -73,3 +73,21 @@ def test_only_observed_prefix_and_bounded_task_evidence(tmp_path: Path) -> None:
     source = corpus.inputs[second.input_id]
     corpus.inputs[second.input_id] = source.model_copy(update={"truncated": True})
     assert packet(corpus, second) == {"task": "What changed?"}
+
+
+def test_human_role_keeps_current_and_prior_state_context(tmp_path: Path) -> None:
+    """Eligible human-only turns still have state evidence without tool calls."""
+    row: JsonObject = {
+        "id": "human",
+        "tools": [tool()],
+        "messages": [
+            {"role": "human", "content": "Find the order."},
+            {"role": "assistant", "content": "Which one?"},
+            {"role": "human", "content": "Order 42."},
+        ],
+    }
+    store, ref = execute(tmp_path / "root", source_file(tmp_path, [row]))
+    corpus = Corpus(load_prepared_evidence(store, ref))
+    refs, items = packets(corpus, vocabulary())
+    assert len(refs) == 2
+    assert {"task": "Order 42.", "previous_user_context": "Find the order."} in items.values()

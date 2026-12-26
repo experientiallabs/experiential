@@ -364,3 +364,27 @@ def test_deadline_wins_over_a_late_actor_completion(code: str) -> None:
     result = _attach(TrialResult(status="error", error_code=code), relay, 1.0)
     assert result.error_code == code and result.cost_usd == relay.cost
     assert result.stop_reason == "length" and len(result.messages) == 1
+
+
+@pytest.mark.parametrize("reason", ["stop", "tool_calls"])
+def test_grader_accepts_the_same_complete_finish_reasons_as_the_driver(reason: str) -> None:
+    """A complete grade cannot disappear when the provider supplies a tool finish reason."""
+    relay, session = _portable_relay()
+    event = {"operation": "grade", "rubric": {"checks": [{"check_id": "one"}]}}
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "finish_reason": reason,
+                "message": {"role": "assistant", "content": '{"results":{"one":true}}'},
+            }
+        ]
+    }
+    relay.complete(
+        {
+            "model": "sim",
+            "messages": [{"role": "user", "content": json.dumps(event)}],
+            "response_format": {"type": "json_object"},
+        }
+    )
+    assert relay.grade and relay.grade.results == {"one": True}
+    assert not relay.error_code

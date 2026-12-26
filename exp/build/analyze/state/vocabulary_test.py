@@ -19,3 +19,8 @@ def test_wire_questions_are_independent_and_ordered() -> None:
         if q.level > 1
     )
     assert bank.revision == vocabulary().revision
+
+
+def test_integer_route_threshold_is_inclusive() -> None:
+    """The maximum integer cutoff and its float form have identical identities."""
+    assert vocabulary(route_threshold=1) == vocabulary(route_threshold=1.0)

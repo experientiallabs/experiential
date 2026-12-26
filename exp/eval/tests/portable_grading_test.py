@@ -147,6 +147,7 @@ def test_export_to_offline_grading_preserves_each_finding(
                 "rubrics": [
                     {
                         **suite.resolve(t).grading.rubric.model_dump(mode="json"),
+                        "reference": suite.resolve(t).grading.reference,
                         "task_id": t.task_id,
                         "task_revision": t.revision,
                     }

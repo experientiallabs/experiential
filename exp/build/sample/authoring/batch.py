@@ -9,8 +9,8 @@ from pathlib import Path
 
 from exp.build.base.parallel import ordered_map
 from exp.build.ground.contracts import Grounding
-from exp.build.sample.authoring.assets import assemble, authoring_rounds
-from exp.build.sample.authoring.compiler import cached, compile_task, identity
+from exp.build.sample.authoring.assets import assemble, attempt_budget, authoring_rounds
+from exp.build.sample.authoring.compiler import cached, compile_task, identity, repair_key
 from exp.build.sample.authoring.context import Packet, packet
 from exp.build.sample.authoring.contracts import Authoring, AuthorPin, Receipt
 from exp.build.sample.authoring.evidence import recordings
@@ -132,11 +132,17 @@ def estimate(
                 continue
             receipt = cached(records, batch.keys[i])
             if receipt is None:
-                calls += 1 + config.max_repairs
+                repairing = records.read(repair_key(preview.output_id, batch.keys[i])) is not None
+                if repairing and not spend:
+                    raise ValueError("Missing repair ledger. Restore the original project.")
+                calls += 1 + config.max_repairs - int(repairing)
             elif receipt.operation == preview.output_id and receipt.calls and not spend:
                 raise ValueError("Missing authoring ledger. Restore the original project.")
             elif receipt.decision.task:
                 accepted[item.candidate.environment.family_id] += 1
+    allowed = attempt_budget(inputs.max_attempts, preview.report.rejected)
+    if allowed is not None:
+        calls = min(calls, allowed * (1 + config.max_repairs))
     upper = calls * batch.pin.model.bound_usd(max_tokens=config.max_output_tokens)
     cap = inputs.max_usd
     if cap is None:
@@ -195,7 +201,12 @@ def run(
                 operation,
             )
 
-        for wave in authoring_rounds(batch.packets, selection.settings.limit, accepted):
+        for wave in authoring_rounds(
+            batch.packets,
+            selection.settings.limit,
+            accepted,
+            remaining=attempt_budget(selection.settings.max_attempts, selection.report.rejected),
+        ):
             for i, receipt in zip(wave, ordered_map(wave, one, max_workers=4), strict=True):
                 receipts.append(receipt)
                 if receipt.decision.task:

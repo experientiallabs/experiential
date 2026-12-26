@@ -499,8 +499,11 @@ class GatewaySession:
             raise GatewayResponseRejected(str(exc)) from None
         except RequestAdmissionRefused as exc:
             raise GatewayCallError(f"Gateway request stopped before dispatch. {exc}") from None
+        except TimeoutError:
+            raise GatewayOutcomeUnknown(
+                "Gateway request timed out. Reconcile usage before retrying.", timed_out=True
+            ) from None
         except (
-            TimeoutError,
             ProviderTransportError,
             ArtifactStoreError,
             OSError,

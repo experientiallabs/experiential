@@ -10,6 +10,7 @@ from exp.build.sample.authoring.contracts import Receipt
 from exp.build.sample.authoring.contracts_test import proposal
 from exp.build.sample.authoring.evidence import collect
 from exp.build.sample.authoring.evidence_test import action, source
+from exp.build.sample.authoring.validation import validate
 from exp.build.sample.contracts import ActorDefinition
 from exp.build.sample.ordering_test import candidate
 from exp.common.core.artifacts import JsonObject, sha256_json
@@ -87,3 +88,34 @@ def test_reconciliation_keeps_source_quantities_but_no_recorded_decision() -> No
     }
     assert "matched" not in str(state) and "unrelated reply" not in str(state)
     assert state["witness_sources"] == {"W1": "o-2"}
+
+
+def test_cited_participant_statement_remains_private_and_resolvable() -> None:
+    """Retain the cited statement without copying unrelated historical dialogue."""
+    c = candidate(1)
+    recording = source(
+        (1, action(1, "reply_to_customer", {}, '{"customer_reply":"North depot"}')),
+        (2, action(2, "reply_to_customer", {}, '{"customer_reply":"Unrelated statement"}')),
+    )
+    inventory = collect(c, {c.request_id: recording}, {"reply_to_customer"})
+    actor = ActorDefinition(messages=recording.item.messages, request="Inspect order 1", tools=())
+    packet = Packet(c, actor, inventory, {"reads": {}}, 0, None, 2, 2)
+    decision = proposal()
+    assert decision.task
+    binding = decision.task.bindings[0].model_copy(update={"sources": ("W1",)})
+    decision = decision.model_copy(
+        update={"task": decision.task.model_copy(update={"bindings": (binding,)})}
+    )
+    validate(decision, packet)
+    receipt = Receipt(
+        key="c" * 64,
+        request_id=c.request_id,
+        operation="sample-test",
+        decision=decision,
+        calls=1,
+        charged_usd=0.001,
+    )
+    task = _freeze(packet, receipt, {})
+    assert task.initialization.initial_state["witness_statements"] == {"W1": "North depot"}
+    assert "Unrelated statement" not in task.initialization.model_dump_json()
+    assert "North depot" not in task.actor.model_dump_json()

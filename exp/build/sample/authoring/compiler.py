@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from exp.build.sample.authoring.context import INSTRUCTIONS, REPAIR, Packet, author_schema
 from exp.build.sample.authoring.contracts import REASONING_TOKENS, Authoring, Decision, Receipt
 from exp.build.sample.authoring.validation import validate
-from exp.common.core.artifacts import canonical_json_bytes, sha256_json
+from exp.common.core.artifacts import ContractModel, canonical_json_bytes, sha256_json
 from exp.common.project.records import ProjectRecords
 from exp.common.project.request_budget import has_duplicate_recorded_json_keys
 from exp.runtime.models.gateway import (
@@ -46,13 +46,42 @@ def cached(records: ProjectRecords, key: str) -> Receipt | None:
     return receipt
 
 
+class Repair(ContractModel):
+    """A metered initial reply that needs its single authorized repair.
+
+    Attributes:
+        feedback: Content-free validation advice for the repair prompt.
+        charged_usd: Observed cost of the consumed completion in this operation.
+    """
+
+    feedback: str = Field(min_length=1)
+    charged_usd: float = Field(ge=0, allow_inf_nan=False)
+
+
+def repair_key(operation: str, key: str) -> str:
+    """Scope consumed attempts to the exact candidate and operation ledger."""
+    return sha256_json(["repair", operation, key])
+
+
 def generate(
-    packet: Packet, config: Authoring, seed: int, session: GatewaySession
+    packet: Packet,
+    config: Authoring,
+    seed: int,
+    session: GatewaySession,
+    records: ProjectRecords,
+    progress_key: str,
 ) -> tuple[Decision, int, float]:
     """Ask for structured evidence references and repair only an invalid response."""
-    spent = 0.0
-    feedback = ""
-    for i in range(config.max_repairs + 1):
+    saved = records.read(progress_key)
+    prior = Repair.model_validate_json(saved) if saved is not None else None
+    spent = prior.charged_usd if prior else 0.0
+    feedback = prior.feedback if prior else ""
+    for i in range(int(prior is not None), config.max_repairs + 1):
+        if i and not prior:
+            # A known refusal may restart this worker. It must resume the same prompt
+            # without regaining the initial generation or losing its charge.
+            repair = Repair(feedback=feedback, charged_usd=spent)
+            records.write(progress_key, canonical_json_bytes(repair), exclusive=True)
         cutoff = None
         try:
             raw = session.chat(
@@ -168,7 +197,9 @@ def compile_task(
         raise ValueError("Missing generation authorization. Preview the selection again.")
     records.write(key, b"pending", exclusive=True)
     try:
-        decision, calls, spent = generate(packet, config, seed, session)
+        decision, calls, spent = generate(
+            packet, config, seed, session, records, repair_key(operation, key)
+        )
     except GatewayOutcomeUnknown:
         raise
     except ValueError:

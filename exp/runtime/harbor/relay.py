@@ -135,7 +135,9 @@ class TrialRelay:
         try:
             message = choice.get("message")
             content = message.get("content") if isinstance(message, dict) else None
-            if choice.get("finish_reason") != "stop" or not isinstance(content, str):
+            if choice.get("finish_reason") not in ("stop", "tool_calls") or not isinstance(
+                content, str
+            ):
                 return
             raw = json.loads(content, object_pairs_hook=reject_duplicate_json_keys)
             if not isinstance(raw, dict):

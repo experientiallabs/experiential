@@ -103,3 +103,22 @@ def test_query_measurements_drop_transient_execution_state() -> None:
     inv = collect(a, {a.request_id: row}, {"execute_sql"})
     assert inv.assets["E1"].measurement
     assert list(inv.payloads.values()) == [{"columns": ["price"], "rows": [[5]]}]
+
+
+def test_sql_read_cannot_establish_initial_state_after_a_write() -> None:
+    """Distinct SQL strings may target the same rows, even in one call batch."""
+    member = candidate(1)
+    for batch in [1, 2]:
+        row = source(
+            (1, action(1, "execute_sql", {"sql": "UPDATE orders SET amount=0 WHERE id=1"}, "done")),
+            (
+                batch,
+                action(
+                    2,
+                    "execute_sql",
+                    {"sql": "SELECT amount FROM orders WHERE id=1"},
+                    '{"columns":["amount"],"rows":[[0]]}',
+                ),
+            ),
+        )
+        assert not collect(member, {member.request_id: row}, {"execute_sql"}).assets
