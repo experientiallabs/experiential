@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from exp.build.analyze.inventory import Corpus
 from exp.build.analyze.state.evidence import packet, packets
 from exp.build.analyze.state.vocabulary import vocabulary
@@ -28,7 +30,8 @@ def test_packets_are_scoped_and_deduplicated(tmp_path: Path) -> None:
         assert excluded not in payload
 
 
-def test_only_observed_prefix_and_bounded_task_evidence(tmp_path: Path) -> None:
+@pytest.mark.parametrize("named", [True, False])
+def test_only_observed_prefix_and_bounded_task_evidence(tmp_path: Path, named: bool) -> None:
     """A brief follow-up can refer to prior observations without borrowing future actions."""
     long_task = "first constraint " + "x" * 1400 + " final requirement"
     row: JsonObject = {
@@ -51,7 +54,7 @@ def test_only_observed_prefix_and_bounded_task_evidence(tmp_path: Path) -> None:
             },
             {
                 "role": "tool",
-                "name": "run",
+                **({"name": "run"} if named else {}),
                 "tool_call_id": "a",
                 "content": '{"result":"private-path"}',
             },

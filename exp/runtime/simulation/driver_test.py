@@ -255,17 +255,10 @@ def test_gateway_does_not_reuse_host_credentials_for_a_scoped_job(
         Gateway()
 
 
-@pytest.mark.parametrize(("timeout", "expected"), [(None, 300.0), ("487.5", 487.5)])
 def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
     monkeypatch: pytest.MonkeyPatch,
-    timeout: str | None,
-    expected: float,
 ) -> None:
     """Send a verifier request only to the gateway selected by the trial runner."""
-    if timeout is None:
-        monkeypatch.delenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", raising=False)
-    else:
-        monkeypatch.setenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", timeout)
     monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
     monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid:8443/v1")
     monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
@@ -277,7 +270,6 @@ def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
         ).encode()
         assert Gateway()({"model": "world"}) == _message("ok")
         assert connect.call_args.args == ("trial.invalid", 8443)
-        assert connect.call_args.kwargs["timeout"] == expected
         request = connect.return_value.request.call_args
         assert request.args == ("POST", "/v1/chat/completions")
         assert request.kwargs["headers"]["Authorization"] == "Bearer trial-key"
@@ -476,17 +468,6 @@ def test_task_assets_are_private_and_supplied_only_on_matching_calls(
     assert order == ["actor", "sim", "grade"]
 
 
-@pytest.mark.parametrize("value", ["0", "inf", "nan", "-2", "invalid"])
-def test_verifier_rejects_invalid_request_deadlines(
-    monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
-    """Invalid deadlines must fail before any external call."""
-    monkeypatch.setenv("EXPLABS_API_KEY", "test-key")
-    monkeypatch.setenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", value)
-    with pytest.raises(ValueError, match="timeout"):
-        Gateway()
-
-
 def test_snapshot_lookup_tolerates_optional_view_arguments() -> None:
     """View options may change while the underlying lookup stays the same."""
     task = _task()
@@ -592,3 +573,27 @@ def test_snapshot_lookup_requires_same_tool_and_resource() -> None:
     assert episode._initial_reads("search", {"account_id": 7, "tenant": "alpha", "page": 2}) == {
         "E1": "private"
     }
+
+
+def test_integral_float_uses_the_same_private_snapshot_as_an_integer() -> None:
+    """Match equivalent nested numbers, keeping strings and booleans distinct."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"account_id": 7, "filters": [1], "page": 1}},
+            "E2": {"name": "search", "arguments": {"account_id": 7, "filters": [1], "page": 2}},
+        },
+        "frozen_observations": {"E1": "first", "E2": "second"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """No gateway request is needed to look up a frozen source."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    args: Record = {"account_id": 7.0, "filters": [1.0]}
+    assert episode._initial_reads("search", args) == {"E1": "first", "E2": "second"}
+    assert episode._initial_reads("search", {**args, "page": 2.0}) == {"E2": "second"}
+    assert not episode._initial_reads("search", {**args, "filters": [True]})
+    assert not episode._initial_reads("search", {**args, "account_id": "7"})
+    assert not episode._initial_reads("search", {**args, "account_id": 7.1})

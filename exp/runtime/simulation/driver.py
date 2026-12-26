@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import os
 import re
 import stat
@@ -164,16 +163,10 @@ class Gateway:
         self._host = url.hostname
         self._port = url.port
         self._client = HTTPSConnection if url.scheme == "https" else HTTPConnection
-        try:
-            self._timeout = float(os.getenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", "300"))
-        except ValueError:
-            raise ValueError("Set a numeric verifier request timeout in seconds.") from None
-        if not math.isfinite(self._timeout) or self._timeout <= 0:
-            raise ValueError("Set a finite positive verifier request timeout in seconds.")
 
     def __call__(self, body: Record, *, revision: str | None = None) -> Record:
         """Reject redirects, incomplete turns, changed model pins and ambiguous responses."""
-        client = self._client(self._host, self._port, timeout=self._timeout)
+        client = self._client(self._host, self._port, timeout=90)
         try:
             client.request(
                 "POST",
@@ -308,6 +301,19 @@ def _argument_error(args: Record, schema: Record) -> str:
 _VIEW_OPTIONS = frozenset({"limit", "offset", "page", "page_size", "cursor", "sort", "fields"})
 
 
+def _equal_argument(left: Json, right: Json) -> bool:
+    """Compare JSON values by number, keeping boolean, string and container types distinct."""
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _equal_argument(v, right[k]) for k, v in left.items()
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _equal_argument(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return isinstance(left, bool) == isinstance(right, bool) and left == right
+
+
 def _same_lookup(recorded: Record, requested: Record) -> bool:
     """Match compatible views of a nonempty lookup without equating different filters."""
     left = recorded.keys() - _VIEW_OPTIONS
@@ -315,7 +321,7 @@ def _same_lookup(recorded: Record, requested: Record) -> bool:
     return (
         bool(left)
         and left == right
-        and all(_encode(recorded[key]) == _encode(requested[key]) for key in left)
+        and all(_equal_argument(recorded[key], requested[key]) for key in left)
     )
 
 
@@ -400,7 +406,7 @@ class Episode:
         for key, raw in self._index.items():
             row = _object(raw)
             lookup = _object(row["arguments"])
-            if row["name"] == name and _encode(lookup) == _encode(args):
+            if row["name"] == name and _equal_argument(lookup, args):
                 direct[key] = self._assets[key]
             elif row["name"] == name and _same_lookup(lookup, args):
                 views[key] = self._assets[key]
