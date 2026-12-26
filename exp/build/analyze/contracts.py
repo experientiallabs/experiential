@@ -39,6 +39,18 @@ from exp.runtime.models.gateway import GatewayModel, GatewaySettings
 type RerunFrom = Literal["discovery", "tagging", "clustering", "review", "errors"]
 
 
+type Disposition = Literal[
+    "assigned",
+    "missing_tools",
+    "empty_tools",
+    "invalid_tools",
+    "conflicting_tools",
+    "too_few_groups",
+    "too_few_observations",
+    "insufficient_state",
+]
+
+
 class AnalysisPolicy(ContractModel):
     """Settings for a reusable, model-independent analysis.
 
