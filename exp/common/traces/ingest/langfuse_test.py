@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from exp.common.traces.ingest.langfuse import LANGFUSE_SOURCE
 
 
@@ -97,6 +99,23 @@ def test_load_langfuse_file_keeps_completion_and_customer_identity(tmp_path: Pat
     answer = result.traces[0].spans[2]
     assert answer.attributes["gen_ai.completion"] == "It ships tomorrow."
     assert answer.attributes["exp.customer.id"] == "customer-3"
+
+
+@pytest.mark.parametrize("invalid", ["\ud800", float("inf")])
+def test_invalid_tool_result_excludes_only_its_record(tmp_path: Path, invalid: str | float) -> None:
+    """A tool result that cannot be encoded as JSON must not abort the export."""
+    observations = _observations()
+    observations[1]["output"] = {"message": "found", "detail": invalid}
+    bad_trace = {**_trace(observations), "id": "bad-trace"}
+    path = tmp_path / "langfuse.jsonl"
+    path.write_text(json.dumps(bad_trace) + "\n" + json.dumps(_trace()), encoding="utf-8")
+
+    result = LANGFUSE_SOURCE.load(path)
+
+    assert [issue.source_record for issue in result.issues] == ["record-1"]
+    assert "tool result" in result.issues[0].message
+    assert len(result.traces) == 1
+    assert result.traces[0].spans[1].attributes["gen_ai.tool.message"] == "ships tomorrow"
 
 
 def test_load_langfuse_file_accepts_bare_observations(tmp_path: Path) -> None:

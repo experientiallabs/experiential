@@ -301,10 +301,18 @@ def declared_tool_result_text(output: JsonValue | None) -> str:
 
     Returns:
         Compact JSON for multi-field objects, or the text of a simple result.
+
+    Raises:
+        VendorTraceFormatError: A structured tool result cannot be stored as UTF-8 JSON.
     """
     if isinstance(output, dict):
         if len(output) > 1:
-            return json_text(output)
+            try:
+                return json_text(output)
+            except ValueError as exc:
+                raise VendorTraceFormatError(
+                    "tool result must contain valid Unicode and finite numbers"
+                ) from exc
         for key in _NESTING_KEYS:
             nested = output.get(key)
             if isinstance(nested, dict):
