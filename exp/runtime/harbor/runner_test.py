@@ -63,7 +63,16 @@ def test_portable_trial_grades_at_the_comparison_turn_limit(tmp_path: Path) -> N
         calls.append(str(body["model"]))
         if body["model"] == "actor":
             assert calls == ["actor"]
-            return {"role": "assistant", "tool_calls": [{"id": "call1"}]}
+            return {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "call1",
+                        "type": "function",
+                        "function": {"name": "search", "arguments": "{}"},
+                    }
+                ],
+            }
         messages = body["messages"]
         assert isinstance(messages, list) and isinstance(messages[-1], dict)
         event = json.loads(str(messages[-1]["content"]))

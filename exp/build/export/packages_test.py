@@ -65,6 +65,8 @@ def test_visible_history_and_private_task_files(packages: HarborPackages, tmp_pa
         visible = json.loads(instruction.splitlines()[-1])
         assert visible["messages"] == binding["actor_messages"]
         assert visible["tools"] == binding["tools"]
+        assert "tool_guides" not in instruction
+        assert set(binding["tool_guides"]) == {t["function"]["name"] for t in visible["tools"]}
         assert "system_prompt" not in instruction
         assert "rubric" not in instruction
         if len(binding["actor_messages"]) == 1:
