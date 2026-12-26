@@ -73,6 +73,7 @@ from exp.runtime.transport.httpx_transport import HttpxJsonTransport, provider_s
 __all__ = [
     "GatewayCallError",
     "GatewayCompletionLimit",
+    "GatewayInvalidCompletion",
     "GatewayModel",
     "GatewayOutcomeUnknown",
     "GatewayResponseRejected",
@@ -109,6 +110,10 @@ class GatewayCompletionLimit(GatewayCallError):
             if reasoning_only
             else "Chat reached its completion limit. Increase the output allowance."
         )
+
+
+class GatewayInvalidCompletion(GatewayCallError):
+    """A settled chat request returned no usable completed text."""
 
 
 class GatewayResponseRejected(GatewayCallError):
@@ -636,7 +641,7 @@ class GatewaySession:
                 content = message.get("content")
                 if isinstance(content, str):
                     return content
-        raise GatewayCallError(
+        raise GatewayInvalidCompletion(
             "Gateway chat returned no completed message. Check the alias and output limit."
         )
 

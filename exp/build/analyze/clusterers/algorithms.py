@@ -72,15 +72,21 @@ class DBSCAN:
         metric = samples.similarity
         compatible = samples.pair_constraint
 
-        def expand(index: int) -> list[int]:
-            """Return compatible neighbors only when this point is a core point."""
+        def expand(index: int, cluster: _Cluster) -> list[int]:
+            """Queue neighbors only when compatible rows establish a core point."""
             near = metric.neighbors(index, threshold)
-            if compatible is not None:
-                near = [j for j in near if compatible(index, j)]
-            if samples.bindings is not None and (labels := samples.bindings[index]):
-                near = [j for j in near if samples.compatible(j, labels)]
-            count = len(near) if samples.weights is None else sum(samples.weights[j] for j in near)
-            return near if count >= self.min_neighbors else []
+            # Stop counting at the threshold. Queued points are checked again
+            # at admission because the constraints may tighten as we expand.
+            count = 0
+            for j in near:
+                if cluster.labels and not samples.compatible(j, cluster.labels):
+                    continue
+                if compatible is not None and any(not compatible(j, k) for k in cluster.members):
+                    continue
+                count += 1 if samples.weights is None else samples.weights[j]
+                if count >= self.min_neighbors:
+                    return near
+            return []
 
         seen: set[int] = set()
         assigned: set[int] = set()
@@ -89,11 +95,11 @@ class DBSCAN:
             if i in seen:
                 continue
             seen.add(i)
-            seeds = expand(i)
-            if not seeds:
-                continue
             cluster = _Cluster()
             cluster.add(samples, i)
+            seeds = expand(i, cluster)
+            if not seeds:
+                continue
             assigned.add(i)
             queued = set(seeds)
             pending = deque(seeds)
@@ -107,7 +113,7 @@ class DBSCAN:
                 assigned.add(j)
                 if j not in seen:
                     seen.add(j)
-                    for k in expand(j):
+                    for k in expand(j, cluster):
                         if k not in queued:
                             pending.append(k)
                             queued.add(k)

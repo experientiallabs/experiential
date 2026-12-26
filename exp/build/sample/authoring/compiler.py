@@ -12,6 +12,7 @@ from exp.common.project.records import ProjectRecords
 from exp.common.project.request_budget import has_duplicate_recorded_json_keys
 from exp.runtime.models.gateway import (
     GatewayCompletionLimit,
+    GatewayInvalidCompletion,
     GatewayOutcomeUnknown,
     GatewayResponseRejected,
     GatewaySession,
@@ -106,6 +107,9 @@ def generate(
                 REPAIR + " Use only roles and evidence IDs. Omit sensitive labels, "
                 "values and assignments."
             )
+        except GatewayInvalidCompletion:
+            raw = None
+            feedback = REPAIR
         charge = session.last_charge_usd
         if charge is None:
             raise GatewayOutcomeUnknown("Missing generation charge. Reconcile authoring spend.")

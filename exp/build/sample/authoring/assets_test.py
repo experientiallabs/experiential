@@ -119,3 +119,28 @@ def test_cited_participant_statement_remains_private_and_resolvable() -> None:
     assert task.initialization.initial_state["witness_statements"] == {"W1": "North depot"}
     assert "Unrelated statement" not in task.initialization.model_dump_json()
     assert "North depot" not in task.actor.model_dump_json()
+
+
+def test_measurement_links_require_matching_identifier_fields_and_types() -> None:
+    """An unrelated numeric option or a different identifier cannot bind a witness."""
+    c = candidate(1)
+    recording = source((1, action(1, "get_purchase_order", {"po_id": "4", "limit": 7}, "record")))
+    inventory = collect(c, {c.request_id: recording}, {"get_purchase_order"})
+    for i, ids in enumerate(({"po_id": 4}, {"other_id": "4"}, {"po_id": 7})):
+        inventory.witnesses[f"W{i + 1}"] = {
+            "resources": ids,
+            "measurements": [{"received_qty": 5}],
+            "observation": f"o-{i + 2}",
+        }
+    actor = ActorDefinition(messages=recording.item.messages, request="Inspect order 4", tools=())
+    packet = Packet(c, actor, inventory, {}, 0, None, 1, 1)
+    receipt = Receipt(
+        key="d" * 64,
+        request_id=c.request_id,
+        operation="sample-test",
+        decision=proposal("E1"),
+        calls=1,
+        charged_usd=0.001,
+    )
+    state = _freeze(packet, receipt, {}).initialization.initial_state
+    assert "prior_measurements" not in state and "witness_sources" not in state

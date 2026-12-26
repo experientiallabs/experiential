@@ -11,12 +11,14 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.runtime.models.gateway import (
     GatewayCallError,
+    GatewayCompletionLimit,
     GatewayModel,
     GatewayOutcomeUnknown,
+    GatewayResponseRejected,
     GatewaySession,
     GatewaySettings,
     read_gateway_spend,
@@ -202,6 +204,113 @@ def test_metered_calls_preserve_wire_and_recover_spend(
         settings, ledger=path, max_usd=1, artifacts=project.artifacts, transport=transport
     ) as resumed:
         assert resumed.summary().accounted_usd == summary.accounted_usd
+
+
+@pytest.mark.parametrize(
+    ("content", "reasoning_tokens", "reasoning_only"),
+    [("partial", 6, False), (None, 10, True), (None, 8, False)],
+)
+def test_metered_length_stop(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    content: str | None,
+    reasoning_tokens: int,
+    reasoning_only: bool,
+) -> None:
+    """Only an entire budget spent reasoning without content is a reasoning-only stop."""
+    response = JsonHttpResponse(
+        status_code=200,
+        body={
+            "model": "general",
+            "choices": [{"message": {"content": content}, "finish_reason": "length"}],
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 10,
+                "completion_tokens_details": {"reasoning_tokens": reasoning_tokens},
+            },
+        },
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([response]),
+    ) as session:
+        with pytest.raises(GatewayCompletionLimit) as stop:
+            session.chat("general", "Answer", {}, max_tokens=10)
+        assert stop.value.reasoning_only is reasoning_only
+        assert session.last_charge_usd == pytest.approx(0.000120)
+        assert session.summary().settled_usd == session.last_charge_usd
+        assert session.summary().unknown_usd == 0
+
+
+def test_rejected_metered_response_retains_only_digest(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """A rejected paid response keeps settled usage without persisting its contents."""
+    response = JsonHttpResponse(
+        status_code=200, body={**_chat().body, "api_key": "rejection-canary"}
+    )
+    path = tmp_path / "spend.db"
+    with GatewaySession(
+        settings,
+        ledger=path,
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([response]),
+    ) as session:
+        with pytest.raises(GatewayResponseRejected) as rejected:
+            session.chat("general", "Answer", {})
+        assert "rejection-canary" not in str(rejected.value)
+        assert session.last_charge_usd == pytest.approx(0.000120)
+        summary = session.summary()
+        assert summary.settled_usd == session.last_charge_usd
+        assert summary.unknown_usd == 0
+    assert read_gateway_spend(path) == summary
+    assert b"rejection-canary" not in path.read_bytes()
+    receipts = {
+        name: project.artifacts.read_bytes(name, "receipt.json")
+        for name in project.artifacts.list_ids()
+    }
+    assert all(b"rejection-canary" not in raw for raw in receipts.values())
+    (receipt,) = (raw for name, raw in receipts.items() if name.endswith("-rejected"))
+    assert sha256_json(response.body).encode() in receipt
+    assert b'"billing":"settled"' in receipt and b'"response_body"' not in receipt
+
+
+def test_response_schema_labels_are_not_credential_values(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """Admit declared output field names while rejecting unredacted literal defaults."""
+    field: JsonObject = {"type": "string"}
+    output: JsonObject = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "result",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"api_key": field},
+                "required": ["api_key"],
+            },
+        },
+    }
+    transport = ScriptedJsonTransport([_chat()])
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        session.chat("general", "Answer", {}, response_format=output)
+        assert transport.requests[0].payload["response_format"] == output
+        field["default"] = "unredacted"
+        with pytest.raises(ValueError, match="Unsafe recorded"):
+            session.chat("general", "Answer", {}, response_format=output)
+        assert len(transport.requests) == 1
 
 
 def test_no_traffic_on_unknown_model_or_exhausted_budget(
