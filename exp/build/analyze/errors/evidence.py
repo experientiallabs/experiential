@@ -88,7 +88,11 @@ def references(value: JsonValue, linked: set[str]) -> JsonValue:
         if len(decoded) <= 256:
             return decoded
         return [
-            line for line in decoded.splitlines() if _OUTCOME.search(line) or line.strip() in linked
+            line
+            for line in decoded.splitlines()
+            if _OUTCOME.search(line)
+            or line.strip() in linked
+            or any(token in linked for token in re.findall(r"[\w-]+", line))
         ]
     return project(decoded, "")
 
@@ -114,8 +118,8 @@ class _History:
         self.corpus = corpus
         self._known: dict[str, tuple[list[JsonValue], list[JsonValue]]] = {}
 
-    def view(self, item: PreparedInput) -> JsonObject:
-        """Follow the visible prefix, including governing user turns before a follow-up."""
+    def view(self, item: PreparedInput, *, opening: bool = False) -> JsonObject:
+        """Include prior assistant prose at the cutoff. Later speech belongs in the steps."""
         if item.missing:
             return {"missing": True}
         cursor = item.history_id
@@ -128,7 +132,9 @@ class _History:
         for entry in reversed(path):
             msg = entry.message
             role = message_role(msg)
-            if role in ("user", "human", "system", "developer"):
+            if role in ("user", "human", "system", "developer") or (
+                opening and role == "assistant"
+            ):
                 text = message_text(msg.get("content"))
                 if text:
                     goals = [*goals, {"role": role, "text": text}]
@@ -172,7 +178,7 @@ class Trajectory:
         self.corpus = corpus
         self.calls = [corpus.calls[k] for k in request.call_ids]
         self._history = _History(corpus)
-        self._opening = self._history.view(corpus.inputs[request.input_id])
+        self._opening = self._history.view(corpus.inputs[request.input_id], opening=True)
         self._steps: list[JsonValue] = []
         self._tools: list[JsonValue] = []
         self._definitions: dict[str, int] = {}

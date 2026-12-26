@@ -84,3 +84,21 @@ def test_medoid_belongs_to_the_cluster_and_breaks_ties_stably() -> None:
     assert metric.medoid((0, 2, 3)) == 2
     assert metric.medoid((0, 3)) == 0
     assert metric.medoid((2,)) == 2
+
+
+def test_inclusive_jaccard_boundary_does_not_round_away_a_neighbor() -> None:
+    """Both clustering paths must retain seven shared features out of twenty-five."""
+    small = (1 << 7) - 1
+    full = (1 << 25) - 1
+    metrics = [
+        Jaccard([small, full]),
+        TernaryJaccard([small, full], tool_count=25, state_count=1, weight=None),
+        TernaryJaccard([small, full], tool_count=25, state_count=1, weight=0.5),
+        TernaryJaccard(
+            [full, small | ((full ^ small) << 25)], tool_count=0, state_count=25, weight=1
+        ),
+    ]
+    for metric in metrics:
+        assert metric.matches(0, 1, 0.28)
+        assert metric.neighbors(0, 0.28) == [0, 1]
+        assert not metric.matches(0, 1, 0.280001)

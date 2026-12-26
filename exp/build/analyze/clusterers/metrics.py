@@ -73,7 +73,7 @@ class Jaccard:
     def matches(self, left: int, right: int, threshold: float) -> bool:
         """Compare intersection and union sizes without expanding binary vectors."""
         a, b = self._masks[left], self._masks[right]
-        return (a & b).bit_count() >= threshold * (a | b).bit_count()
+        return (a & b).bit_count() / (a | b).bit_count() >= threshold
 
 
 class WeightedJaccard(Jaccard):
@@ -144,12 +144,12 @@ class TernaryJaccard(Jaccard):
         compared = shared + self.contradictions(left, right)
         weight = self._weight
         if weight == 1:
-            return bool(compared) and shared >= threshold * compared
+            return bool(compared) and shared / compared >= threshold
         intersection = (x & y).bit_count()
         union = (x | y).bit_count()
         if weight is None:
-            return intersection + shared >= threshold * (union + compared)
+            return (intersection + shared) / (union + compared) >= threshold
         if not compared or weight == 0:
-            return intersection >= threshold * union
+            return intersection / union >= threshold
         score = (1 - weight) * (intersection / union) + weight * (shared / compared)
         return score >= threshold - 1e-12

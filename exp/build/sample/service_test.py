@@ -11,11 +11,12 @@ from exp.build.base.contracts import BuildStage
 from exp.build.base.errors import StageUnavailableError
 from exp.build.bundle import read_build_bundle, write_build_bundle
 from exp.build.ground.contracts import GroundInput
-from exp.build.ground.service import execute_ground, plan_ground
+from exp.build.ground.service import execute_ground, load_grounding, plan_ground
 from exp.build.prepare.service_test import conversation, execute, source_file
 from exp.build.sample.authoring.batch_test import project, response
 from exp.build.sample.authoring.contracts_test import proposal
 from exp.build.sample.contracts import SampleInput, ScoreFilter
+from exp.build.sample.engine import actor_input
 from exp.build.sample.service import (
     SampleStage,
     execute_sample,
@@ -23,7 +24,7 @@ from exp.build.sample.service import (
     load_suite,
     plan_sample,
 )
-from exp.common.core.artifacts import ArtifactInput
+from exp.common.core.artifacts import ArtifactInput, JsonObject
 from exp.common.project import ProjectStore
 from exp.runtime.transport.scripted import ScriptedJsonTransport
 
@@ -159,3 +160,43 @@ def sampled_project(tmp_path: Path) -> tuple[ProjectStore, ArtifactInput]:
             transport=ScriptedJsonTransport([response(proposal()), response(proposal())]),
         )
     return store, sample
+
+
+def test_sample_preserves_per_request_declarations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two versions of a function may have no unambiguous family default."""
+    rows: list[JsonObject] = []
+    for kind in ("integer", "string"):
+        rows.append(
+            {
+                "id": kind,
+                "messages": [{"role": "user", "content": f"Fetch a {kind} record"}],
+                "tools": [
+                    {
+                        "name": "lookup",
+                        "description": "Read a record",
+                        "input_schema": {"type": "object", "properties": {"id": {"type": kind}}},
+                    }
+                ],
+            }
+        )
+    store, prepared = execute(tmp_path / "root", source_file(tmp_path, rows))
+    inputs = fixed_input()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    analysis = execute_analyze(
+        store, prepared, inputs, plan_analyze(store, prepared, inputs), transport=FixtureGateway()
+    )
+    options = GroundInput(compiler_model=None)
+    upstream = execute_ground(store, analysis, options, plan_ground(store, analysis, options))
+    ground = load_grounding(store, upstream)
+    (ref,) = ground.usable_environments
+    world = ground.environment(ref)
+    assert not world.tools
+    requests = ground.sampling_evidence(ref).requests
+    assert len(requests) == 2
+    for request in requests:
+        actor = actor_input(request.input, world)
+        assert actor is not None
+        (declared,) = actor.tools
+        assert "lookup" in str(declared) and actor.request.split()[2] in str(declared)
