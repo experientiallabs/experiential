@@ -73,7 +73,13 @@ def _pin(revision: str, deployment: ExactModelDeployment, kind: ModelKind) -> Ga
     if not caps or not caps.context_window_tokens:
         raise ValueError("The gateway lacks a context limit. Pin the model capacity explicitly.")
     context = caps.context_window_tokens
-    if kind == "decision":
+    if kind == "embedding":
+        if not caps.supports_embeddings or prices.input_nano_usd_per_million_tokens is None:
+            raise ValueError("Select an embedding alias with explicit input pricing.")
+        inputs = prices.input_nano_usd_per_million_tokens / 1e9
+        outputs = 0.0
+        output_limit = 0
+    elif kind == "decision":
         if deployment.provider != "typesafe" or not protocols.supports_decisions:
             raise ValueError("Select a gateway alias serving native SystemOne decisions.")
         if (

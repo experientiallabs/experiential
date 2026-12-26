@@ -109,6 +109,10 @@ def require_admitted_transport(catalog: ModelCatalog, alias: str, *, consumer: s
         )
 
 
+class RejectedProviderResponse(ArtifactStoreError):
+    """A billed, completed response was discarded with a durable hash-only receipt."""
+
+
 class AdmittedJsonTransport(JsonHttpTransport):
     """Admit, retain and pace physical HTTP requests, without another retry owner.
 
@@ -359,6 +363,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         try:
             validate_provider_response(encoded)
         except ArtifactStoreError:
+            settled = reservation is not None and self._settled_usd is not None
             self._record(
                 base + "-rejected",
                 {
@@ -366,10 +371,15 @@ class AdmittedJsonTransport(JsonHttpTransport):
                     "http_status": response.status_code,
                     "outcome": "response_not_retained_credential_boundary",
                     "response_sha256": sha256_json(response.body),
-                    "billing": "unknown",
+                    "billing": "settled" if settled else "unknown",
                 },
                 (intent,),
             )
+            if settled and response.status_code == 200 and self._clock() < self._deadline:
+                raise RejectedProviderResponse(
+                    "The paid response failed validation and was discarded. "
+                    "Request a response without credential material."
+                ) from None
             raise
         self._record(
             base + "-response",

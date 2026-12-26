@@ -128,7 +128,7 @@ def test_seeded_chat_freezes_sampling_only_when_requested(
     project: ProjectStore, settings: GatewaySettings, tmp_path: Path
 ) -> None:
     """A replay probe pins temperature and seed without changing ordinary requests."""
-    transport = ScriptedJsonTransport([_chat(), _chat()])
+    transport = ScriptedJsonTransport([_chat(), _chat(), _chat()])
     with GatewaySession(
         settings,
         ledger=tmp_path / "spend.db",
@@ -138,7 +138,9 @@ def test_seeded_chat_freezes_sampling_only_when_requested(
     ) as session:
         session.chat("general", "Respond", {}, seed=0)
         session.chat("general", "Respond", {})
-    seeded, ordinary = transport.requests
+        session.chat("general", "Respond", {}, seed=0, reasoning_effort="high")
+    seeded, ordinary, thinking = transport.requests
+    assert thinking.payload == {**ordinary.payload, "seed": 0, "reasoning_effort": "high"}
     assert seeded.payload == {**ordinary.payload, "seed": 0, "temperature": 0}
     assert "seed" not in ordinary.payload and "temperature" not in ordinary.payload
 
@@ -432,3 +434,47 @@ def test_read_only_spend_rejects_foreign_ledger(tmp_path: Path) -> None:
         connection.execute("PRAGMA user_version=99")
     with pytest.raises(ValueError, match="version"):
         read_gateway_spend(path)
+
+
+def test_embedding_alias_returns_ordered_unit_vectors_and_charges_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A successful embedding receipt only needs input-token accounting."""
+    settings = GatewaySettings(
+        models={
+            "tools": GatewayModel(
+                identity="tool-rev",
+                kind="embedding",
+                context_tokens=8192,
+                max_output_tokens=0,
+                input_usd_per_million=1.0,
+                output_usd_per_million=0.0,
+            )
+        }
+    )
+    monkeypatch.setenv(settings.key_env, "fixture")
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=200,
+                body={
+                    "model": "tools",
+                    "data": [{"index": 1, "embedding": [0, 4]}, {"index": 0, "embedding": [3, 0]}],
+                    "usage": {"prompt_tokens": 9, "total_tokens": 9},
+                },
+            )
+        ]
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=ProjectStore(tmp_path, "test").artifacts,
+        transport=transport,
+    ) as gateway:
+        assert [v.values for v in gateway.embed("tools", ("one", "two"))] == [
+            (1.0, 0.0),
+            (0.0, 1.0),
+        ]
+        assert gateway.summary().settled_usd == pytest.approx(9e-6)
+    assert transport.requests[0].url.endswith("/v1/embeddings")
