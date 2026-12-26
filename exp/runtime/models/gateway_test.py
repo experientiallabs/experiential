@@ -10,12 +10,14 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.runtime.models.gateway import (
     GatewayCallError,
+    GatewayCompletionLimit,
     GatewayModel,
     GatewayOutcomeUnknown,
+    GatewayResponseRejected,
     GatewaySession,
     GatewaySettings,
     read_gateway_spend,
@@ -128,7 +130,7 @@ def test_seeded_chat_freezes_sampling_only_when_requested(
     project: ProjectStore, settings: GatewaySettings, tmp_path: Path
 ) -> None:
     """A replay probe pins temperature and seed without changing ordinary requests."""
-    transport = ScriptedJsonTransport([_chat(), _chat()])
+    transport = ScriptedJsonTransport([_chat(), _chat(), _chat()])
     with GatewaySession(
         settings,
         ledger=tmp_path / "spend.db",
@@ -138,7 +140,9 @@ def test_seeded_chat_freezes_sampling_only_when_requested(
     ) as session:
         session.chat("general", "Respond", {}, seed=0)
         session.chat("general", "Respond", {})
-    seeded, ordinary = transport.requests
+        session.chat("general", "Respond", {}, seed=0, reasoning_effort="high")
+    seeded, ordinary, thinking = transport.requests
+    assert thinking.payload == {**ordinary.payload, "seed": 0, "reasoning_effort": "high"}
     assert seeded.payload == {**ordinary.payload, "seed": 0, "temperature": 0}
     assert "seed" not in ordinary.payload and "temperature" not in ordinary.payload
 
@@ -198,6 +202,113 @@ def test_metered_calls_preserve_wire_and_recover_spend(
         settings, ledger=path, max_usd=1, artifacts=project.artifacts, transport=transport
     ) as resumed:
         assert resumed.summary().accounted_usd == summary.accounted_usd
+
+
+@pytest.mark.parametrize(
+    ("content", "reasoning_tokens", "reasoning_only"),
+    [("partial", 6, False), (None, 10, True), (None, 8, False)],
+)
+def test_metered_length_stop(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    content: str | None,
+    reasoning_tokens: int,
+    reasoning_only: bool,
+) -> None:
+    """Only an entire budget spent reasoning without content is a reasoning-only stop."""
+    response = JsonHttpResponse(
+        status_code=200,
+        body={
+            "model": "general",
+            "choices": [{"message": {"content": content}, "finish_reason": "length"}],
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 10,
+                "completion_tokens_details": {"reasoning_tokens": reasoning_tokens},
+            },
+        },
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([response]),
+    ) as session:
+        with pytest.raises(GatewayCompletionLimit) as stop:
+            session.chat("general", "Answer", {}, max_tokens=10)
+        assert stop.value.reasoning_only is reasoning_only
+        assert session.last_charge_usd == pytest.approx(0.000120)
+        assert session.summary().settled_usd == session.last_charge_usd
+        assert session.summary().unknown_usd == 0
+
+
+def test_rejected_metered_response_retains_only_digest(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """A rejected paid response keeps settled usage without persisting its contents."""
+    response = JsonHttpResponse(
+        status_code=200, body={**_chat().body, "api_key": "rejection-canary"}
+    )
+    path = tmp_path / "spend.db"
+    with GatewaySession(
+        settings,
+        ledger=path,
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([response]),
+    ) as session:
+        with pytest.raises(GatewayResponseRejected) as rejected:
+            session.chat("general", "Answer", {})
+        assert "rejection-canary" not in str(rejected.value)
+        assert session.last_charge_usd == pytest.approx(0.000120)
+        summary = session.summary()
+        assert summary.settled_usd == session.last_charge_usd
+        assert summary.unknown_usd == 0
+    assert read_gateway_spend(path) == summary
+    assert b"rejection-canary" not in path.read_bytes()
+    receipts = {
+        name: project.artifacts.read_bytes(name, "receipt.json")
+        for name in project.artifacts.list_ids()
+    }
+    assert all(b"rejection-canary" not in raw for raw in receipts.values())
+    (receipt,) = (raw for name, raw in receipts.items() if name.endswith("-rejected"))
+    assert sha256_json(response.body).encode() in receipt
+    assert b'"billing":"settled"' in receipt and b'"response_body"' not in receipt
+
+
+def test_response_schema_labels_are_not_credential_values(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """Admit declared output field names while rejecting unredacted literal defaults."""
+    field: JsonObject = {"type": "string"}
+    output: JsonObject = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "result",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"api_key": field},
+                "required": ["api_key"],
+            },
+        },
+    }
+    transport = ScriptedJsonTransport([_chat()])
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        session.chat("general", "Answer", {}, response_format=output)
+        assert transport.requests[0].payload["response_format"] == output
+        field["default"] = "unredacted"
+        with pytest.raises(ValueError, match="Unsafe recorded"):
+            session.chat("general", "Answer", {}, response_format=output)
+        assert len(transport.requests) == 1
 
 
 def test_no_traffic_on_unknown_model_or_exhausted_budget(
@@ -432,3 +543,97 @@ def test_read_only_spend_rejects_foreign_ledger(tmp_path: Path) -> None:
         connection.execute("PRAGMA user_version=99")
     with pytest.raises(ValueError, match="version"):
         read_gateway_spend(path)
+
+
+def test_embedding_alias_returns_ordered_unit_vectors_and_charges_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A successful embedding receipt only needs input-token accounting."""
+    settings = GatewaySettings(
+        models={
+            "tools": GatewayModel(
+                identity="tool-rev",
+                kind="embedding",
+                context_tokens=8192,
+                max_output_tokens=0,
+                input_usd_per_million=1.0,
+                output_usd_per_million=0.0,
+            )
+        }
+    )
+    monkeypatch.setenv(settings.key_env, "fixture")
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=200,
+                body={
+                    "model": "tools",
+                    "data": [{"index": 1, "embedding": [0, 4]}, {"index": 0, "embedding": [3, 0]}],
+                    "usage": {"prompt_tokens": 9, "total_tokens": 9},
+                },
+            )
+        ]
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=ProjectStore(tmp_path, "test").artifacts,
+        transport=transport,
+    ) as gateway:
+        assert [v.values for v in gateway.embed("tools", ("one", "two"))] == [
+            (1.0, 0.0),
+            (0.0, 1.0),
+        ]
+        assert gateway.summary().settled_usd == pytest.approx(9e-6)
+    assert transport.requests[0].url.endswith("/v1/embeddings")
+
+
+@pytest.mark.parametrize("alias", ["tools", "decision"])
+def test_settled_non_chat_rejection_preserves_the_charge(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path, alias: str
+) -> None:
+    """Usage and rejection receipts are definitive for embedding and decision calls too."""
+    settings.models["tools"] = GatewayModel(
+        identity="tool-rev",
+        kind="embedding",
+        context_tokens=8192,
+        max_output_tokens=0,
+        input_usd_per_million=1.0,
+        output_usd_per_million=0.0,
+    )
+    response = JsonHttpResponse(
+        status_code=200,
+        body={
+            "model": alias,
+            "api_key": "reject-this-field",
+            "usage": (
+                {"prompt_tokens": 100, "total_tokens": 100}
+                if alias == "tools"
+                else {"input_tokens": 100, "output_tokens": 2}
+            ),
+        },
+    )
+    transport = ScriptedJsonTransport([response])
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        with pytest.raises(GatewayResponseRejected):
+            if alias == "tools":
+                session.embed(alias, ("example",))
+            else:
+                session.decide(alias, "test", {"c": "Complete?"})
+        assert len(transport.requests) == 1
+        assert session.last_charge_usd == pytest.approx(0.0001 if alias == "tools" else 0.0002)
+        assert session.summary().settled_usd == session.last_charge_usd
+        assert session.summary().unknown_usd == 0
+    (receipt,) = (
+        project.artifacts.read_bytes(k, "receipt.json")
+        for k in project.artifacts.list_ids()
+        if k.endswith("-rejected")
+    )
+    assert sha256_json(response.body).encode() in receipt and b"reject-this-field" not in receipt

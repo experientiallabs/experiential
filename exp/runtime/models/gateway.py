@@ -1,4 +1,4 @@
-"""Run budgeted chat and decision requests against pinned Experiential gateway aliases.
+"""Run budgeted embedding, chat and decision requests against pinned Experiential gateway aliases.
 
 A caller authorizes the budget after local planning, then owns one GatewaySession
 for the operation. The gateway owns upstream routing and retries. The client
@@ -22,7 +22,7 @@ from typing import Literal, Self
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import Field, JsonValue, field_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
 from exp.common.core.artifacts import (
     ArtifactId,
@@ -32,6 +32,7 @@ from exp.common.core.artifacts import (
     canonical_json_bytes,
     sha256_json,
 )
+from exp.common.models import Embedding
 from exp.common.models.client import RequestAdmissionRefused
 from exp.common.project import ArtifactStore, ArtifactStoreError
 from exp.runtime.gateway.decisions_contracts import (
@@ -40,13 +41,22 @@ from exp.runtime.gateway.decisions_contracts import (
     NoulQuestion,
 )
 from exp.runtime.models.dispatch_ledger import DispatchLedger
-from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
+from exp.runtime.models.providers.admitted_transport import (
+    AdmittedJsonTransport,
+    RejectedProviderResponse,
+)
 from exp.runtime.models.providers.backpressure import HostProviderAdmission
+from exp.runtime.models.providers.openai_compatible import (
+    OpenAICompatibleResponseError,
+    openai_embedding_request,
+    openai_embedding_response,
+)
 from exp.runtime.models.registry import gateway_admission_origin
 from exp.runtime.models.spend_ceiling import (
     AliasTariff,
     OperationSpendCeiling,
     SpendSummary,
+    is_embedding_endpoint,
     observed_token_usage,
 )
 from exp.runtime.models.spend_ceiling import (
@@ -61,14 +71,16 @@ from exp.runtime.transport.httpx_transport import HttpxJsonTransport, provider_s
 
 __all__ = [
     "GatewayCallError",
+    "GatewayCompletionLimit",
     "GatewayModel",
     "GatewayOutcomeUnknown",
+    "GatewayResponseRejected",
     "GatewaySession",
     "GatewaySettings",
     "read_gateway_spend",
 ]
 
-type ModelKind = Literal["chat", "decision"]
+type ModelKind = Literal["chat", "decision", "embedding"]
 _FRAMING_TOKENS = 1024
 
 
@@ -84,6 +96,24 @@ class GatewayCallError(ValueError):
     """Report a local refusal or a completed response that cannot be used."""
 
 
+class GatewayCompletionLimit(GatewayCallError):
+    """A metered chat completion ended at its length limit without a usable answer."""
+
+    def __init__(self, *, reasoning_only: bool) -> None:
+        """Distinguish a truncated answer from a budget spent entirely on reasoning."""
+        self.reasoning_only = reasoning_only
+        super().__init__(
+            "Reasoning exhausted the completion limit without an answer. "
+            "Check the reasoning effort or select a different deployment."
+            if reasoning_only
+            else "Chat reached its completion limit. Increase the output allowance."
+        )
+
+
+class GatewayResponseRejected(GatewayCallError):
+    """A settled response failed the provider output boundary and was discarded."""
+
+
 class GatewayOutcomeUnknown(GatewayCallError):
     """Require investigation before dispatching again after an ambiguous request."""
 
@@ -93,9 +123,9 @@ class GatewayModel(ContractModel):
 
     Attributes:
         identity: Exact expected x-gateway-alias-revision receipt.
-        kind: Chat completions or native SystemOne probability decisions.
+        kind: Embeddings, chat completions or native probability decisions.
         context_tokens: Maximum context available to a single model call.
-        max_output_tokens: Maximum response tokens for chat or per decision question.
+        max_output_tokens: Output limit for chat or per decision question, zero for embeddings.
         input_usd_per_million: Upper bound on billed input rates for this revision.
         output_usd_per_million: Upper bound on billed output rates for this revision.
     """
@@ -103,9 +133,19 @@ class GatewayModel(ContractModel):
     identity: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_.:-]+$")
     kind: ModelKind
     context_tokens: int = Field(gt=0, strict=True)
-    max_output_tokens: int = Field(gt=0, strict=True)
+    max_output_tokens: int = Field(ge=0, strict=True)
     input_usd_per_million: float = Field(ge=0, strict=True, allow_inf_nan=False)
     output_usd_per_million: float = Field(ge=0, strict=True, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _output_limit(self) -> Self:
+        """Allow zero output capacity only for input-priced embeddings."""
+        if self.kind == "embedding":
+            if self.max_output_tokens or self.output_usd_per_million:
+                raise ValueError("Use zero output capacity and price for embeddings.")
+        elif not self.max_output_tokens:
+            raise ValueError("Set a positive output token limit.")
+        return self
 
     @field_validator("identity")
     @classmethod
@@ -118,8 +158,8 @@ class GatewayModel(ContractModel):
         """Reserve repeated state and output for each question in native decisions."""
         if not 1 <= question_count <= MAX_DECISION_QUESTIONS:
             raise ValueError(f"Use between 1 and {MAX_DECISION_QUESTIONS} questions per call.")
-        if self.kind == "chat" and question_count != 1:
-            raise ValueError("Use one chat prompt per request.")
+        if self.kind != "decision" and question_count != 1:
+            raise ValueError("Only decision models accept multiple questions.")
         return AliasTariff(
             input_usd_per_million=self.input_usd_per_million,
             output_usd_per_million=self.output_usd_per_million,
@@ -153,7 +193,11 @@ class GatewayModel(ContractModel):
         output = (
             self.max_output_tokens if max_tokens is None or self.kind == "decision" else max_tokens
         )
-        if size < 0 or output <= 0 or output > self.max_output_tokens:
+        if self.kind == "embedding":
+            if input_bytes is None or input_bytes <= 0 or max_tokens is not None:
+                raise ValueError("Supply the encoded input size for embeddings.")
+            size = input_bytes
+        elif size < 0 or output <= 0 or output > self.max_output_tokens:
             raise ValueError("Use a nonnegative byte bound and an output limit within capacity.")
         amount = tariff.cost_usd(
             (size + tariff.input_framing_tokens) * question_count,
@@ -293,7 +337,7 @@ class _VerifiedResponses(JsonHttpTransport):
             raise GatewayOutcomeUnknown(
                 "Gateway call did not succeed. Reconcile usage before retrying."
             )
-        usage = observed_token_usage(response.body)
+        usage = observed_token_usage(response.body, embedding=is_embedding_endpoint(url))
         if response.body.get("model") != payload["model"] or usage is None or usage == (0, 0):
             raise GatewayOutcomeUnknown(
                 "Gateway model or usage is missing or inconsistent. "
@@ -420,7 +464,7 @@ class GatewaySession:
             deadline=datetime.now(UTC) + timedelta(seconds=self._settings.timeout_seconds),
             spend_ceiling=self._ceiling,
             admission=self._admission,
-            recorded_gateway_input=True,
+            recorded_gateway_input=path != "embeddings",
         ).priced_as(_tariff_id(alias, question_count))
         self._last_charge.value = None
         try:
@@ -430,6 +474,13 @@ class GatewaySession:
                 payload=body,
                 timeout_seconds=self._settings.timeout_seconds,
             )
+        except RejectedProviderResponse as exc:
+            if call.settled_usd is None:
+                raise GatewayOutcomeUnknown(
+                    "Rejected response. Reconcile gateway usage first."
+                ) from None
+            self._last_charge.value = call.settled_usd
+            raise GatewayResponseRejected(str(exc)) from None
         except RequestAdmissionRefused as exc:
             raise GatewayCallError(f"Gateway request stopped before dispatch. {exc}") from None
         except (
@@ -450,6 +501,19 @@ class GatewaySession:
                 "Check the key, model grant and request."
             )
         return response.body
+
+    def embed(self, alias: str, texts: tuple[str, ...]) -> tuple[Embedding, ...]:
+        """Return ordered unit vectors through the same verified, metered gateway."""
+        self._settings.require(alias, "embedding")
+        if not texts or any(not text.strip() for text in texts):
+            raise GatewayCallError("Supply at least one nonempty embedding input.")
+        body = self._post(alias, "embeddings", openai_embedding_request(alias, texts))
+        try:
+            return openai_embedding_response(body, expected_count=len(texts))
+        except (ValueError, OpenAICompatibleResponseError) as exc:
+            raise GatewayCallError(
+                "Invalid embedding response. Verify the embedding alias."
+            ) from exc
 
     def complete_chat(self, alias: str, request: JsonObject) -> JsonObject:
         """Send one bounded non-streaming actor or simulator turn to a pinned chat alias.
@@ -502,8 +566,9 @@ class GatewaySession:
         max_tokens: int | None = None,
         seed: int | None = None,
         reasoning_effort: str | None = None,
+        response_format: JsonObject | None = None,
     ) -> str:
-        """Request one JSON message with an optional provider-supported reasoning level."""
+        """Request a JSON message with optional reasoning and a structured response format."""
         model = self._settings.require(alias, "chat")
         limit = model.max_output_tokens if max_tokens is None else max_tokens
         if not 0 < limit <= model.max_output_tokens:
@@ -515,10 +580,16 @@ class GatewaySession:
                 {"role": "user", "content": canonical_json_bytes(payload).decode()},
             ],
             "max_completion_tokens": limit,
-            "response_format": {"type": "json_object"},
+            "response_format": response_format
+            if response_format is not None
+            else {"type": "json_object"},
         }
         if seed is not None:
-            body.update({"seed": seed, "temperature": 0})
+            body["seed"] = seed
+            # Fixed-temperature replay and reasoning-enabled generation have
+            # different needs. Let a thinking deployment use its sampling defaults.
+            if reasoning_effort in (None, "none"):
+                body["temperature"] = 0
         if reasoning_effort is not None:
             body["reasoning_effort"] = reasoning_effort
         response = self._post(alias, "chat/completions", body)
@@ -529,6 +600,19 @@ class GatewaySession:
             and isinstance(choice := choices[0], dict)
         ):
             message = choice.get("message")
+            if choice.get("finish_reason") == "length":
+                usage = response.get("usage")
+                details = (
+                    usage.get("completion_tokens_details") if isinstance(usage, dict) else None
+                )
+                raise GatewayCompletionLimit(
+                    reasoning_only=isinstance(details, dict)
+                    and isinstance(usage, dict)
+                    and usage.get("completion_tokens") == limit
+                    and details.get("reasoning_tokens") == limit
+                    and isinstance(message, dict)
+                    and not message.get("content")
+                )
             if choice.get("finish_reason") == "stop" and isinstance(message, dict):
                 content = message.get("content")
                 if isinstance(content, str):
