@@ -136,3 +136,32 @@ def test_parallel_siblings_share_one_cutoff_and_missing_result_is_unknown() -> N
     assert data and isinstance(data["trajectory"], list)
     group = data["trajectory"][0]
     assert isinstance(group, dict) and group["actions"] == [t1.step, t2.step]
+
+
+def test_follow_up_retains_the_visible_options_without_private_reasoning() -> None:
+    """An earlier answer disambiguates the user's follow-up at both evidence cutoffs."""
+    row = record("follow-up")
+    messages = row["messages"]
+    assert isinstance(messages, list)
+    options = "First is account A. Second is account B."
+    messages[:1] = [
+        {"role": "user", "content": "Find two options."},
+        {"role": "assistant", "content": options, "reasoning_content": "hidden text"},
+        {"role": "user", "content": "Use the second option."},
+    ]
+    corpus = _corpus(row)
+    trace = Trajectory(corpus, corpus.evidence.requests[-1])
+    (turn,) = trace.turns()
+    data = trace.request_data()
+    assert data
+    for view in (turn.data, data):
+        assert options in str(view["objective"])
+        assert "hidden text" not in str(view)
+    assert "Delivery completed" not in str(turn.data)
+
+
+def test_linked_identifier_inside_a_long_text_receipt() -> None:
+    """A reference in a diagnostic line must match the whole identifier."""
+    matched = "Draft created with reference draft-123."
+    text = "unrelated\n" * 40 + matched + "\ndraft-1234\npre-draft-123\ndraft-123-tail"
+    assert references(text, {"draft-123", ""}) == [matched]
