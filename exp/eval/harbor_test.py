@@ -241,6 +241,15 @@ def test_unresolved_trial_preserves_siblings_and_spend(tmp_path: Path, concurren
         gateway=gateway,
     )
     out = tmp_path / "results"
+    with pytest.raises(InterruptedError):
+        execute_harbor(
+            plan,
+            out=out,
+            executor=host,
+            approved=True,
+            should_stop=lambda: len(host.calls) >= concurrency,
+        )
+    assert not (out / "digests.json").exists()
     report = execute_harbor(plan, out=out, executor=host, approved=True)
     assert report.cost_usd is None
     (row,) = report.models
@@ -257,3 +266,34 @@ def test_unresolved_trial_preserves_siblings_and_spend(tmp_path: Path, concurren
     )
     assert execute_harbor(plan, out=out, executor=host, approved=True) == report
     assert len(host.calls) == len(set(host.calls)) == 3
+
+
+@pytest.mark.parametrize("duplicate", [True, False])
+def test_bad_actor_call_does_not_break_comparison(tmp_path: Path, duplicate: bool) -> None:
+    """A bad tool name or duplicate call ID must not invalidate the next receipt."""
+
+    class BadActor(_Host):
+        """Return a failed actor reply followed by a scored trial."""
+
+        def run(self, trial: Trial, task: TaskSnapshot) -> TrialResult:
+            """Expose malformed tool evidence exactly as supplied by the actor."""
+            if trial.repeat:
+                return super().run(trial, task)
+            first = {"id": "call", "function": {"name": "search"}}
+            last = first if duplicate else {"id": "other", "function": {}}
+            return TrialResult(
+                status="error",
+                error_code="sandbox_failure",
+                messages=({"role": "assistant", "tool_calls": [first, last]},),
+                unavailable=("tools", "answer"),
+                cost_usd=0.1,
+            )
+
+    host = BadActor()
+    plan = plan_harbor(_task(tmp_path), ["a"], repeats=2, harness_revision=host.revision)
+    out = tmp_path / "run"
+    report = execute_harbor(plan, out=out, executor=host, approved=True)
+    assert report.models[0].errors == report.models[0].scored == 1
+    bad, ok = read_rollouts(out / "rollouts.jsonl")
+    assert bad.error_code == "actor_invalid_response" and not bad.messages
+    assert "messages" in bad.unavailable and ok.reward == 0.5

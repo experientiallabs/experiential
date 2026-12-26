@@ -10,7 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from exp.common.core.artifacts import (
     ArtifactId,
@@ -329,6 +329,32 @@ def _bind(
 
 def _trial_record(trial: Trial, result: TrialResult) -> RecordedRollout:
     """Bind an executor receipt or retained failure to the admitted trial identity."""
+    try:
+        return _validated_record(trial, result)
+    except ValidationError:
+        if result.status != "error" or not result.messages:
+            raise
+        # A malformed tool call can itself be the reason the portable verifier stopped.
+        # Validate the receipt again, withholding only the unusable actor evidence.
+        return _validated_record(
+            trial,
+            result.model_copy(
+                update={
+                    "messages": (),
+                    "final_answer": None,
+                    "unavailable": tuple(
+                        dict.fromkeys((*result.unavailable, "messages", "tools", "answer"))
+                    ),
+                    "error_code": "actor_invalid_response"
+                    if result.error_code == "sandbox_failure"
+                    else result.error_code,
+                }
+            ),
+        )
+
+
+def _validated_record(trial: Trial, result: TrialResult) -> RecordedRollout:
+    """Use the same tool-linkage and size validation for every trial."""
     return RecordedRollout(
         rollout_id=trial.attempt_id,
         task_id=trial.task.task_id,
@@ -553,8 +579,15 @@ def execute_harbor(
         runner = executor
         budget = RequestBudget(store, identity=plan.identity, maximum_cost_usd=cap or None)
 
-        def admitted(trial: Trial) -> RecordedRollout:
-            """Persist a single attempt before making its outcome visible."""
+        def attempt(trial: Trial) -> RecordedRollout:
+            """Return an isolated failure as evidence with an unknown charge."""
+            try:
+                return execute_trial(trial, snapshots[trial.task.task_id], runner)
+            except TrialDispatchError as exc:
+                return _trial_record(trial, exc.result)
+
+        def run(trial: Trial) -> RecordedRollout:
+            """Persist the result and its full unresolved reservation before continuing."""
             if should_stop and should_stop():
                 raise InterruptedError("Stopped before dispatch. Resume using the same output.")
             with budget.scope(trial.attempt_id):
@@ -563,18 +596,12 @@ def execute_harbor(
                     fingerprint=sha256_json(trial),
                     maximum_cost_usd=trial.maximum_cost_usd or 0,
                     cost_is_upper_bound=trial.maximum_cost_usd is not None,
-                    operation=lambda: execute_trial(trial, snapshots[trial.task.task_id], runner),
+                    retain_bound_on_unknown=trial.maximum_cost_usd is not None,
+                    operation=lambda: attempt(trial),
                     encode=RecordedRollout.model_dump_json,
                     decode=RecordedRollout.model_validate_json,
                     charge=lambda result: result.cost_usd,
                 )
-
-        def run(trial: Trial) -> RecordedRollout:
-            """Isolate trial failures only after the budget retained the unknown reservation."""
-            try:
-                return admitted(trial)
-            except TrialDispatchError as exc:
-                return _trial_record(trial, exc.result)
 
         rows = []
         with ThreadPoolExecutor(max_workers=plan.concurrency) as pool:

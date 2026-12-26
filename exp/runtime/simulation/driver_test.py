@@ -485,3 +485,85 @@ def test_verifier_rejects_invalid_request_deadlines(
     monkeypatch.setenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", value)
     with pytest.raises(ValueError, match="timeout"):
         Gateway()
+
+
+def test_snapshot_lookup_tolerates_optional_view_arguments() -> None:
+    """View options may change while the underlying lookup stays the same."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"query": "abc"}},
+            "E2": {"name": "search", "arguments": {"query": "xyz", "limit": 5}},
+            "E3": {"name": "search", "arguments": {"query": "xyz", "limit": 8}},
+        },
+        "frozen_observations": {"E1": "a", "E2": "b", "E3": "c"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """A local snapshot lookup never dispatches a model."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert episode._initial_reads("search", {"query": "abc", "limit": 10}) == {"E1": "a"}
+    assert episode._initial_reads("search", {"query": "xyz"}) == {"E2": "b", "E3": "c"}
+    assert episode._initial_reads("search", {"query": "xyz", "limit": 5}) == {"E2": "b"}
+    assert episode._initial_reads("search", {"query": "xyz", "limit": 10}) == {"E2": "b", "E3": "c"}
+    assert not episode._initial_reads("search", {"query": "unrelated", "limit": 5})
+    assert not episode._initial_reads("search", {})
+    assert not episode._initial_reads("other", {"query": "abc"})
+
+
+def test_grader_can_resolve_an_unread_rubric_source() -> None:
+    """The final check receives its cited document even when the actor never read it."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"query": "a"}},
+            "E2": {"name": "search", "arguments": {"query": "b"}},
+        },
+        "frozen_observations": {"E1": "private-policy", "E2": "unrelated-record"},
+    }
+    task["rubric"] = {
+        "checks": [{"check_id": "answer", "role": "deciding", "sources": ["U", "E1"]}]
+    }
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Enforce separation between visible content and private source material."""
+        assert "unrelated-record" not in str(body)
+        if body["model"] == "actor":
+            assert "private-policy" not in str(body)
+            return _message("answer")
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        assert "private-policy" not in str(messages[:-1])
+        grade = json.loads(str(messages[-1]["content"]))
+        assert grade["operation"] == "grade"
+        assert grade["initial_observations"] == {"E1": "private-policy"}
+        return _message('{"results":{"answer":true}}')
+
+    assert Episode(task, complete).run(actor="actor") == 1
+
+
+def test_local_harbor_marks_valid_but_unavailable_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a complete unavailable grade can write the unscored marker."""
+    (tmp_path / "task.json").write_text(json.dumps(_task()))
+    monkeypatch.setattr(driver, "Path", lambda path: tmp_path / path.lstrip("/"))
+    monkeypatch.setattr(driver.sys, "argv", ["driver", "task.json"])
+    monkeypatch.delenv("EXPLABS_HARBOR_ROLE", raising=False)
+    monkeypatch.setenv("EXPLABS_EVALUATION_GATEWAY_URL", "http://127.0.0.1:8031/v1")
+    monkeypatch.setenv("EXPLABS_ACTOR_MODEL", "actor")
+    results = ['{"results":{"name":null,"lookup":true,"length":false}}', '{"results":{}}']
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Return a valid unavailable grade, then a malformed reply."""
+        return _message("finished" if body["model"] == "actor" else results.pop(0))
+
+    monkeypatch.setattr(driver, "Gateway", lambda: complete)
+    assert driver.main() == 0
+    reward = tmp_path / "logs/verifier/reward.json"
+    assert json.loads(reward.read_bytes()) == {"scored": 0}
+    assert not reward.with_suffix(".txt").exists()
+    assert driver.main() == 125
+    assert not reward.exists() and not reward.with_suffix(".txt").exists()

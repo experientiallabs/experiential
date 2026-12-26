@@ -127,6 +127,7 @@ class RequestBudget:
         decode: Callable[[str], ResultT],
         charge: Callable[[ResultT], float | None],
         cost_is_upper_bound: bool = True,
+        retain_bound_on_unknown: bool = False,
     ) -> ResultT:
         """Reserve an exact request, replay a saved answer, or pause before dispatch.
 
@@ -139,10 +140,12 @@ class RequestBudget:
             encode: Serialize the successful result for exact replay.
             decode: Restore the successful result without contacting a provider.
             charge: Reconcile actual usage and any unresolved retry charges. None saves
-                the response but retains explicitly unbounded liability.
+                the response while retaining the reservation as unbounded by default.
             cost_is_upper_bound: False when the reservation only prices known tariff
                 dimensions. Such requests require an uncapped aggregate policy; exact
                 completed replay remains available under a subsequently supplied cap.
+            retain_bound_on_unknown: An unknown charge still falls under the original
+                hard upper bound. Never use this for unknown pricing.
 
         Returns:
             A new or exactly replayed response. Replays spend no additional allowance.
@@ -158,6 +161,8 @@ class RequestBudget:
             raise ValueError("request reservation must be finite and nonnegative")
         if not isinstance(cost_is_upper_bound, bool):
             raise ValueError("cost_is_upper_bound must be an explicit boolean")
+        if not isinstance(retain_bound_on_unknown, bool):
+            raise ValueError("retain_bound_on_unknown must be an explicit boolean")
         scope = self._scope.get()
         if scope is None:
             raise ValueError("paid request requires an explicit execution scope")
@@ -181,7 +186,9 @@ class RequestBudget:
                 raise ValueError("provider charge exceeds the admitted request reservation")
             payload = encode(result)
             with self._condition:
-                self._store.complete(key, cost, payload)
+                self._store.complete(
+                    key, cost, payload, retain_bound_on_unknown=retain_bound_on_unknown
+                )
             return result
         except BaseException as error:
             with self._store.transaction():
