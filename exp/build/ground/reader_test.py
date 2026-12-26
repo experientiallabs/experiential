@@ -16,7 +16,7 @@ from exp.build.ground.service import execute_ground, plan_ground
 def test_reader_rejects_recomputed_digest_on_an_altered_simulator(tmp_path: Path) -> None:
     """A stale or edited prompt cannot be detached from the original analysis evidence."""
     store, ref = analyzed_project(tmp_path)
-    settings = GroundInput()
+    settings = GroundInput(compiler_model=None)
     checkpoint = execute_ground(store, ref, settings, plan_ground(store, ref, settings))
     output = load_result(store, checkpoint, BuildStage.GROUND, EnvironmentSet)
     (family,) = output.outcomes

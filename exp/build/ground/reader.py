@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from collections.abc import Callable
 
 from exp.build.analyze.contracts import Analysis
-from exp.build.ground.construction import Candidate, construct_family
+from exp.build.ground.construction import Candidate, attach, construct_family
 from exp.build.ground.contracts import (
     EnvironmentRef,
     EnvironmentSet,
@@ -17,8 +18,11 @@ from exp.build.ground.contracts import (
     GroundedEnvironment,
     GroundReport,
     SamplingEvidence,
+    TransitionReader,
 )
 from exp.build.ground.review import decide_family
+from exp.build.ground.session import cached_candidates, remember_candidates
+from exp.build.ground.transitions import TransitionWriter
 from exp.common.core.artifacts import ArtifactInput, sha256_json, stable_id
 
 
@@ -35,14 +39,27 @@ def select_families(analysis: Analysis, ids: tuple[str, ...]) -> tuple[FamilyRef
     return refs
 
 
-def candidates(analysis: Analysis, binding: GroundBinding) -> tuple[Candidate, ...]:
+def candidates(
+    analysis: Analysis, binding: GroundBinding, *, index: TransitionWriter | None = None
+) -> tuple[Candidate, ...]:
     """Construct the same set of private worlds during preview, execution and verification."""
     if binding.families != select_families(analysis, tuple(r.family_id for r in binding.families)):
         raise ValueError("Family revisions differ. Restore the original approval.")
-    return tuple(
-        construct_family(analysis.family_evidence(f.family_id, revision=f.revision), binding)
+    # Only an authorized execution may stream the original histories into SQLite.
+    if index is None and (cached := cached_candidates(analysis, binding)) is not None:
+        return cached
+    vocabulary = analysis.state_vocabulary if binding.compiler else None
+    result = tuple(
+        construct_family(
+            analysis.family_evidence(f.family_id, revision=f.revision),
+            binding,
+            vocabulary=vocabulary,
+            index=index,
+        )
         for f in binding.families
     )
+    remember_candidates(analysis, binding, result)
+    return result
 
 
 def report_for(
@@ -67,6 +84,7 @@ def report_for(
         uncertain=counts["uncertain"],
         review_mode=outcomes[0].review_mode,
         reviews={o.family_ref.family_id: o.review.status for o in outcomes},
+        coverage={o.family_ref.family_id: o.coverage for o in outcomes},
         spent_usd=spent,
         family_spend_usd=family_spend,
         other_spend_usd=max(0.0, spent - math.fsum(family_spend.values())),
@@ -86,34 +104,56 @@ def set_reference(
     )
 
 
+def verify_output(
+    output: EnvironmentSet, analysis: Analysis, *, index: TransitionWriter | None = None
+) -> tuple[Candidate, ...]:
+    """Recompile each family once and check all decisions, revisions and accounting."""
+    upstream = analysis.checkpoint
+    outcomes = output.outcomes
+    report = output.report
+    if (
+        output.inputs != (upstream,)
+        or tuple(o.family_ref for o in outcomes) != output.binding.families
+        or output.set_ref != set_reference(upstream, output.binding, outcomes)
+        or not report.usable
+        or report
+        != report_for(outcomes, report.spent_usd, report.reused_calls, report.family_spend_usd)
+        or report.reused_calls
+        > sum(len(o.review.replays) + (2 if o.compilation else 0) for o in outcomes)
+    ):
+        raise ValueError("Grounding evidence differs from its set. Restore a verified bundle.")
+    compiled = []
+    for base, outcome in zip(
+        candidates(analysis, output.binding, index=index), outcomes, strict=True
+    ):
+        candidate = attach(base, outcome.compilation)
+        compiled.append(candidate)
+        if outcome != decide_family(output.binding, candidate, outcome.review.replays):
+            raise ValueError("Grounded world differs from recorded evidence. Restore the set.")
+    return tuple(compiled)
+
+
 class GroundingSnapshot:
     """Serve immutable world bindings from one verified pair of adjacent stage outputs."""
 
     def __init__(
-        self, reference: ArtifactInput, output: EnvironmentSet, analysis: Analysis
+        self,
+        reference: ArtifactInput,
+        output: EnvironmentSet,
+        analysis: Analysis,
+        *,
+        open_index: Callable[[], TransitionReader | None] | None = None,
     ) -> None:
         """Verify all derived evidence and index eligible environments."""
-        upstream = analysis.checkpoint
+        verify_output(output, analysis)
         outcomes = output.outcomes
         report = output.report
-        if (
-            output.inputs != (upstream,)
-            or tuple(o.family_ref for o in outcomes) != output.binding.families
-            or output.set_ref != set_reference(upstream, output.binding, outcomes)
-            or not report.usable
-            or report
-            != report_for(outcomes, report.spent_usd, report.reused_calls, report.family_spend_usd)
-            or report.reused_calls > sum(len(o.review.replays) for o in outcomes)
-        ):
-            raise ValueError("Grounding evidence differs from its set. Restore a verified bundle.")
-        for candidate, outcome in zip(candidates(analysis, output.binding), outcomes, strict=True):
-            if outcome != decide_family(output.binding, candidate, outcome.review.replays):
-                raise ValueError("Grounded world differs from recorded evidence. Restore the set.")
         self.checkpoint = reference
         self.set_ref = output.set_ref
         self._outcomes = outcomes
         self._report = report
         self._analysis = analysis
+        self._open_index = open_index
         self._worlds = {o.environment.ref: o for o in outcomes if o.environment}
         self.usable_environments = tuple(self._worlds)
 
@@ -142,8 +182,12 @@ class GroundingSnapshot:
         assert world is not None
         return world.model_copy(deep=True)
 
+    def transition_index(self) -> TransitionReader | None:
+        """Read an existing derived index on demand without creating files."""
+        return self._open_index() if self._open_index else None
+
     def sampling_evidence(self, ref: EnvironmentRef) -> SamplingEvidence:
-        """Resolve only supported members while preserving original order and capability IDs."""
+        """Resolve only supported members while preserving original order and incident evidence."""
         members = self._require(ref).member_support
         ids = {s.request_id for s in members if s.status == "supported"}
         family = self._analysis.family_evidence(ref.family_id, revision=ref.family_ref.revision)

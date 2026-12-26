@@ -48,8 +48,7 @@ def _response(text: str = "failed lookup") -> JsonHttpResponse:
     """Produce one bounded independent replay of the fixture's completed exchange."""
     content = json.dumps(
         {
-            "observations": [{"result": text, "failed": True}] * 4,
-            "effects": [None] * 4,
+            "observations": [{"result": text, "failed": True}],
         }
     )
     return JsonHttpResponse(
@@ -65,7 +64,7 @@ def _response(text: str = "failed lookup") -> JsonHttpResponse:
 def test_exact_repeated_probe_and_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Charge two actual requests, respect pins and reuse reviewed evidence across policies."""
     store, ref = _observed_project(tmp_path)
-    options = GroundInput(review_mode="blocking", gateway=settings(), seed=11)
+    options = GroundInput(compiler_model=None, review_mode="blocking", gateway=settings(), seed=11)
     monkeypatch.delenv(KEY_ENV, raising=False)
     preview = plan_ground(store, ref, options)
     assert preview.estimated_cost_usd > 0
@@ -79,11 +78,16 @@ def test_exact_repeated_probe_and_reuse(tmp_path: Path, monkeypatch: pytest.Monk
     http = ScriptedJsonTransport([_response(), _response()])
     checkpoint = execute_ground(store, ref, options, preview, transport=http)
     assert len(http.requests) == 2
+    assert "failed lookup" not in str(http.requests[0].payload)
     assert http.requests[0].payload == http.requests[1].payload
     assert http.requests[0].payload["seed"] == 11 and http.requests[0].payload["temperature"] == 0
     reader = load_grounding(store, checkpoint)
     (world,) = reader.usable_environments
-    assert reader.review(world.family_ref).status == "pass"
+    review = reader.review(world.family_ref)
+    assert review.status == "pass"
+    (probe,) = review.probes
+    (op,) = reader.environment(world).operations
+    assert probe.group_id != op.patterns[0].example.group_id
     assert 0 < reader.report.spent_usd <= preview.ceiling_usd
     assert reader.report.family_spend_usd[world.family_id] == pytest.approx(reader.report.spent_usd)
     assert reader.report.other_spend_usd == 0
@@ -103,7 +107,7 @@ def test_replay_probes_overlap_and_keep_individual_charges(
 ) -> None:
     """Run both independent fidelity probes together and attribute each receipt."""
     store, ref = _observed_project(tmp_path)
-    options = GroundInput(review_mode="blocking", gateway=settings())
+    options = GroundInput(compiler_model=None, review_mode="blocking", gateway=settings())
     monkeypatch.setenv(KEY_ENV, "fixture")
     barrier = Barrier(2)
 
@@ -139,7 +143,7 @@ def test_advisory_preserves_warnings_but_blocking_refuses(
     """A nondeterministic reply excludes a world only in blocking mode."""
     store, ref = _observed_project(tmp_path)
     monkeypatch.setenv(KEY_ENV, "fixture")
-    options = GroundInput(review_mode="advisory", gateway=settings())
+    options = GroundInput(compiler_model=None, review_mode="advisory", gateway=settings())
     http = ScriptedJsonTransport([_response(), _response("Try later")])
     checkpoint = execute_ground(
         store, ref, options, plan_ground(store, ref, options), transport=http
@@ -165,7 +169,7 @@ def test_resume_only_unpaid_probe_and_block_unknown(
     """Preserve prior receipts and the original budget after a known unbilled refusal."""
     store, ref = _observed_project(tmp_path)
     monkeypatch.setenv(KEY_ENV, "fixture")
-    options = GroundInput(review_mode="advisory", gateway=settings())
+    options = GroundInput(compiler_model=None, review_mode="advisory", gateway=settings())
     preview = plan_ground(store, ref, options)
     refused = JsonHttpResponse(status_code=400, body={}, known_unbilled=True)
     http = ScriptedJsonTransport([_response(), refused])

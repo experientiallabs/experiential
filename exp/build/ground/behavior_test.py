@@ -1,6 +1,19 @@
 """Regression checks for typed response evidence and causal links across decisions."""
 
+import json
+from pathlib import Path
+
+import pytest
+
+from exp.build.analyze.artifacts import load_analysis
+from exp.build.analyze.service import execute_analyze, plan_analyze
+from exp.build.analyze.tests.support import KEY_ENV, FixtureGateway, fixed_input, tool
 from exp.build.ground.behavior import decode, describe
+from exp.build.ground.construction import construct_family
+from exp.build.ground.contracts import FamilyRef, GroundBinding
+from exp.build.prepare.service_test import execute, source_file
+from exp.common.core.artifacts import JsonObject
+from exp.runtime.simulation.driver import action_guide
 
 
 def test_structure_does_not_copy_recorded_values() -> None:
@@ -19,6 +32,148 @@ def test_structure_does_not_copy_recorded_values() -> None:
     assert describe("plain text", False).kind == "string"
     big = describe({f"key{i}": i for i in range(300)}, False)
     assert big.truncated and len(big.fields) <= 28
+
+
+def _trace(n: int, *, parallel: bool = False) -> JsonObject:
+    """Build two operations with a shared identifier, optionally issued in parallel."""
+    value = f"private-{n}"
+    messages: list[JsonObject] = [{"role": "user", "content": f"Find the status of job {n}"}]
+    attempts: list[JsonObject] = []
+    for name, args in (("lookup", {}), ("status", {"job_id": value})):
+        attempts.append(
+            {
+                "id": name,
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(args)},
+            }
+        )
+    for batch in [attempts] if parallel else [[a] for a in attempts]:
+        messages.append({"role": "assistant", "tool_calls": list(batch)})
+        for a in batch:
+            messages.append(
+                {"role": "tool", "tool_call_id": a["id"], "content": json.dumps({"job_id": value})}
+            )
+    messages.append({"role": "assistant", "content": "Private final answer"})
+    return {
+        "id": str(n),
+        "messages": list(messages),
+        "tools": [tool(), tool("status"), tool("unused")],
+    }
+
+
+@pytest.mark.parametrize(
+    "parallel,count,linked", [(False, 1, False), (False, 2, True), (True, 2, False)]
+)
+def test_links_need_independent_prior_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parallel: bool, count: int, linked: bool
+) -> None:
+    """Require observed successful reuse across groups and reject parallel lookahead."""
+    rows = [_trace(i, parallel=parallel) for i in range(count)]
+    store, ref = execute(tmp_path / "root", source_file(tmp_path, rows))
+    config = fixed_input()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    upstream = execute_analyze(
+        store, ref, config, plan_analyze(store, ref, config), transport=FixtureGateway()
+    )
+    analysis = load_analysis(store, upstream)
+    (family,) = analysis.approved_families
+    evidence = analysis.family_evidence(family.family_id)
+    binding = GroundBinding(
+        families=(FamilyRef(family_id=family.family_id, revision=family.revision),),
+        simulator_model="world",
+        model_revision=None,
+        seed=0,
+        review_mode="disabled",
+        gateway_sha256=None,
+    )
+    candidate = construct_family(evidence, binding)
+    world = candidate.world
+    assert world and len(world.operations) == 3
+    assert world.coverage.observed == 2 and world.coverage.unobserved == 1
+    assert world.coverage.links == int(linked)
+    assert (
+        "private-" not in world.model_dump_json()
+        and "Private final answer" not in world.model_dump_json()
+    )
+    guides = world.guides_for(world.tools)
+    assert guides["unused"]["evidence"] == "unobserved"
+    assert bool(guides["status"]["observed_value_reuse"]) == linked
+    if linked:
+        assert guides["status"]["observed_value_reuse"] == [
+            {"from_tool": "lookup", "argument": "job_id", "result": "job_id", "groups": 2}
+        ]
+        assert guides["status"]["echoed_arguments"] == ["job_id"]
+        assert world.guides_for((tool("status"),))["status"]["observed_value_reuse"] == []
+    with pytest.raises(ValueError, match="Unbound"):
+        world.guides_for((tool("forged"),))
+
+
+def test_input_profile_selects_a_nested_shape_without_copying_source_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use an identifier prefix to select a correlated but less frequent response."""
+    rows: list[JsonObject] = []
+    for i in range(8):
+        rid = f"TKT-{i}" if i < 3 else f"DB-{i}"
+        value: JsonObject = (
+            {"comments": [{"author": "private-name"}], "count": 3}
+            if i < 3
+            else {"tables": ["private-name"]}
+        )
+        rows.append(
+            {
+                "id": str(i),
+                "tools": [tool()],
+                "messages": [
+                    {"role": "user", "content": f"Inspect record {i}"},
+                    {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {
+                                "id": "read",
+                                "type": "function",
+                                "function": {
+                                    "name": "lookup",
+                                    "arguments": json.dumps({"id": rid}),
+                                },
+                            }
+                        ],
+                    },
+                    {"role": "tool", "tool_call_id": "read", "content": json.dumps(value)},
+                    {"role": "assistant", "content": "private-answer"},
+                ],
+            }
+        )
+    store, ref = execute(tmp_path / "root", source_file(tmp_path, rows))
+    config = fixed_input()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    upstream = execute_analyze(
+        store, ref, config, plan_analyze(store, ref, config), transport=FixtureGateway()
+    )
+    analysis = load_analysis(store, upstream)
+    (family,) = analysis.approved_families
+    binding = GroundBinding(
+        families=(FamilyRef(family_id=family.family_id, revision=family.revision),),
+        simulator_model="world",
+        model_revision=None,
+        seed=0,
+        review_mode="disabled",
+        gateway_sha256=None,
+    )
+    world = construct_family(analysis.family_evidence(family.family_id), binding).world
+    assert world
+    guide = world.guides_for(world.tools)["lookup"]
+    assert "TKT-" not in str(guide) and "private-name" not in str(guide)
+    conditioned = action_guide(guide, {"id": "TKT-123"})
+    assert conditioned["typical_result"] == {
+        "comments": [{"author": "<string>"}],
+        "count": "<number>",
+    }
+    assert "profiles" not in conditioned and conditioned["other_success_shapes"] == [
+        {"tables": ["<string>"]}
+    ]
+    assert action_guide(guide, {"id": "unseen"})["typical_result"] == {"tables": ["<string>"]}
+    assert guide["profiles"]
 
 
 def test_credential_fields_and_dynamic_keys_are_omitted() -> None:

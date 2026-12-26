@@ -3,6 +3,7 @@
 import sqlite3
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 import typer
 from pydantic import ValidationError
@@ -56,6 +57,9 @@ def _configuration(
     path: Path | None,
     *,
     simulator_model: str | None,
+    compiler_model: str | Literal[False] | None,
+    index_transitions: bool | None,
+    compiler_reasoning_effort: str | None = None,
     review_mode: str | None,
     family_ids: list[str] | None,
     seed: int | None,
@@ -76,6 +80,9 @@ def _configuration(
     if command != "run":
         for key, value in (
             ("simulator_model", simulator_model),
+            ("compiler_model", compiler_model),
+            ("compiler_reasoning_effort", compiler_reasoning_effort),
+            ("index_transitions", index_transitions),
             ("review_mode", review_mode),
             ("family_ids", family_ids),
             ("seed", seed),
@@ -86,6 +93,9 @@ def _configuration(
                 data[key] = value
         data = {command: data}
     try:
+        ground = data.get("ground")
+        if isinstance(ground, dict) and ground.get("compiler_model") is False:
+            ground["compiler_model"] = None
         return _Configuration.model_validate(data)
     except ValidationError as exc:
         detail = exc.errors(include_input=False, include_context=False, include_url=False)[0]
@@ -105,13 +115,34 @@ def _details(plan: StagePlan, *, verbose: bool) -> None:
         _console.print(
             Text(f"Families: {g.families}   Requests: {g.requests}   Review: {g.review_mode}")
         )
+        _console.print(
+            "Transition indexing: on" if g.index_transitions else "Transition indexing: off"
+        )
+        if g.compiler_model:
+            passes = sum(row.compiler_calls for row in g.selection)
+            _console.print(Text(f"World compiler: {g.compiler_model}   Remaining passes: {passes}"))
+            effort = g.compiler_reasoning_effort or "deployment default"
+            _console.print(
+                Text(
+                    f"Compiler reasoning: {effort}   "
+                    f"Completion limit: {g.compiler_completion_tokens} tokens"
+                )
+            )
+            if passes:
+                _console.print("The upper bound includes one repair per new compiler pass.")
         render_spend(g)
         if verbose or g.review_mode != "disabled":
             for family in g.selection:
                 _console.print(
                     Text(
                         f"  {family.family_ref.family_id}   Supported: {family.supported}   "
-                        f"Calls: {family.calls}   Expected: ${family.expected_usd:.6f}   "
+                        f"Operations: {family.coverage.operations}   "
+                        f"Observed: {family.coverage.observed}   "
+                        f"Failure only: {family.coverage.failure_only}   "
+                        f"Unobserved: {family.coverage.unobserved}   "
+                        f"Value links: {family.coverage.links}   Held-out cases: {family.probes}   "
+                        f"Compiler passes: {family.compiler_calls}   Calls: {family.calls}   "
+                        f"Expected: ${family.expected_usd:.6f}   "
                         f"Bound: ${family.bound_usd:.6f}"
                     )
                 )
@@ -165,6 +196,9 @@ def _receipt(
             for key, status in g.reviews.items():
                 _console.print(Text(f"  {key}: {status}"))
         if verbose:
+            index = reader.transition_index()
+            if index is not None:
+                _console.print(Text(f"Private transition index: {index.path}"))
             for world in reader.usable_environments:
                 _console.print(Text(f"  World: {world.environment_id}@{world.revision}"))
         report = g
@@ -209,6 +243,9 @@ def dispatch_workflow(
     redaction: str | None = None,
     redact: list[str] | None = None,
     simulator_model: str | None = None,
+    compiler_model: str | Literal[False] | None = None,
+    index_transitions: bool | None = None,
+    compiler_reasoning_effort: str | None = None,
     review_mode: str | None = None,
     family_ids: list[str] | None = None,
     seed: int | None = None,
@@ -258,6 +295,9 @@ def dispatch_workflow(
                             checkpoint,
                             bundle_out,
                             simulator_model,
+                            compiler_model,
+                            compiler_reasoning_effort,
+                            index_transitions,
                             review_mode,
                             seed,
                             limit,
@@ -293,6 +333,9 @@ def dispatch_workflow(
                     command,
                     config,
                     simulator_model=simulator_model,
+                    compiler_model=compiler_model,
+                    compiler_reasoning_effort=compiler_reasoning_effort,
+                    index_transitions=index_transitions,
                     review_mode=review_mode,
                     family_ids=family_ids or None,
                     seed=seed,

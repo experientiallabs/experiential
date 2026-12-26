@@ -9,6 +9,7 @@ from exp.build.analyze.tests.support import analyzed_project
 from exp.build.base.contracts import BuildStage
 from exp.build.bundle import read_build_bundle, write_build_bundle
 from exp.build.export.service import load_export
+from exp.build.ground.contracts import GroundInput
 from exp.build.service import execute_build
 from exp.common.project import ProjectStore
 
@@ -16,7 +17,12 @@ from exp.common.project import ProjectStore
 def test_bundle_restores_last_three_stages_and_rejects_corruption(tmp_path: Path) -> None:
     """A moved export can be recovered offline from one exact, closed graph."""
     source, ref = analyzed_project(tmp_path)
-    ground, sample, export = execute_build("demo", root=source.paths.root, input_checkpoint=ref)
+    ground, sample, export = execute_build(
+        "demo",
+        root=source.paths.root,
+        input_checkpoint=ref,
+        ground_input=GroundInput(compiler_model=None),
+    )
     original = load_export(source, export).manifest
     source.paths.runtime_directory.mkdir(parents=True, exist_ok=True)
     (source.paths.runtime_directory / "unrelated").write_text("unrelated-content")

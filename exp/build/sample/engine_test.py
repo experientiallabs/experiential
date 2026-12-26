@@ -15,7 +15,7 @@ def grounding(tmp_path_factory: pytest.TempPathFactory) -> Grounding:
     """Expose the same public snapshot to several independent in-memory callers."""
     path = tmp_path_factory.mktemp("selection")
     store, source = analyzed_project(path)
-    inputs = GroundInput()
+    inputs = GroundInput(compiler_model=None)
     ref = execute_ground(store, source, inputs, plan_ground(store, source, inputs))
     result = load_grounding(store, ref)
     store.paths.root.rename(path / "offline")

@@ -26,7 +26,7 @@ from exp.common.project import ProjectStore
 def sampled_project(tmp_path: Path) -> tuple[ProjectStore, ArtifactInput]:
     """Build two interactive tasks from one conversation without live model access."""
     store, analysis = analyzed_project(tmp_path)
-    ground = GroundInput(review_mode="disabled")
+    ground = GroundInput(compiler_model=None, review_mode="disabled")
     upstream = execute_ground(store, analysis, ground, plan_ground(store, analysis, ground))
     inputs = SampleInput()
     preview = plan_sample(store, upstream, inputs)
@@ -83,7 +83,7 @@ def test_interactive_tool_sample_uses_only_approved_private_observations(
         store, prep, options, plan_analyze(store, prep, options), transport=FixtureGateway()
     )
     monkeypatch.delenv(KEY_ENV)
-    ground = GroundInput(review_mode="disabled")
+    ground = GroundInput(compiler_model=None, review_mode="disabled")
     upstream = execute_ground(store, analysis, ground, plan_ground(store, analysis, ground))
     stage = SampleStage()
     assert stage.plan(store).blockers
@@ -136,7 +136,7 @@ def test_recorded_tool_scope_is_independent_of_other_family_members(
     analysis = execute_analyze(
         store, prepared, inputs, plan_analyze(store, prepared, inputs), transport=FixtureGateway()
     )
-    ground = GroundInput()
+    ground = GroundInput(compiler_model=None)
     upstream = execute_ground(store, analysis, ground, plan_ground(store, analysis, ground))
     options = SampleInput()
     ref = execute_sample(store, upstream, options, plan_sample(store, upstream, options))

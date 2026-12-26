@@ -16,6 +16,7 @@ from exp.build.analyze.tests.support import (
 from exp.build.ground.construction import construct_family
 from exp.build.ground.contracts import FamilyRef, GroundBinding, GroundInput
 from exp.build.ground.service import execute_ground, load_grounding, plan_ground
+from exp.build.ground.tools import normalize_tools
 from exp.build.prepare.service_test import conversation, execute, source_file
 from exp.common.core.artifacts import JsonObject
 
@@ -110,21 +111,76 @@ def test_observed_transitions_become_private_simulator_context(
         store, prepared, options, plan_analyze(store, prepared, options), transport=FixtureGateway()
     )
     source.path.unlink()
-    inputs = GroundInput()
+    inputs = GroundInput(compiler_model=None)
     ref = execute_ground(store, analysis, inputs, plan_ground(store, analysis, inputs))
     reader = load_grounding(store, ref)
     (world_ref,) = reader.usable_environments
     world = reader.environment(world_ref)
-    assert "failed lookup" in world.simulator.system_prompt
+    assert "failed lookup" not in world.simulator.system_prompt
     assert "sensitive-value" not in world.model_dump_json()
-    assert len(world.tools) == 1
-    (resource,) = world.grounding_resources
+    (spec,) = world.operations
+    assert spec.status == "failure_only" and spec.failures == 2
+    (pattern,) = spec.patterns
     (member,) = reader.sampling_evidence(world_ref).requests
     ids = [action.action_id for call in member.calls for action in call.actions]
-    examples = resource.content["examples"]
-    assert isinstance(examples, list)
-    assert [ex["unit_id"] for ex in examples if isinstance(ex, dict)] == ids
+    assert pattern.count == 2 and pattern.example.action_id in ids
+    assert pattern.example.request_id == member.request_id
+    assert pattern.example.group_id == member.leakage_group_id
+    assert pattern.failed and pattern.shape.kind == "string"
+    assert world.coverage.failure_only == 1
     world.tools[0].clear()
-    resource.content.clear()
     assert reader.environment(world_ref).tools[0]["type"] == "function"
-    assert reader.environment(world_ref).grounding_resources[0].content
+
+
+def test_versions_are_bound_per_request_and_documentation_is_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Separate different accepted values without rejecting mere nested prose variants."""
+    rows: list[JsonObject] = []
+    for n, kind in enumerate(("string", "string", "integer")):
+        rows.append(
+            {
+                "id": str(n),
+                "messages": [{"role": "user", "content": f"Fetch record {n}"}],
+                "tools": [
+                    {
+                        "name": "lookup",
+                        "description": "Fetch record.",
+                        "input_schema": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": kind, "description": f"ID from lookup {n}."}
+                            },
+                        },
+                    }
+                ],
+            }
+        )
+    store, up = execute(tmp_path / "root", source_file(tmp_path, rows))
+    config = fixed_input()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    ref = execute_analyze(
+        store, up, config, plan_analyze(store, up, config), transport=FixtureGateway()
+    )
+    reader = load_grounding(
+        store,
+        execute_ground(
+            store,
+            ref,
+            GroundInput(compiler_model=None),
+            plan_ground(store, ref, GroundInput(compiler_model=None)),
+        ),
+    )
+    (env,) = reader.usable_environments
+    world = reader.environment(env)
+    assert not world.tools
+    assert sorted(len(op.declarations) for op in world.operations) == [1, 2]
+    evidence = reader.sampling_evidence(env)
+    assert reader.report.supported == len(evidence.requests) == 3
+    selected = {}
+    for member in evidence.requests:
+        tools = normalize_tools(member.input.tools)
+        selected[str(member.input.messages[-1].get("content"))] = world.operations_for(tools)[
+            "lookup"
+        ].operation_id
+    assert selected["Fetch record 0"] == selected["Fetch record 1"] != selected["Fetch record 2"]
