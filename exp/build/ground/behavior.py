@@ -239,8 +239,6 @@ class _Evidence:
         profile = None
         if isinstance(args, dict):
             key = argument_profile(args)
-            if key not in self.profiles and len(self.profiles) < 128:
-                self.profiles[key] = _Profile()
             profile = self.profiles.get(key)
         if variant not in self.sources or (profile and variant not in profile.sources):
             ref = EvidenceRef(
@@ -271,7 +269,7 @@ class _Evidence:
         profiles = {}
         if len(self.profiles) > 1:
             ordered = sorted(self.profiles.items(), key=lambda x: (-x[1].counts.total(), x[0]))
-            for key, observations in ordered[:24]:
+            for key, observations in ordered:
                 if pattern := observations.representative():
                     profiles[key] = pattern
         return OperationSpec(
@@ -301,6 +299,26 @@ class _Evidence:
         )
 
 
+def _profile_counts(
+    members: list[RequestEvidence], catalog: Catalog, held_out: set[str]
+) -> dict[str, Counter[str]]:
+    """Count profile digests before allocating any per-shape evidence."""
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for request in members:
+        if request.leakage_group_id in held_out:
+            continue
+        for call in request.calls:
+            for action in call.actions:
+                if action.observation_id is None:
+                    continue
+                op = catalog.lookup(call.input.input_id, action.name)
+                if op:
+                    args = decode(action.arguments)
+                    if isinstance(args, dict):
+                        counts[op.key][argument_profile(args)] += 1
+    return counts
+
+
 def compile_behavior(
     members: list[RequestEvidence],
     catalog: Catalog,
@@ -314,6 +332,10 @@ def compile_behavior(
     calls and held-out groups never create evidence of successful behavior.
     """
     counters = {op.key: _Evidence() for op in operations}
+    for key, counts in _profile_counts(members, catalog, held_out).items():
+        if len(counts) > 1:
+            selected = sorted(counts, key=lambda p: (-counts[p], p))[:24]
+            counters[key].profiles = {p: _Profile() for p in selected}
     unbound = 0
     for request in members:
         group = request.leakage_group_id
