@@ -7,9 +7,11 @@ supplies credentials, gateway and actor choice separately from frozen task data.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import re
 import stat
 import sys
 from collections.abc import Mapping
@@ -184,6 +186,49 @@ def _limit(value: Json) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError("Invalid episode limit. Rebuild the task.")
     return value
+
+
+def argument_profile(args: Record) -> str:
+    """Bucket field sets and identifier prefixes without storing raw argument values.
+
+    Only short alphabetic prefixes followed by a delimiter are considered.
+    Flags distinguish options such as summary and detailed output.
+    """
+    features: Record = {}
+    for key, value in args.items():
+        if isinstance(value, bool):
+            features[key] = value
+        elif isinstance(value, str) and (
+            prefix := re.match(r"^[a-zA-Z]{1,12}[-_](?=[a-zA-Z0-9])", value)
+        ):
+            features[key] = prefix[0]
+        else:
+            features[key] = None
+    return hashlib.sha256(_encode(features).encode()).hexdigest()
+
+
+def action_guide(guide: Record, args: Record) -> Record:
+    """Prefer a local response template matching the action, excluding the rest of the index."""
+    hint = dict(guide)
+    profiles = _object(hint.pop("profiles"))
+    responses = _rows(hint.pop("responses"))
+    selected = profiles.get(argument_profile(args))
+    if not isinstance(selected, dict) and responses:
+        selected = max(responses, key=lambda r: int(str(r["count"])))
+    if isinstance(selected, dict):
+        hint["typical_result"] = selected["result"]
+        hint["typically_failed"] = selected["failed"]
+        if selected["error"]:
+            hint["typical_failure_cause"] = selected["error"]
+        if selected["partial"]:
+            hint["partial_template"] = True
+        others = [
+            r for r in responses if any(r[k] != selected[k] for k in ("failed", "result", "error"))
+        ]
+        hint["other_success_shapes"] = [r["result"] for r in others if not r["failed"]]
+        hint["other_failure_shapes"] = [r["result"] for r in others if r["failed"]]
+        hint["other_failure_causes"] = [r["error"] for r in others if r["failed"]]
+    return hint
 
 
 class Episode:
