@@ -208,3 +208,65 @@ def test_parent_alone_does_not_identify_a_parallel_result() -> None:
     del attrs["gen_ai.tool.call.id"]
     (trace,) = _normalize(_model(), execution).traces
     assert not tool_observations(trace)
+
+
+def test_explicit_content_retains_additional_text_and_media() -> None:
+    """Keep both the prompt and ordered supplemental evidence in mixed encodings."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    image: JsonObject = {"type": "image", "content": "image-ref"}
+    attrs["gen_ai.input.messages"] = [
+        {
+            "role": "user",
+            "content": "Describe this.",
+            "parts": [image, {"type": "text", "content": "Focus on the sky."}],
+        }
+    ]
+    (trace,) = _normalize(row).traces
+    assert trace.spans[0].attributes["gen_ai.input.messages"] == [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Describe this."},
+                image,
+                {"type": "text", "text": "Focus on the sky."},
+            ],
+        }
+    ]
+
+
+def test_repeated_content_prefix_is_not_duplicated() -> None:
+    """A part already represented by the leading content appears once."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    inputs = attrs["gen_ai.input.messages"]
+    assert isinstance(inputs, list) and isinstance(inputs[0], dict)
+    inputs[0]["content"] = "Compare time zones"
+    (trace,) = _normalize(row).traces
+    assert trace.spans[0].attributes["gen_ai.input.messages"] == [
+        {"role": "user", "content": "Compare time zones"}
+    ]
+
+
+def test_equivalent_tool_call_arguments_may_use_different_encodings() -> None:
+    """Compare both declarations by decoded arguments and retain the original wire form."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    output = attrs["gen_ai.output.messages"]
+    assert isinstance(output, list) and isinstance(output[0], dict)
+    first: JsonObject = {"name": "lookup", "arguments": '{"city": "Oslo"}'}
+    output[0]["tool_calls"] = [
+        {"type": "function", "id": "c1", "function": first},
+        {
+            "type": "function",
+            "id": "c2",
+            "function": {"name": "lookup", "arguments": '{"city":"Boston"}'},
+        },
+    ]
+    (trace,) = _normalize(row).traces
+    assert trace.spans[0].attributes["gen_ai.tool.call.arguments"] == '{"city": "Oslo"}'
+    first["arguments"] = '{"city":"Paris"}'
+    assert _normalize(row).issues
