@@ -8,6 +8,7 @@ from pydantic import JsonValue
 
 from exp.build.sample.rubrics import Rubric, RubricCheck
 from exp.common.core.artifacts import sha256_json
+from exp.eval import evidence
 from exp.eval.evidence import Finding, RecordedRollout, RecordedVerdicts, Verdicts
 from exp.eval.judge import (
     _PROMPT,
@@ -198,6 +199,8 @@ def test_gateway_requires_approval_and_reuses_receipts(
     with pytest.raises(ValueError, match="JUDGE_FIXTURE"):
         execute_judging(plan, out=out, approved=True)
     monkeypatch.setenv("JUDGE_FIXTURE", "test-grant")
+    # Keep the rollout ceiling below a valid judge response and assessment.
+    monkeypatch.setattr(evidence, "MAX_RECORD_BYTES", 1024)
     wire = ScriptedJsonTransport(
         [
             JsonHttpResponse(
@@ -208,7 +211,12 @@ def test_gateway_requires_approval_and_reuses_receipts(
                         {
                             "message": {
                                 "content": json.dumps(
-                                    {"checks": {"proof": {"met": ok}}, "overall": ok}
+                                    {
+                                        "checks": {
+                                            "proof": {"met": ok, "reason": "details " * 160}
+                                        },
+                                        "overall": ok,
+                                    }
                                 )
                             },
                             "finish_reason": "stop",
@@ -225,6 +233,9 @@ def test_gateway_requires_approval_and_reuses_receipts(
     if supporting_only:
         assert [r.verdicts.checks["proof"].met for r in report] == [False, True]
     assert report[0].cost_usd == pytest.approx(0.00006)
+    if not supporting_only:
+        assert len(report[0].model_dump_json()) > evidence.MAX_RECORD_BYTES
+        assert read_judgments(out) == report
     monkeypatch.delenv("JUDGE_FIXTURE")
     assert execute_judging(plan, out=out, approved=True) == report
     assert len(wire.requests) == 2
