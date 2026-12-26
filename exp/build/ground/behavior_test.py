@@ -132,3 +132,20 @@ def test_numeric_echoes_distinguish_booleans_from_numbers() -> None:
     ]
     (spec,), _ = compile_behavior(members, catalog, (op,), set())
     assert spec.echoes == ("size",)
+
+
+def test_only_object_profile_survives_other_malformed_calls() -> None:
+    """A single observed object form can be more predictive than the overall outcome."""
+    op = Operation("operation", "cap", ("read",), ("0" * 64,))
+    catalog = Mock(spec=Catalog)
+    catalog.lookup.return_value = op
+    args: JsonObject = {"regular": True}
+    members = [_recording(i, str(i), args, {"rows": []}) for i in range(3)]
+    for i in range(3, 8):
+        request = _recording(i, str(i), {}, {"error": "invalid"}, failed=True)
+        assert isinstance(request, Mock)
+        request.calls[0].actions[0].arguments = "malformed"
+        members.append(request)
+    (spec,), _ = compile_behavior(members, catalog, (op,), set())
+    assert spec.failures > spec.successes
+    assert not spec.profiles[argument_profile(args)].failed
