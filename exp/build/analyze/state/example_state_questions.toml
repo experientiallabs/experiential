@@ -1,0 +1,96 @@
+# An example for a lending library. Every question uses its level's template.
+# The first two levels describe state for clustering. The third helps Ground
+# describe what happens when an actor changes that state.
+
+[[levels]]
+level = 1
+template = "Would a realistic simulation need to remember {definition}? Base your answer on the task and observed interactions."
+
+[[levels.questions]]
+id = "CONTENT"
+definition = "the text of a work or annotation"
+
+[[levels.questions]]
+id = "FIELD"
+definition = "values stored in individual catalog entries"
+
+[[levels.questions]]
+id = "ACCESS"
+definition = "the reader's borrowing privileges"
+
+[[levels.questions]]
+id = "LINK"
+definition = "relationships between works, copies and readers"
+
+[[levels.questions]]
+id = "TIME"
+definition = "dates or elapsed time relevant to the request"
+
+# Any listed parent in the previous level can open a question.
+[[levels]]
+level = 2
+template = "Does the task depend on tracking {definition}? Consider what the actor needs to read or change."
+
+[[levels.questions]]
+id = "NOTE"
+parents = ["CONTENT", "LINK"]
+definition = "a reader's notes attached to a work"
+
+[[levels.questions]]
+id = "ITEM"
+parents = ["FIELD"]
+definition = "whether a particular copy is currently on loan"
+
+[[levels.questions]]
+id = "CATALOG"
+parents = ["FIELD", "LINK"]
+definition = "which copies belong to each title"
+
+[[levels.questions]]
+id = "MEMBER"
+parents = ["FIELD", "ACCESS"]
+definition = "a member's active loans"
+
+[[levels.questions]]
+id = "PRIVILEGE"
+parents = ["ACCESS"]
+definition = "the maximum number of loans for a membership tier"
+
+[[levels.questions]]
+id = "DUE"
+parents = ["TIME"]
+definition = "the return date of each loan"
+
+[[levels]]
+level = 3
+template = "Could the following rule affect a valid solution to this task? {definition}"
+
+[[levels.questions]]
+id = "EDIT_NOTE"
+parents = ["NOTE"]
+definition = "Editing a note leaves the original work unchanged."
+
+[[levels.questions]]
+id = "CHECKOUT"
+parents = ["ITEM", "MEMBER"]
+definition = "Checking out a copy adds it to the reader's list of loans."
+
+[[levels.questions]]
+id = "RETURN"
+parents = ["ITEM"]
+definition = "Returning a copy closes its current loan."
+
+[[levels.questions]]
+id = "AVAILABILITY"
+parents = ["ITEM", "CATALOG"]
+definition = "Lending the final copy makes a title unavailable."
+
+[[levels.questions]]
+id = "DENIED"
+parents = ["PRIVILEGE"]
+definition = "A reader at the loan limit must return an item before borrowing another."
+
+[[levels.questions]]
+id = "LATE"
+parents = ["DUE"]
+definition = "An outstanding loan becomes overdue after the return date."
