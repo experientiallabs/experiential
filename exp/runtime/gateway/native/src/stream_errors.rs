@@ -3,7 +3,7 @@
 //! Public and retry policies are distinct from bounded, sanitized ledger detail.
 
 use crate::errors::{Failure, FailureClass, RefusalReason};
-use crate::upstream::transport_failure;
+use crate::{provider_refusal::relayed_status_refusal, upstream::transport_failure};
 
 /// What a provider-declared error means for the caller and the ladder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -347,7 +347,7 @@ pub(crate) fn classify_stream_error_with_raw_message(
     if crate::end_user_block::names_any_end_user_policy_block(&[message, raw_message]) {
         return StreamErrorKind::EndUserBlocked;
     }
-    if is_refusal_code(Some(code_ref)) {
+    if is_refusal_code(Some(code_ref)) || relayed_status_refusal(code_ref, message_ref) {
         return StreamErrorKind::Refusal(refusal_reason(code, message));
     }
     if THROTTLED_CODES.contains(&code_ref) {
