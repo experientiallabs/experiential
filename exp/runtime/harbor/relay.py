@@ -13,17 +13,87 @@ import secrets
 import socketserver
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from exp.common.core.artifacts import JsonObject, canonical_json_bytes, redact_recorded_json
+from pydantic import JsonValue
+
+from exp.common.core.artifacts import (
+    JsonObject,
+    canonical_json_bytes,
+    redact_recorded_json,
+    sha256_json,
+)
 from exp.common.traces.ingest.json_strict import reject_duplicate_json_keys
-from exp.runtime.harbor.contracts import Trial
-from exp.runtime.models.gateway import GatewaySession, GatewaySettings
+from exp.runtime.harbor.contracts import Trial, TrialGrade
+from exp.runtime.models.gateway import GatewayOutcomeUnknown, GatewaySession, GatewaySettings
 from exp.runtime.models.spend_ceiling import observed_token_usage
 
 _MAX_BYTES = 8 * 1024 * 1024
+
+
+def _grade_event(body: JsonObject) -> tuple[JsonObject, str | None] | None:
+    """Read only the terminal rubric and a recognized episode stop from the current event."""
+    history = body.get("messages")
+    if not isinstance(history, list) or not history or not isinstance(history[-1], dict):
+        return None
+    last = history[-1]
+    text = last.get("content")
+    if last.get("role") != "user" or not isinstance(text, str):
+        return None
+    try:
+        event = json.loads(text, object_pairs_hook=reject_duplicate_json_keys)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(event, dict) or event.get("operation") != "grade":
+        return None
+    rubric = event.get("rubric")
+    if not isinstance(rubric, dict):
+        raise ValueError("Missing trial rubric. Verify the exported task.")
+    stop = event.get("stop")
+    return rubric, stop if stop in ("maximum_turns", "maximum_actions", "completed") else None
+
+
+def _grade_format(rubric: JsonObject) -> JsonObject:
+    """Require a flat verdict map and keep the private explanation outside it."""
+    checks = rubric.get("checks")
+    if not isinstance(checks, list) or not 1 <= len(checks) <= 256:
+        raise ValueError("Invalid trial checks. Verify the exported rubric.")
+    results: JsonObject = {}
+    supporting_only = True
+    for check in checks:
+        if not isinstance(check, dict):
+            raise ValueError("Malformed trial check. Verify the exported rubric.")
+        key = check.get("check_id")
+        if not isinstance(key, str) or not key or key in results:
+            raise ValueError("Expected unique check IDs. Verify the exported rubric.")
+        results[key] = {"type": ["boolean", "null"]}
+        supporting_only &= check.get("role") == "supporting"
+    properties: JsonObject = {
+        "results": {
+            "type": "object",
+            "properties": results,
+            "required": list(results),
+            "additionalProperties": False,
+        },
+        "reason": {"type": "string"},
+    }
+    if supporting_only:
+        properties["overall"] = {"type": ["boolean", "null"]}
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "trial_grade",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": properties,
+                "required": list(properties),
+                "additionalProperties": False,
+            },
+        },
+    }
 
 
 class TrialRelay:
@@ -36,6 +106,11 @@ class TrialRelay:
             or session.fingerprint != settings.fingerprint
         ):
             raise ValueError("Use the planned gateway settings for this trial.")
+        trial.require_simulator_pin()
+        if trial.task.simulator and (
+            settings.require(trial.task.simulator, "chat").identity != trial.simulator_revision
+        ):
+            raise ValueError("Simulator revision changed. Restore the approved gateway settings.")
         self.trial = trial
         self.session = session
         self.settings = settings
@@ -47,8 +122,43 @@ class TrialRelay:
         self.outputs = 0
         self.messages: tuple[JsonObject, ...] = ()
         self.stop_reason: str | None = None
+        self.episode_stop: str | None = None
+        self.role = "actor"
+        self.error_code: str | None = None
         self.partial = False
         self.failure: Exception | None = None
+        self.grade: TrialGrade | None = None
+
+    def _record_simulation(self, rubric: JsonObject | None, choice: JsonObject) -> None:
+        """Recognize malformed observations or grades without exporting private content."""
+        self.error_code = f"{self.role}_invalid_response"
+        try:
+            message = choice.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if choice.get("finish_reason") != "stop" or not isinstance(content, str):
+                return
+            raw = json.loads(content, object_pairs_hook=reject_duplicate_json_keys)
+            if not isinstance(raw, dict):
+                return
+            if rubric is None:
+                if "observation" in raw:
+                    self.error_code = None
+                return
+            grade = TrialGrade.model_validate(
+                {
+                    "rubric_sha256": sha256_json(rubric),
+                    "results": raw.get("results"),
+                    "overall": raw.get("overall"),
+                }
+            )
+            checks = rubric["checks"]
+            if isinstance(checks, list) and set(grade.results) == {
+                check["check_id"] for check in checks if isinstance(check, dict)
+            }:
+                self.grade = grade
+                self.error_code = None
+        except (ValueError, RecursionError):
+            return
 
     def _record_actor(self, body: JsonObject, response: JsonObject) -> None:
         """Capture observed messages including tool results, withholding redacted evidence."""
@@ -70,8 +180,20 @@ class TrialRelay:
             reason if reason in ("stop", "tool_calls", "length", "content_filter") else None
         )
         if self.stop_reason not in ("stop", "tool_calls"):
-            self.partial = True
-        cleaned, count = redact_recorded_json([*history, message])
+            # Never promote a truncated completion to a final answer.
+            self._record_visible(history)
+            return
+        if self.trial.agent == "portable":
+            # The portable actor sees only these fields on its next turn.
+            visible: JsonObject = {"role": message.get("role"), "content": message.get("content")}
+            if message.get("tool_calls"):
+                visible["tool_calls"] = message["tool_calls"]
+            message = visible
+        self._record_visible([*history, message])
+
+    def _record_visible(self, messages: list[JsonValue]) -> None:
+        """Retain only a safe, contiguous actor-visible prefix."""
+        cleaned, count = redact_recorded_json(messages)
         if (
             count
             or not isinstance(cleaned, list)
@@ -89,15 +211,23 @@ class TrialRelay:
         """Authorize one request and return only the bounded gateway response."""
         if self.failure:
             raise ValueError("Trial stopped after a gateway failure.")
+        if self.grade is not None:
+            raise ValueError("Trial already graded. Start a fresh attempt.")
         sim = self.trial.task.simulator
         alias = body.get("model")
         if self.trial.agent == "terminus-2" and alias == f"openai/{self.trial.model}":
             body["model"] = alias = self.trial.model
         if not isinstance(alias, str):
             raise ValueError("A trial must name a model.")
+        rubric = None
         if sim and "response_format" in body:
             if alias != sim or self.simulator_calls >= self.trial.task.actions + 1:
                 raise ValueError("Simulator scope exceeded.")
+            if self.trial.agent == "portable":
+                event = _grade_event(body)
+                if event is not None:
+                    rubric, self.episode_stop = event
+                    body = {**body, "response_format": _grade_format(rubric)}
             self.simulator_calls += 1
             actor = False
         else:
@@ -105,13 +235,24 @@ class TrialRelay:
                 raise ValueError("Actor scope exceeded.")
             self.actor_calls += 1
             actor = True
+        self.role = "actor" if actor else "grader" if rubric is not None else "simulator"
         revision = self.settings.require(alias, "chat").identity
         response = self.session.complete_chat(alias, body)
         if self.session.last_charge_usd is None:
-            raise ValueError("Unresolved gateway spend. Reconcile before resuming.")
+            raise GatewayOutcomeUnknown("Unresolved gateway spend. Reconcile before resuming.")
         self.cost += self.session.last_charge_usd
+        choices = response.get("choices")
+        choice = choices[0] if isinstance(choices, list) and len(choices) == 1 else None
+        finish = choice.get("finish_reason") if isinstance(choice, dict) else None
+        self.error_code = None
+        if finish == "length":
+            self.error_code = f"{self.role}_output_limit"
+        elif finish not in ("stop", "tool_calls"):
+            self.error_code = f"{self.role}_invalid_response"
         if actor:
             self._record_actor(body, response)
+        elif self.error_code is None and isinstance(choice, dict):
+            self._record_simulation(rubric, choice)
         return response, alias, revision
 
 
@@ -138,6 +279,11 @@ def serve_trial(relay: TrialRelay, socket_path: Path | None = None) -> Iterator[
         def log_message(self, format: str, *args: object) -> None:
             """Keep request and response details out of shared logs."""
 
+        def handle_one_request(self) -> None:
+            """Allow the verifier to exit while its last provider call finishes settling."""
+            with suppress(BrokenPipeError, ConnectionResetError):
+                super().handle_one_request()
+
         def do_POST(self) -> None:
             """Validate the request before any inference can be submitted."""
             if self.path != "/v1/chat/completions" or not secrets.compare_digest(
@@ -162,7 +308,8 @@ def serve_trial(relay: TrialRelay, socket_path: Path | None = None) -> Iterator[
                 result, alias, revision = relay.complete(body)
                 payload = canonical_json_bytes(result)
             except Exception as exc:  # noqa: BLE001 - surface the failure on the owning thread
-                relay.failure = exc
+                if relay.failure is None:
+                    relay.failure = exc
                 self.send_error(502)
                 return
             self.send_response(200)

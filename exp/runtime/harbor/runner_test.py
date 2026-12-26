@@ -12,14 +12,22 @@ from exp.runtime.harbor import runner
 from exp.runtime.harbor.contracts import Trial, TrialResult
 from exp.runtime.harbor.runner import HarborExecutor, _result
 from exp.runtime.harbor.tasks import TaskIdentity, TaskSnapshot
-from exp.runtime.models.gateway import GatewaySession, GatewaySettings
+from exp.runtime.models.gateway import GatewayModel, GatewaySession, GatewaySettings
 from exp.runtime.simulation.driver import Episode, Record
 from exp.runtime.simulation.driver_test import _task
 
 
 def test_portable_trial_grades_at_the_comparison_turn_limit(tmp_path: Path) -> None:
     """One allowed tool turn must lead to grading without a second actor dispatch."""
-    settings = GatewaySettings()
+    model = GatewayModel(
+        identity="pinned",
+        kind="chat",
+        context_tokens=4096,
+        max_output_tokens=320,
+        input_usd_per_million=1,
+        output_usd_per_million=1,
+    )
+    settings = GatewaySettings(models={"actor": model, "world": model})
     session = Mock(spec=GatewaySession, fingerprint=settings.fingerprint)
     original = _task()
     frozen = json.dumps(original).encode()
@@ -42,9 +50,10 @@ def test_portable_trial_grades_at_the_comparison_turn_limit(tmp_path: Path) -> N
         repeat=0,
         agent="portable",
         max_turns=1,
-        timeout_seconds=30,
+        timeout_seconds=1200,
         maximum_cost_usd=0,
         gateway_revision=settings.fingerprint,
+        simulator_revision=model.identity,
     )
     with (
         patch.object(runner.shutil, "which", return_value="/bin/harbor"),
@@ -55,6 +64,8 @@ def test_portable_trial_grades_at_the_comparison_turn_limit(tmp_path: Path) -> N
         processes.run.return_value.stdout = runner.HARBOR_VERSION
         HarborExecutor(session=session, settings=settings).run(trial, task)
     args = run.call_args.args[0]
+    assert "EXPLABS_EVALUATION_TIMEOUT_SECONDS=305.0" in args
+    assert args[args.index("--verifier-timeout") + 1] == "1200"
     binding = Path(args[args.index("--path") + 1]) / "tests/task.json"
     calls: list[str] = []
 
@@ -128,6 +139,9 @@ def test_trial_name_is_safe_for_compose_images(tmp_path: Path, suffix: str) -> N
     assert re.fullmatch(r"[a-z0-9]+(?:(?:__?|-+)[a-z0-9]+)*", image)
     config = Path(args[args.index("--config") + 1])
     assert json.loads(config.read_bytes())["trial_name"] == name
+    assert "EXPLABS_EVALUATION_TIMEOUT_SECONDS=30.0" in args
+    overlay = json.loads((root / "sandbox.json").read_bytes())
+    assert overlay["services"]["main"]["command"][-1] == "30.0"
     read.assert_called_once_with(Path(args[args.index("--trials-dir") + 1]) / name / "result.json")
 
 
@@ -151,3 +165,21 @@ def test_parse_original_reward(tmp_path: Path, raw: str, status: str) -> None:
         assert result.reward == 0.4 and result.passed is False
     else:
         assert result.reward is None
+
+
+def test_harbor_verifier_deadline_is_not_a_sandbox_crash(tmp_path: Path) -> None:
+    """Recognize a verifier timeout without exposing private exception details."""
+    receipt = tmp_path / "result.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "exception_info": {
+                    "exception_type": "VerifierTimeoutError",
+                    "exception_message": "secret",
+                }
+            }
+        )
+    )
+    result = _result(receipt)
+    assert result.error_code == "verifier_timeout"
+    assert result.reward is None and "secret" not in result.model_dump_json()

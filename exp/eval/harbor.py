@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 
@@ -19,9 +21,18 @@ from exp.common.core.artifacts import (
     sha256_bytes,
     sha256_json,
 )
-from exp.eval.evidence import MAX_RECORDS, Identifier, Money, RecordedRollout, decode_json
+from exp.eval.evidence import (
+    MAX_RECORDS,
+    Finding,
+    Identifier,
+    Money,
+    RecordedRollout,
+    RecordedVerdicts,
+    decode_json,
+)
+from exp.eval.judge import CheckCategory, JudgeRubric, packaged_rubric
 from exp.eval.storage import publish, verified_bytes, workspace
-from exp.runtime.harbor.contracts import Trial, TrialExecutor
+from exp.runtime.harbor.contracts import Trial, TrialDispatchError, TrialExecutor, TrialResult
 from exp.runtime.harbor.runner import HARNESS_REVISION, HarborExecutor
 from exp.runtime.harbor.tasks import Dataset, TaskIdentity, TaskSnapshot, load_dataset
 from exp.runtime.models.budget import RequestBudget
@@ -43,6 +54,8 @@ class HarborPlan(ContractModel):
         timeout_seconds: Sandbox wall time allowance per trial.
         harness_revision: Runner implementation and settings identity.
         gateway: Alias revision pins and price ceilings, never raw keys.
+        simulator_revisions: Resolved deployment by simulator alias. A preview
+            omits unresolved aliases until a priced gateway is supplied.
         trials: All independently addressable dispatches.
         estimated_cost_usd: Upper bound for all new model work, unknown without pins.
         identity: Stable plan digest independent of input location.
@@ -58,9 +71,29 @@ class HarborPlan(ContractModel):
     timeout_seconds: int
     harness_revision: Identifier
     gateway: GatewaySettings | None
+    simulator_revisions: dict[ArtifactId, str]
     trials: tuple[Trial, ...] = Field(repr=False)
     estimated_cost_usd: Money | None
     identity: Sha256
+
+
+type Category = CheckCategory | Literal["uncategorized"]
+
+
+class CheckSummary(ContractModel):
+    """Content-free counts of original findings for one rubric category.
+
+    Attributes:
+        passed: Affirmative findings.
+        failed: Negative findings, including critical failures.
+        unavailable: Explicitly unscored findings, distinct from failed checks.
+        critical_failures: Negative findings on criteria that veto positive reward.
+    """
+
+    passed: int
+    failed: int
+    unavailable: int
+    critical_failures: int
 
 
 class CandidateSummary(ContractModel):
@@ -76,6 +109,8 @@ class CandidateSummary(ContractModel):
         mean_reward: Average scalar credit over the common cohort.
         pass_rate: Fraction passing over the same cohort.
         cost_usd: Whole trial cost when measured for every attempt.
+        checks: Counts by category for all captured grades, without task text.
+        error_counts: Counts by execution error code, excluding unscored judgments.
     """
 
     model: ArtifactId
@@ -87,6 +122,8 @@ class CandidateSummary(ContractModel):
     mean_reward: float | None
     pass_rate: float | None
     cost_usd: Money | None
+    checks: dict[Category, CheckSummary]
+    error_counts: dict[ArtifactId, int]
 
 
 class HarborReport(ContractModel):
@@ -99,6 +136,7 @@ class HarborReport(ContractModel):
         models: Summaries in caller order.
         harness_revision: Runtime and harness policy.
         cost_usd: Combined model charges if all were observed.
+        simulator_revisions: Deployment pin for each simulator and grader alias.
     """
 
     plan_sha256: Sha256
@@ -107,6 +145,25 @@ class HarborReport(ContractModel):
     models: tuple[CandidateSummary, ...]
     harness_revision: Identifier
     cost_usd: Money | None
+    simulator_revisions: dict[ArtifactId, str]
+
+
+def _simulators(tasks: tuple[TaskIdentity, ...], gateway: GatewaySettings | None) -> dict[str, str]:
+    """Resolve each alias once for a comparison and reject conflicting task pins."""
+    revisions: dict[str, str] = {}
+    for task in tasks:
+        alias = task.simulator
+        if alias is None:
+            continue
+        if alias not in revisions and gateway is not None:
+            revisions[alias] = gateway.require(alias, "chat").identity
+        if task.simulator_revision is not None:
+            if revisions.setdefault(alias, task.simulator_revision) != task.simulator_revision:
+                raise ValueError(
+                    "Simulator revision differs across tasks or from the gateway. "
+                    "Select matching deployments or evaluate the versions separately."
+                )
+    return revisions
 
 
 def _trials(
@@ -117,6 +174,7 @@ def _trials(
     timeout_seconds: int,
     identity: str,
     gateway: GatewaySettings | None,
+    simulator_revisions: dict[str, str],
 ) -> tuple[Trial, ...]:
     """Bind every cost to the task's own interaction limits before spending."""
     trials = []
@@ -137,10 +195,6 @@ def _trials(
                 cost = gateway.require(model, "chat").bound_usd() * turns
                 if task.simulator:
                     sim = gateway.require(task.simulator, "chat")
-                    if task.simulator_revision and task.simulator_revision != sim.identity:
-                        raise ValueError(
-                            "Simulator revision changed. Select the frozen deployment."
-                        )
                     cost += sim.bound_usd() * (task.actions + 1)
             for repeat in range(repeats):
                 trials.append(
@@ -157,6 +211,9 @@ def _trials(
                             if gateway or agent in ("nop", "oracle")
                             else None,
                             "gateway_revision": gateway.fingerprint if gateway else None,
+                            "simulator_revision": simulator_revisions.get(task.simulator)
+                            if task.simulator
+                            else None,
                         }
                     )
                 )
@@ -231,9 +288,14 @@ def _bind(
     if len(tasks) * len(models) * repeats > MAX_RECORDS:
         raise ValueError("Reduce the comparison to at most 10000 trials.")
     aliases = tuple(models)
+    simulator_revisions = _simulators(tasks, gateway)
+    for snapshot in dataset.tasks:
+        if snapshot.identity.simulator:
+            packaged_rubric(snapshot)
     identity = sha256_json(
         [
-            "harbor-v1",
+            "harbor-v2",
+            simulator_revisions,
             dataset.revision,
             list(aliases),
             repeats,
@@ -243,7 +305,9 @@ def _bind(
             gateway.fingerprint if gateway else None,
         ]
     )
-    trials = _trials(tasks, aliases, repeats, max_turns, timeout_seconds, identity, gateway)
+    trials = _trials(
+        tasks, aliases, repeats, max_turns, timeout_seconds, identity, gateway, simulator_revisions
+    )
     costs = [t.maximum_cost_usd for t in trials if t.maximum_cost_usd is not None]
     return HarborPlan(
         source=source,
@@ -257,32 +321,14 @@ def _bind(
         gateway=gateway,
         harness_revision=harness_revision,
         trials=trials,
+        simulator_revisions=simulator_revisions,
         estimated_cost_usd=math.fsum(costs) if len(costs) == len(trials) else None,
         identity=identity,
     )
 
 
-def execute_trial(trial: Trial, task: TaskSnapshot, executor: TrialExecutor) -> RecordedRollout:
-    """Run one independently authorized trial under an existing host scheduler.
-
-    Args:
-        trial: Host-admitted task, model, repeat and cost limits.
-        task: Exact verified snapshot.
-        executor: Trusted implementation owning sandbox lifetime and physical dispatches.
-
-    Returns:
-        A normalized receipt without running another grader.
-
-    Raises:
-        ValueError: Task identity, measured costs or evidence do not match the trial.
-    """
-    if trial.task != task.identity:
-        raise ValueError("The selected task changed. Restore the approved package.")
-    result = executor.run(trial, task)
-    if trial.maximum_cost_usd is not None and (
-        result.cost_usd is None or result.cost_usd > trial.maximum_cost_usd + 1e-9
-    ):
-        raise ValueError("Missing or excessive trial cost. Reconcile before resuming.")
+def _trial_record(trial: Trial, result: TrialResult) -> RecordedRollout:
+    """Bind an executor receipt or retained failure to the admitted trial identity."""
     return RecordedRollout(
         rollout_id=trial.attempt_id,
         task_id=trial.task.task_id,
@@ -303,16 +349,99 @@ def execute_trial(trial: Trial, task: TaskSnapshot, executor: TrialExecutor) -> 
     )
 
 
+def execute_trial(trial: Trial, task: TaskSnapshot, executor: TrialExecutor) -> RecordedRollout:
+    """Run one independently authorized trial under an existing host scheduler.
+
+    Args:
+        trial: Host-admitted task, model, repeat and cost limits.
+        task: Exact verified snapshot.
+        executor: Trusted implementation owning sandbox lifetime and physical dispatches.
+
+    Returns:
+        A normalized receipt without running another grader.
+
+    Raises:
+        ValueError: Task identity, measured costs or evidence do not match the trial.
+    """
+    if trial.task != task.identity:
+        raise ValueError("The selected task changed. Restore the approved package.")
+    trial.require_simulator_pin()
+    result = executor.run(trial, task)
+    if trial.maximum_cost_usd is not None and (
+        result.cost_usd is None or result.cost_usd > trial.maximum_cost_usd + 1e-9
+    ):
+        raise ValueError("Missing or excessive trial cost. Reconcile before resuming.")
+    record = _trial_record(trial, result)
+    grade = result.grade
+    if grade is None:
+        if result.status == "scored" and trial.agent == "portable":
+            raise ValueError("Missing simulator findings. Restore the trial evidence.")
+        return record
+    if trial.agent != "portable" or not trial.simulator_revision:
+        raise ValueError("Only a pinned simulator trial can attach verifier findings.")
+    digest, rubric = packaged_rubric(task)
+    if grade.rubric_sha256 != digest:
+        raise ValueError("Verifier rubric differs from the task. Restore the trial evidence.")
+    score = rubric.reward(grade.results, overall=grade.overall)
+    if record.reward != score or (record.passed is not None and record.passed != (score == 1)):
+        raise ValueError("Verifier reward differs from its findings. Restore the trial evidence.")
+    verdicts = RecordedVerdicts(
+        rubric_sha256=rubric.revision,
+        rollout_sha256=record.digest,
+        grader_revision=trial.simulator_revision,
+        checks={key: Finding(met=value) for key, value in grade.results.items()},
+        overall=grade.overall,
+    )
+    return RecordedRollout.model_validate({**record.model_dump(mode="json"), "verdicts": verdicts})
+
+
 def _sum(values: Sequence[float | None]) -> float | None:
     """Keep unmeasured cost distinct from a measured zero."""
     return None if None in values else math.fsum(v for v in values if v is not None)
 
 
-def _report(plan: HarborPlan, rows: Sequence[RecordedRollout], digest: Sha256) -> HarborReport:
+def _checks(
+    rows: Sequence[RecordedRollout], rubrics: dict[str, JudgeRubric]
+) -> dict[Category, CheckSummary]:
+    """Aggregate validated verdicts by bounded category, never by model-generated text."""
+    counts: dict[Category, Counter[str]] = defaultdict(Counter)
+    for row in rows:
+        findings = row.verdicts
+        if not findings:
+            continue
+        rubric = rubrics.get(row.task_id or "")
+        if not rubric or rubric.revision != findings.rubric_sha256:
+            raise ValueError("Unexpected grading policy. Restore verified trial receipts.")
+        for check in rubric.checks:
+            met = findings.checks[check.check_id].met
+            bucket = counts[check.category or "uncategorized"]
+            bucket["unavailable" if met is None else "passed" if met else "failed"] += 1
+            if check.critical and met is False:
+                bucket["critical_failures"] += 1
+    return {
+        category: CheckSummary(
+            passed=count["passed"],
+            failed=count["failed"],
+            unavailable=count["unavailable"],
+            critical_failures=count["critical_failures"],
+        )
+        for category, count in counts.items()
+    }
+
+
+def _report(
+    plan: HarborPlan,
+    rows: Sequence[RecordedRollout],
+    digest: Sha256,
+    snapshots: dict[str, TaskSnapshot],
+) -> HarborReport:
     """Compare only task/repeat pairs that every candidate scored."""
     shared = {(row.task_id, row.repeat) for row in rows}
     shared.difference_update((row.task_id, row.repeat) for row in rows if row.reward is None)
     models = []
+    rubrics = {
+        key: packaged_rubric(task)[1] for key, task in snapshots.items() if task.identity.simulator
+    }
     for model in plan.models:
         selected = [r for r in rows if r.model == model]
         compared = [r for r in selected if (r.task_id, r.repeat) in shared]
@@ -320,9 +449,13 @@ def _report(plan: HarborPlan, rows: Sequence[RecordedRollout], digest: Sha256) -
         models.append(
             CandidateSummary(
                 model=model,
+                checks=_checks(selected, rubrics),
                 attempted=len(selected),
                 scored=sum(r.reward is not None for r in selected),
                 errors=sum(r.status == "error" for r in selected),
+                error_counts=dict(
+                    Counter(r.error_code for r in selected if r.status == "error" and r.error_code)
+                ),
                 unscored=sum(r.status == "unscored" for r in selected),
                 compared=len(compared),
                 mean_reward=math.fsum(rewards) / len(rewards) if rewards else None,
@@ -338,6 +471,7 @@ def _report(plan: HarborPlan, rows: Sequence[RecordedRollout], digest: Sha256) -
         dataset_sha256=plan.dataset_sha256,
         rollouts_sha256=digest,
         models=tuple(models),
+        simulator_revisions=plan.simulator_revisions,
         harness_revision=plan.harness_revision,
         cost_usd=_sum([m.cost_usd for m in models]),
     )
@@ -387,6 +521,8 @@ def execute_harbor(
         harness_revision=plan.harness_revision,
     ):
         raise ValueError("Dataset or settings changed. Review a new plan.")
+    for trial in plan.trials:
+        trial.require_simulator_pin()
     if plan.estimated_cost_usd is None and (executor is None or max_usd is not None):
         raise ValueError("Pin gateway model prices and revisions before running this evaluation.")
     cap = plan.estimated_cost_usd if max_usd is None else max_usd
@@ -417,7 +553,7 @@ def execute_harbor(
         runner = executor
         budget = RequestBudget(store, identity=plan.identity, maximum_cost_usd=cap or None)
 
-        def run(trial: Trial) -> RecordedRollout:
+        def admitted(trial: Trial) -> RecordedRollout:
             """Persist a single attempt before making its outcome visible."""
             if should_stop and should_stop():
                 raise InterruptedError("Stopped before dispatch. Resume using the same output.")
@@ -433,6 +569,13 @@ def execute_harbor(
                     charge=lambda result: result.cost_usd,
                 )
 
+        def run(trial: Trial) -> RecordedRollout:
+            """Isolate trial failures only after the budget retained the unknown reservation."""
+            try:
+                return admitted(trial)
+            except TrialDispatchError as exc:
+                return _trial_record(trial, exc.result)
+
         rows = []
         with ThreadPoolExecutor(max_workers=plan.concurrency) as pool:
             for i in range(0, len(plan.trials), plan.concurrency):
@@ -441,7 +584,7 @@ def execute_harbor(
                     if progress:
                         progress(len(rows), len(plan.trials))
         data = canonical_jsonl_bytes(rows)
-        report = _report(plan, rows, sha256_bytes(data))
+        report = _report(plan, rows, sha256_bytes(data), snapshots)
         publish(
             out,
             {

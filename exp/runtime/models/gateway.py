@@ -66,6 +66,7 @@ from exp.runtime.transport.contracts import (
     JsonHttpResponse,
     JsonHttpTransport,
     ProviderTransportError,
+    public_error_code,
 )
 from exp.runtime.transport.httpx_transport import HttpxJsonTransport, provider_ssl_context
 
@@ -116,6 +117,11 @@ class GatewayResponseRejected(GatewayCallError):
 
 class GatewayOutcomeUnknown(GatewayCallError):
     """Require investigation before dispatching again after an ambiguous request."""
+
+    def __init__(self, message: str, *, timed_out: bool = False) -> None:
+        """Keep explicit deadline evidence separate from uncertain billing."""
+        self.timed_out = timed_out
+        super().__init__(message)
 
 
 class GatewayModel(ContractModel):
@@ -321,7 +327,15 @@ class _VerifiedResponses(JsonHttpTransport):
             response = self._inner.post(
                 url, headers=headers, payload=payload, timeout_seconds=timeout_seconds
             )
+        except TimeoutError:
+            raise GatewayOutcomeUnknown(
+                "Gateway request timed out. Reconcile usage before retrying.", timed_out=True
+            ) from None
         except ProviderTransportError as exc:
+            if isinstance(exc.__cause__, httpx.TimeoutException) or exc.status_code in (408, 504):
+                raise GatewayOutcomeUnknown(
+                    "Gateway request timed out. Reconcile usage before retrying.", timed_out=True
+                ) from None
             # The authenticated receipt survives an empty or undecodable error body.
             if not exc.known_unbilled or exc.status_code != 429:
                 raise
@@ -335,7 +349,9 @@ class _VerifiedResponses(JsonHttpTransport):
             if response.known_unbilled or response.status_code in (400, 401, 403, 404, 422):
                 return response
             raise GatewayOutcomeUnknown(
-                "Gateway call did not succeed. Reconcile usage before retrying."
+                "Gateway call did not succeed. Reconcile usage before retrying.",
+                timed_out=response.status_code in (408, 504)
+                or public_error_code(response.body) == "deadline_exceeded",
             )
         usage = observed_token_usage(response.body, embedding=is_embedding_endpoint(url))
         if response.body.get("model") != payload["model"] or usage is None or usage == (0, 0):

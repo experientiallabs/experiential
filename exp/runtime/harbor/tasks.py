@@ -50,7 +50,9 @@ class TaskIdentity(ContractModel):
     revision: Sha256
     package_sha256: Sha256
     simulator: str | None = None
-    simulator_revision: str | None = None
+    simulator_revision: str | None = Field(
+        default=None, min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_.:-]+$"
+    )
     turns: int = Field(default=0, ge=0, le=10000, strict=True)
     actions: int = Field(default=0, ge=0, le=10000, strict=True)
 

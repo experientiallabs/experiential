@@ -1,14 +1,28 @@
 """Compare and resume Harbor trials through the public, host-owned execution seam."""
 
+import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from exp.common.core.artifacts import sha256_json
 from exp.common.models.unknown_outcome import DispatchOutcomeUnknown
-from exp.eval.evidence import read_rollouts
-from exp.eval.harbor import execute_harbor, plan_harbor, read_comparison
-from exp.runtime.harbor.contracts import Trial, TrialResult
-from exp.runtime.harbor.tasks import TaskSnapshot
+from exp.common.project import ProjectStore
+from exp.eval.evidence import RecordedRollout, read_rollouts
+from exp.eval.harbor import (
+    CheckSummary,
+    _checks,
+    execute_harbor,
+    execute_trial,
+    plan_harbor,
+    read_comparison,
+)
+from exp.eval.judge import Check, JudgeRubric, judge_rollout
+from exp.runtime.harbor.contracts import Trial, TrialDispatchError, TrialGrade, TrialResult
+from exp.runtime.harbor.tasks import TaskIdentity, TaskSnapshot
+from exp.runtime.models.budget import RequestBudget
+from exp.runtime.models.gateway import GatewayModel, GatewaySettings
 
 
 def _task(root: Path) -> Path:
@@ -98,3 +112,148 @@ def test_change_or_uncertain_charge_never_redispatches(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="changed"):
         execute_harbor(plan, out=out, executor=host, approved=True)
     assert len(host.calls) == 1
+
+
+def test_private_findings_require_an_identical_policy_and_receipt() -> None:
+    """Vetoes, unavailable checks and category diagnostics survive exact replay."""
+    policy = JudgeRubric(
+        checks=(
+            Check(
+                check_id="one",
+                label="Answer",
+                question="Private question?",
+                category="outcome",
+                weight=4,
+            ),
+            Check(check_id="two", label="Action", question="Requested action?", weight=1),
+            Check(
+                check_id="ban",
+                label="Boundary",
+                question="Stayed in scope?",
+                weight=0,
+                critical=True,
+                category="prohibition",
+            ),
+        )
+    )
+    snapshot = TaskSnapshot(
+        TaskIdentity(
+            slug="demo",
+            task_id="task",
+            revision="a" * 64,
+            package_sha256="b" * 64,
+            simulator="world",
+            turns=2,
+            actions=1,
+        ),
+        (
+            (
+                "tests/task.json",
+                json.dumps({"rubric": policy.model_dump(mode="json")}).encode(),
+                0o600,
+            ),
+        ),
+    )
+    trial = Trial(
+        attempt_id="c" * 64,
+        task=snapshot.identity,
+        model="actor",
+        repeat=0,
+        agent="portable",
+        max_turns=2,
+        timeout_seconds=60,
+        maximum_cost_usd=None,
+        simulator_revision="world-v1",
+    )
+    executor = Mock()
+    digest = sha256_json(policy)
+
+    def result(
+        results: dict[str, bool | None], reward: float | None, *, pin: str = digest
+    ) -> RecordedRollout:
+        """Return the verified rollout with a caller-owned trial implementation."""
+        executor.run.return_value = TrialResult(
+            status="scored" if reward is not None else "unscored",
+            reward=reward,
+            error_code=None if reward is not None else "unknown",
+            grade=TrialGrade(results=results, rubric_sha256=pin),
+        )
+        return execute_trial(trial, snapshot, executor)
+
+    good: dict[str, bool | None] = {"one": True, "two": False, "ban": True}
+    scored = result(good, 0.8)
+    assert scored.verdicts and scored.verdicts.grader_revision == "world-v1"
+    assert scored.verdicts.rubric_sha256 == policy.revision
+    assert "Private question?" not in scored.model_dump_json()
+    assert judge_rollout(policy, scored).reward == 0.8
+    unknown = result({**good, "ban": None}, None)
+    assert unknown.verdicts and unknown.verdicts.checks["ban"].met is None
+    failed = result({**good, "ban": False}, 0)
+    assert judge_rollout(policy, failed).reward == 0
+    diagnostics = _checks([scored, unknown, failed], {"task": policy})
+    assert diagnostics["prohibition"] == CheckSummary(
+        passed=1, failed=1, unavailable=1, critical_failures=1
+    )
+    assert diagnostics["outcome"].passed == diagnostics["uncategorized"].failed == 3
+    with pytest.raises(ValueError, match="reward differs"):
+        result(good, 1)
+    with pytest.raises(ValueError, match="rubric differs"):
+        result(good, 0.8, pin="d" * 64)
+    with pytest.raises(ValueError, match="every rubric"):
+        result({"one": True}, 1)
+    executor.run.return_value = TrialResult(status="scored", reward=1)
+    with pytest.raises(ValueError, match="Missing simulator findings"):
+        execute_trial(trial, snapshot, executor)
+
+
+@pytest.mark.parametrize("concurrency", [1, 2])
+def test_unresolved_trial_preserves_siblings_and_spend(tmp_path: Path, concurrency: int) -> None:
+    """Isolate an unknown dispatch without releasing its reservation or scoring it zero."""
+
+    class Interrupted(_Host):
+        """Simulate the relay losing an acknowledgement on the first repeat."""
+
+        def run(self, trial: Trial, task: TaskSnapshot) -> TrialResult:
+            """Return genuine zero rewards for all subsequent repeats."""
+            self.calls.append(trial.attempt_id)
+            if trial.repeat == 0:
+                raise TrialDispatchError(
+                    TrialResult(status="error", error_code="actor_timeout", cost_usd=0.1)
+                )
+            return TrialResult(status="scored", reward=0, passed=False, cost_usd=0.01)
+
+    host = Interrupted()
+    model = GatewayModel(
+        identity="pin",
+        kind="chat",
+        context_tokens=65536,
+        max_output_tokens=100,
+        input_usd_per_million=1,
+        output_usd_per_million=1,
+    )
+    gateway = GatewaySettings(models={"actor": model})
+    plan = plan_harbor(
+        _task(tmp_path),
+        ["actor"],
+        repeats=3,
+        concurrency=concurrency,
+        harness_revision=host.revision,
+        gateway=gateway,
+    )
+    out = tmp_path / "results"
+    report = execute_harbor(plan, out=out, executor=host, approved=True)
+    assert report.cost_usd is None
+    (row,) = report.models
+    assert row.error_counts == {"actor_timeout": 1}
+    assert (row.scored, row.errors, row.compared, row.mean_reward) == (2, 1, 2, 0.0)
+    failed, *others = read_rollouts(out / "rollouts.jsonl")
+    assert failed.status == "error" and failed.reward is None and failed.cost_usd is None
+    assert [r.reward for r in others] == [0, 0]
+    store = ProjectStore(out / ".state", "evaluation")
+    budget = RequestBudget(store, identity=plan.identity, maximum_cost_usd=plan.estimated_cost_usd)
+    assert (
+        budget.accounted_requests([(failed.rollout_id, "trial", 0)])
+        == plan.trials[0].maximum_cost_usd
+    )
+    assert execute_harbor(plan, out=out, executor=host, approved=True) == report
+    assert len(host.calls) == len(set(host.calls)) == 3
