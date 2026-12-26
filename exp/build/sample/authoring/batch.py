@@ -125,7 +125,16 @@ def estimate(
     accounted = spend.accounted_usd if spend else 0.0
     calls = 0
     accepted: Counter[str] = Counter()
+    remaining = attempt_budget(inputs.max_attempts, preview.report.rejected)
+    multiple = len({p.candidate.environment.family_id for p in batch.packets}) > 1
+    upper_calls = None
     for wave in authoring_rounds(batch.packets, inputs.limit, accepted):
+        if remaining == 0:
+            break
+        if remaining is not None:
+            wave = wave[:remaining]
+            remaining -= len(wave)
+        prior = calls
         for i in wave:
             item = batch.packets[i]
             if item.exclusion:
@@ -140,9 +149,14 @@ def estimate(
                 raise ValueError("Missing authoring ledger. Restore the original project.")
             elif receipt.decision.task:
                 accepted[item.candidate.environment.family_id] += 1
-    allowed = attempt_budget(inputs.max_attempts, preview.report.rejected)
-    if allowed is not None:
-        calls = min(calls, allowed * (1 + config.max_repairs))
+        # After an unknown outcome, a full family can drop out and a paid
+        # replacement in another family can move ahead of a free exclusion.
+        # Bound that uncertain suffix without charging for earlier exclusions.
+        if multiple and inputs.limit and remaining and calls > prior:
+            upper_calls = calls + remaining * (1 + config.max_repairs)
+            remaining = None
+    if upper_calls is not None:
+        calls = min(calls, upper_calls)
     upper = calls * batch.pin.model.bound_usd(max_tokens=config.max_output_tokens)
     cap = inputs.max_usd
     if cap is None:

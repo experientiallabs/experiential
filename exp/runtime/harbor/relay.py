@@ -58,7 +58,7 @@ def _grade_event(body: JsonObject) -> tuple[JsonObject, str | None] | None:
 def _grade_format(rubric: JsonObject) -> JsonObject:
     """Require a flat verdict map and keep the private explanation outside it."""
     checks = rubric.get("checks")
-    if not isinstance(checks, list) or not 1 <= len(checks) <= 256:
+    if not isinstance(checks, list) or not checks:
         raise ValueError("Invalid trial checks. Verify the exported rubric.")
     results: JsonObject = {}
     supporting_only = True

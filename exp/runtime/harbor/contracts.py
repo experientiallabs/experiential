@@ -56,7 +56,7 @@ class TrialGrade(ContractModel):
     """
 
     rubric_sha256: Sha256
-    results: dict[str, StrictBool | None] = Field(min_length=1, max_length=256, repr=False)
+    results: dict[str, StrictBool | None] = Field(min_length=1, repr=False)
     overall: StrictBool | None = None
 
 

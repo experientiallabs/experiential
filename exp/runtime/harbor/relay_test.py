@@ -388,3 +388,27 @@ def test_grader_accepts_the_same_complete_finish_reasons_as_the_driver(reason: s
     )
     assert relay.grade and relay.grade.results == {"one": True}
     assert not relay.error_code
+
+
+def test_large_rubric_round_trips_through_relay_and_trial_receipt() -> None:
+    """A portable grade preserves every check allowed by the task, including long names."""
+    relay, session = _portable_relay()
+    results = {("criterion" * 65 if not i else "check") + str(i): True for i in range(257)}
+    event = {"operation": "grade", "rubric": {"checks": [{"check_id": k} for k in results]}}
+    raw = json.dumps({"results": results, "reason": "complete"})
+    session.complete_chat.return_value = {
+        "choices": [{"finish_reason": "stop", "message": {"content": raw}}]
+    }
+    relay.complete(
+        {
+            "model": "sim",
+            "messages": [{"role": "user", "content": json.dumps(event)}],
+            "response_format": {"type": "json_object"},
+        }
+    )
+    schema = session.complete_chat.call_args.args[1]["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["results"]["required"] == list(results)
+    assert not relay.error_code and relay.grade and relay.grade.results == results
+    result = _attach(TrialResult(status="scored", reward=1), relay, 1.0)
+    loaded = TrialResult.model_validate_json(result.model_dump_json())
+    assert loaded.grade and loaded.grade.results == results

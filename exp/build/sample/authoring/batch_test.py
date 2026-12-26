@@ -1,5 +1,6 @@
 """Verify paid authoring through the public stages, including recovery and transfer."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,10 +19,11 @@ from exp.build.bundle import read_build_bundle, write_build_bundle
 from exp.build.ground.contracts import GroundInput
 from exp.build.ground.service import execute_ground, plan_ground
 from exp.build.prepare.service_test import execute, source_file
+from exp.build.sample.authoring.batch import estimate
 from exp.build.sample.authoring.contracts import Authoring, Decision
 from exp.build.sample.authoring.contracts_test import proposal
 from exp.build.sample.contracts import SampleInput
-from exp.build.sample.service import execute_sample, load_sample, load_suite, plan_sample
+from exp.build.sample.service import _prepare, execute_sample, load_sample, load_suite, plan_sample
 from exp.common.core.artifacts import ArtifactInput, JsonObject
 from exp.common.project import ProjectStore
 from exp.runtime.models.gateway import GatewayCallError
@@ -166,9 +168,42 @@ def test_replacements_respect_family_slots_and_cached_successes(
     ground = GroundInput(compiler_model=None)
     ref = execute_ground(store, source, ground, plan_ground(store, source, ground))
     inputs = SampleInput(gateway=settings(), max_attempts=maximum, required_count=2)
-    plan = plan_sample(store, ref, inputs)
+    work = _prepare(store, ref, inputs)
+    plan = work.preview
     assert plan.report.selected == 2 and plan.report.shortfall == 0
     assert plan.calls == 2 * maximum
+    if maximum == 3:
+        # The two initial exclusions consume two of three attempts. Only one
+        # replacement can be attempted, even with two families needing one.
+        batch = work.generation
+        assert batch and len(batch.packets) == 4
+        exclusion = Decision(rejection="context_limit", reason="Does not fit.", task=None)
+        first, second, third, fourth = batch.packets
+        preview = estimate(
+            store,
+            inputs,
+            replace(
+                batch,
+                packets=(
+                    replace(first, exclusion=exclusion),
+                    replace(second, exclusion=exclusion),
+                    third,
+                    fourth,
+                ),
+            ),
+            plan,
+        )
+        assert preview.calls == 2
+        assert preview.estimated_cost_usd == pytest.approx(plan.estimated_cost_usd / 3)
+        # Conversely a success in the first family may skip a free third
+        # packet and expose a paid fourth one in the other family.
+        possible = estimate(
+            store,
+            inputs,
+            replace(batch, packets=(first, second, replace(third, exclusion=exclusion), fourth)),
+            plan,
+        )
+        assert possible.calls == 6
     rejection = Decision(rejection="ungradable", reason="Missing order details.", task=None)
     http = ScriptedJsonTransport([response(rejection), response(proposal()), response(proposal())])
     saved = execute_sample(store, ref, inputs, plan, transport=http)
