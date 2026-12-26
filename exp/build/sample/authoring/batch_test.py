@@ -143,8 +143,9 @@ def test_refusal_resumes_only_missing_candidate(
     assert len(next_http.requests) == 1 and len(load_suite(store, saved).task_refs) == 1
 
 
+@pytest.mark.parametrize("maximum", [3, 4])
 def test_replacements_respect_family_slots_and_cached_successes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, maximum: int
 ) -> None:
     """One rejected task must not trigger another call in a family that already succeeded."""
     rows: list[JsonObject] = [
@@ -164,10 +165,10 @@ def test_replacements_respect_family_slots_and_cached_successes(
     )
     ground = GroundInput(compiler_model=None)
     ref = execute_ground(store, source, ground, plan_ground(store, source, ground))
-    inputs = SampleInput(gateway=settings(), max_attempts=4, required_count=2)
+    inputs = SampleInput(gateway=settings(), max_attempts=maximum, required_count=2)
     plan = plan_sample(store, ref, inputs)
     assert plan.report.selected == 2 and plan.report.shortfall == 0
-    assert plan.calls == 8
+    assert plan.calls == 2 * maximum
     rejection = Decision(rejection="ungradable", reason="Missing order details.", task=None)
     http = ScriptedJsonTransport([response(rejection), response(proposal()), response(proposal())])
     saved = execute_sample(store, ref, inputs, plan, transport=http)
@@ -281,3 +282,22 @@ def test_reasoning_only_exhaustion_does_not_pay_for_a_second_long_generation(
     assert result.authored.receipts[0].calls == 1
     assert result.authored.receipts[0].charged_usd == pytest.approx(0.65546)
     assert result.authored.receipts[1].decision.task
+
+
+def test_refused_repair_does_not_restart_paid_attempts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused repair retries the same prompt and leaves the next candidate its budget."""
+    store, ref, inputs = project(tmp_path)
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    refusal = JsonHttpResponse(status_code=429, body={}, known_unbilled=True)
+    http = ScriptedJsonTransport([response("bad"), refusal, response("bad"), response(proposal())])
+    result = load_sample(
+        store, execute_sample(store, ref, inputs, plan_sample(store, ref, inputs), transport=http)
+    )
+    assert http.requests[1].payload == http.requests[2].payload
+    assert result.authored and result.authored.report.calls == 3
+    assert [r.calls for r in result.authored.receipts] == [2, 1]
+    assert sum(r.charged_usd for r in result.authored.receipts) == pytest.approx(
+        result.authored.report.spent_usd
+    )

@@ -1,6 +1,8 @@
 """Check selection keys, duplicate lineage, exclusion budgets and independent splits."""
 
 from dataclasses import replace
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -9,6 +11,7 @@ from exp.build.ground.contracts import GroundInput
 from exp.build.ground.service import execute_ground, load_grounding, plan_ground
 from exp.build.sample.contracts import SampleInput, ScoreFilter, ScoreKey
 from exp.build.sample.engine import CandidatePool, _partition, select_candidates
+from exp.common.core.artifacts import SECRET_REDACTION_PLACEHOLDER
 
 
 @pytest.fixture(scope="module")
@@ -217,3 +220,54 @@ def test_limit_counts_families_across_environments_and_ranking(pool: CandidatePo
     assert expanded.report.selected == 4 and expanded.report.shortfall == 2
     capped = current.select(SampleInput(rank_by=rank, max_attempts=1))
     assert capped.report.selected == 1 and capped.report.shortfall == 1
+
+
+def test_replacements_remain_available_in_each_family(pool: CandidatePool) -> None:
+    """A surplus in the first family cannot consume a different family's only spare."""
+    (a,) = pool.environments
+    b = a.model_copy(
+        update={
+            "environment_id": "other",
+            "family_ref": a.family_ref.model_copy(update={"family_id": "other"}),
+        }
+    )
+    rows = []
+    for i, world in enumerate([a, a, a, b, b]):
+        row = pool.rows[0]
+        candidate = row.candidate.model_copy(
+            update={
+                "request_id": f"r{i}",
+                "input_id": f"i{i}",
+                "environment": world,
+                "leakage_group_id": f"g{i}",
+            }
+        )
+        rows.append(replace(row, candidate=candidate, state={"ROW": 1 - i / 10}))
+    scope = replace(pool, rows=tuple(rows), environments=(a, b))
+    selection = scope.select(
+        SampleInput(rank_by=ScoreKey(kind="state", key="ROW"), limit=1, max_attempts=3)
+    )
+    assert [r.request_id for r in selection.candidates] == ["r0", "r3"]
+    assert [r.request_id for r in scope.replacements(selection)] == ["r1", "r4"]
+
+
+def test_selection_rejects_a_redacted_only_request(tmp_path: Path) -> None:
+    """Use the same actor-input checks before admitting a cutoff for authoring."""
+    store, ref = analyzed_project(tmp_path)
+    options = GroundInput(compiler_model=None, index_transitions=False)
+    checkpoint = execute_ground(store, ref, options, plan_ground(store, ref, options))
+    ground = load_grounding(store, checkpoint)
+    (env,) = ground.usable_environments
+    evidence = ground.sampling_evidence(env)
+    member = evidence.requests[0]
+    empty = member.input.model_copy(
+        update={"messages": ({"role": "user", "content": SECRET_REDACTION_PLACEHOLDER},)}
+    )
+    fake = Mock(wraps=ground)
+    fake.usable_environments = ground.usable_environments
+    fake.checkpoint = ground.checkpoint
+    fake.sampling_evidence.return_value = evidence.model_copy(
+        update={"requests": (member.model_copy(update={"input": empty}), *evidence.requests[1:])}
+    )
+    selected = CandidatePool.collect(fake).select(SampleInput(limit=2, turns="all"))
+    assert selected.rejected_ids == (member.request_id,) and len(selected.candidates) == 1

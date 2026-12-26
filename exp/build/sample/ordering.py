@@ -66,8 +66,9 @@ def ordered(
     groups: set[str] = set()
     counts: Counter[str] = Counter()
     deferred: list[Candidate] = []
+    seen: set[str] = set()
+    queued: set[str] = set()
     for batch in (rows, deferred):
-        seen: set[str] = set()
         stream = _cover(batch, labels, counts, seen, rng) if labels else iter(batch)
         for row in stream:
             family = row.environment.family_id
@@ -75,10 +76,12 @@ def ordered(
                 continue
             if row.input_id in seen:
                 continue
-            seen.add(row.input_id)
             if batch is rows and not ranks and row.leakage_group_id in groups:
-                deferred.append(row)
+                if row.request_id not in queued:
+                    deferred.append(row)
+                    queued.add(row.request_id)
                 continue
+            seen.add(row.input_id)
             yield row
             if row.request_id not in unusable:
                 admitted[family] += 1

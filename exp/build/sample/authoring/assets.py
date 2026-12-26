@@ -89,6 +89,7 @@ def _freeze(packet: Packet, receipt: Receipt, payloads: dict[str, JsonValue]) ->
         if isinstance(value, (str, int))
     }
     citations = {k for b in task.conditions if b.kind != "irrelevant" for k in b.sources}
+    statements: JsonObject = {}
     witnesses: JsonObject = {}
     knowledge: JsonObject = {}
     for key, witness in packet.inventory.witnesses.items():
@@ -98,6 +99,10 @@ def _freeze(packet: Packet, receipt: Receipt, payloads: dict[str, JsonValue]) ->
             knowledge[key] = {"resources": ids, "measurements": witness["measurements"]}
         elif key in citations:
             witnesses[key] = witness["observation"]
+            if "statement" in witness:
+                statements[key] = witness["statement"]
+    if statements:
+        state["witness_statements"] = statements
     if knowledge:
         state["prior_measurements"] = knowledge
     if witnesses:
@@ -168,8 +173,17 @@ def _freeze(packet: Packet, receipt: Receipt, payloads: dict[str, JsonValue]) ->
     )
 
 
+def attempt_budget(limit: int | None, rejected: int) -> int | None:
+    """Count admission attempts left after local cutoff rejections."""
+    return None if limit is None else limit - rejected
+
+
 def authoring_rounds(
-    packets: tuple[Packet, ...], limit: int | None, accepted: Counter[str]
+    packets: tuple[Packet, ...],
+    limit: int | None,
+    accepted: Counter[str],
+    *,
+    remaining: int | None = None,
 ) -> Iterator[list[int]]:
     """Offer at most the remaining family slots in each parallel authoring round.
 
@@ -179,7 +193,7 @@ def authoring_rounds(
     queues: dict[str, deque[int]] = defaultdict(deque)
     for index, packet in enumerate(packets):
         queues[packet.candidate.environment.family_id].append(index)
-    while queues:
+    while queues and remaining != 0:
         wave = []
         for family, queue in list(queues.items()):
             slots = limit - accepted[family] if limit is not None else len(queue)
@@ -187,7 +201,10 @@ def authoring_rounds(
             if not queue or not slots:
                 del queues[family]
         if wave:
-            yield sorted(wave)
+            batch = sorted(wave)[:remaining]
+            if remaining is not None:
+                remaining -= len(batch)
+            yield batch
 
 
 def assemble(
@@ -211,7 +228,12 @@ def assemble(
     costs = []
     accepted: Counter[str] = Counter()
     pending = iter(receipts)
-    for wave in authoring_rounds(packets, limit, accepted):
+    for wave in authoring_rounds(
+        packets,
+        limit,
+        accepted,
+        remaining=attempt_budget(selection.settings.max_attempts, selection.report.rejected),
+    ):
         for i in wave:
             packet = packets[i]
             r = next(pending, None)

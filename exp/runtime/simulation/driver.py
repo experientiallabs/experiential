@@ -232,7 +232,13 @@ def action_guide(guide: Record, args: Record) -> Record:
     responses = _rows(hint.pop("responses"))
     selected = profiles.get(argument_profile(args))
     if not isinstance(selected, dict) and responses:
-        selected = max(responses, key=lambda r: int(str(r["count"])))
+        successes = hint.get("observed_successes")
+        failures = hint.get("observed_failures")
+        choices = responses
+        if type(successes) is int and type(failures) is int and successes != failures:
+            majority = [r for r in responses if r["failed"] == (failures > successes)]
+            choices = majority or responses
+        selected = max(choices, key=lambda r: int(str(r["count"])))
     if isinstance(selected, dict):
         hint["typical_result"] = selected["result"]
         hint["typically_failed"] = selected["failed"]

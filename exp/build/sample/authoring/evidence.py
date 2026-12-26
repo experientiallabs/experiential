@@ -290,7 +290,11 @@ def collect(candidate: Candidate, data: dict[str, RecordingInput], tools: set[st
                     r"(?:diff|status|ci_results|revision|build)", a.name
                 ):
                     continue
-                if written and (not _values(args) or changed.intersection(_values(args))):
+                # Distinct SQL statements can affect the same rows. After a possible
+                # write we cannot establish independence from argument equality.
+                if written and (
+                    view is not None or not _values(args) or changed.intersection(_values(args))
+                ):
                     continue
                 if (
                     SECRET_REDACTION_PLACEHOLDER.encode() in canonical_json_bytes(args)
