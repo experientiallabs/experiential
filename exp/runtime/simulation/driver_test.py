@@ -597,3 +597,27 @@ def test_integral_float_uses_the_same_private_snapshot_as_an_integer() -> None:
     assert not episode._initial_reads("search", {**args, "filters": [True]})
     assert not episode._initial_reads("search", {**args, "account_id": "7"})
     assert not episode._initial_reads("search", {**args, "account_id": 7.1})
+
+
+def test_unfiltered_collection_views_preserve_initial_snapshots() -> None:
+    """An empty filter set is compatible with view-only options on the same collection."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {}},
+            "E2": {"name": "search", "arguments": {"limit": 2}},
+            "E3": {"name": "search", "arguments": {"tenant": "a"}},
+        },
+        "frozen_observations": {"E1": "all", "E2": "first", "E3": "scoped"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """No gateway request is needed to look up a frozen source."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert episode._initial_reads("search", {"page": 2}) == {"E1": "all", "E2": "first"}
+    assert episode._initial_reads("search", {}) == {"E1": "all"}
+    assert episode._initial_reads("search", {"limit": 2}) == {"E2": "first"}
+    assert not episode._initial_reads("search", {"tenant": "b"})
+    assert not episode._initial_reads("other", {"page": 2})

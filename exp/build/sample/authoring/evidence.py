@@ -234,7 +234,13 @@ def collect(candidate: Candidate, data: dict[str, RecordingInput], tools: set[st
         written = False
         revision_changed = False
         timeline: list[JsonValue] = []
+        access_changed = False
         for batch, actions in events.items():
+            # Verification can change the visibility of any resource. Sibling
+            # reads have no established order relative to the grant.
+            access_changed = access_changed or any(
+                _SESSION.search(a.name) and not a.failed for a in actions
+            )
             names: list[JsonValue] = []
             observations = []
             for a in actions:
@@ -242,6 +248,8 @@ def collect(candidate: Candidate, data: dict[str, RecordingInput], tools: set[st
                 names.append(
                     a.name + ("!" if a.failed else "?" if a.observation_id is None else "")
                 )
+                if access_changed or _SESSION.search(a.name):
+                    continue
                 if not number and a.name in tools and (witness := _witness(a)):
                     resources = _values(witness.get("resources"))
                     if not resources.intersection(
@@ -255,10 +263,6 @@ def collect(candidate: Candidate, data: dict[str, RecordingInput], tools: set[st
                             "observation": a.observation_id,
                             **witness,
                         }
-                if _SESSION.search(a.name):
-                    # Successful verification changes session access. It cannot
-                    # establish a verified session at the initiating cutoff.
-                    continue
                 view = _view(args, a.result) if args else None
                 if args is None or (view is None and not _read(a.name, args)):
                     written = True

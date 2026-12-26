@@ -56,7 +56,13 @@ def ordered(
     Check family capacity before claiming the input so a recording in another
     family can still represent it. Only usable cutoffs fill a family slot.
     """
-    rows = sorted(matches, key=lambda r: (r.environment.environment_id, r.request_id))
+    # An incomplete copy must not spend an attempt or hide an eligible
+    # recording. Retain one rejection for cutoffs with no usable recordings.
+    usable_inputs = {r.input_id for r in matches if r.request_id not in unusable}
+    rows = sorted(
+        (r for r in matches if r.request_id not in unusable or r.input_id not in usable_inputs),
+        key=lambda r: (r.environment.environment_id, r.request_id),
+    )
     rng = random.Random(seed)
     if ranks:
         rows.sort(key=lambda r: -ranks[r.request_id])

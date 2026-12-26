@@ -27,7 +27,7 @@ from exp.build.sample.authoring.evidence_test import action, source
 from exp.build.sample.contracts import SampleInput
 from exp.build.sample.engine import _project, actor_input, select_candidates
 from exp.build.sample.ordering_test import candidate
-from exp.common.core.artifacts import JsonObject, canonical_json_bytes
+from exp.common.core.artifacts import JsonObject, JsonValue, canonical_json_bytes
 from exp.runtime.gateway.reservation_tokenizer import count_reservation_tokens
 
 
@@ -187,3 +187,20 @@ def test_instructions_are_preserved_only_if_fully_textual(tmp_path: Path) -> Non
         assert actor_input(mixed, world) is None
     actor = actor_input(item.model_copy(update={"instructions": [text]}), world)
     assert actor and actor.messages[0] == {"role": "system", "content": "Observe limits"}
+
+
+def test_equivalent_multipart_instructions_are_not_repeated(tmp_path: Path) -> None:
+    """Deduplicate only a matching system or developer message across text encodings."""
+    store, ref, _ = project(tmp_path)
+    reader = load_grounding(store, ref)
+    (env,) = reader.usable_environments
+    world = reader.environment(env)
+    item = reader.sampling_evidence(env).requests[0].input
+    parts: list[JsonValue] = [{"type": "text", "text": "Observe limits"}]
+    for role in ("developer", "system"):
+        for content, instructions in [(parts, "Observe limits"), ("Observe limits", parts)]:
+            messages = ({"role": role, "content": content}, *item.messages)
+            actor = actor_input(
+                item.model_copy(update={"messages": messages, "instructions": instructions}), world
+            )
+            assert actor and actor.messages == messages
