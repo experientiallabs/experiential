@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import JsonValue
 
-from exp.common.core.artifacts import JsonObject, sha256_json
+from exp.common.core.artifacts import JsonObject, sha256_json, strict_equal
 from exp.common.traces import TraceSpan
 from exp.common.traces.ingest.trace_extensions import json_value
 
@@ -38,6 +38,27 @@ def _content_part(part: JsonValue) -> JsonValue:
     item = part.copy()
     item["text"] = item.pop("content")
     return item
+
+
+def _combine_content(prefix: list[JsonValue], parts: list[JsonValue]) -> list[JsonValue]:
+    """Coalesce the common leading sequence while preserving annotations and both tails."""
+    shared: list[JsonValue] = []
+    for left, right in zip(prefix, parts, strict=False):
+        if strict_equal(left, right):
+            shared.append(left)
+        elif (
+            isinstance(left, dict)
+            and isinstance(right, dict)
+            and left.get("type") == right.get("type") == "text"
+            and isinstance(left.get("text"), str)
+            and left["text"] == right.get("text")
+            and all(strict_equal(left[k], right[k]) for k in left.keys() & right.keys())
+        ):
+            shared.append({**left, **right})
+        else:
+            break
+    n = len(shared)
+    return [*shared, *prefix[n:], *parts[n:]]
 
 
 def _message(message: JsonObject) -> JsonObject:
@@ -88,15 +109,13 @@ def _message(message: JsonObject) -> JsonObject:
         if not content:
             return result
         if isinstance(existing, str):
-            existing = [{"type": "text", "text": existing}]
-        prefix = existing if isinstance(existing, list) else [existing]
-        # Some exporters repeat the leading content in the ordered parts.
-        if prefix[: len(content)] == content:
-            return result
-        if content[: len(prefix)] != prefix:
-            content = [*prefix, *content]
+            prefix: list[JsonValue] = [{"type": "text", "text": existing}]
+        else:
+            prefix = existing if isinstance(existing, list) else [existing]
+        content = _combine_content(prefix, content)
     if (
-        len(content) == 1
+        not isinstance(result.get("content"), list)
+        and len(content) == 1
         and isinstance(content[0], dict)
         and content[0].keys() == {"type", "text"}
         and content[0].get("type") == "text"
