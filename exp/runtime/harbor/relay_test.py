@@ -406,9 +406,26 @@ def test_large_rubric_round_trips_through_relay_and_trial_receipt() -> None:
             "response_format": {"type": "json_object"},
         }
     )
-    schema = session.complete_chat.call_args.args[1]["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["results"]["required"] == list(results)
+    assert session.complete_chat.call_args.args[1]["response_format"] == {"type": "json_object"}
     assert not relay.error_code and relay.grade and relay.grade.results == results
     result = _attach(TrialResult(status="scored", reward=1), relay, 1.0)
     loaded = TrialResult.model_validate_json(result.model_dump_json())
     assert loaded.grade and loaded.grade.results == results
+
+
+def test_long_grade_labels_use_json_and_still_require_the_exact_check_set() -> None:
+    """Keep verbose IDs out of provider schemas while checking every returned name locally."""
+    relay, session = _portable_relay()
+    event = {"operation": "grade", "rubric": {"checks": [{"check_id": "long-name" * 500}]}}
+    session.complete_chat.return_value = {
+        "choices": [{"finish_reason": "stop", "message": {"content": '{"results":{"other":true}}'}}]
+    }
+    relay.complete(
+        {
+            "model": "sim",
+            "messages": [{"role": "user", "content": json.dumps(event)}],
+            "response_format": {"type": "json_object"},
+        }
+    )
+    assert session.complete_chat.call_args.args[1]["response_format"] == {"type": "json_object"}
+    assert relay.grade is None and relay.error_code == "grader_invalid_response"

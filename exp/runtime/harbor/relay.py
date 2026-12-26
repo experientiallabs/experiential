@@ -70,6 +70,10 @@ def _grade_format(rubric: JsonObject) -> JsonObject:
             raise ValueError("Expected unique check IDs. Verify the exported rubric.")
         results[key] = {"type": ["boolean", "null"]}
         supporting_only &= check.get("role") == "supporting"
+    # Large key sets can exceed provider schema budgets. Keep their existing
+    # JSON contract in the grading event and verify the complete map locally.
+    if len(results) > 64 or sum(len(k.encode()) for k in results) > 4096:
+        return {"type": "json_object"}
     properties: JsonObject = {
         "results": {
             "type": "object",

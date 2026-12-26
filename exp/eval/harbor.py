@@ -28,6 +28,7 @@ from exp.eval.evidence import (
     Money,
     RecordedRollout,
     RecordedVerdicts,
+    RolloutTooLarge,
     decode_json,
 )
 from exp.eval.judge import CheckCategory, JudgeRubric, packaged_rubric
@@ -397,20 +398,45 @@ def execute_trial(trial: Trial, task: TaskSnapshot, executor: TrialExecutor) -> 
         result.cost_usd is None or result.cost_usd > trial.maximum_cost_usd + 1e-9
     ):
         raise ValueError("Missing or excessive trial cost. Reconcile before resuming.")
-    record = _trial_record(trial, result)
+    try:
+        return _graded_record(trial, task, result)
+    except ValidationError as exc:
+        # Only a size violation is recoverable here. Integrity failures such
+        # as mismatched trial and grade identities must remain fatal.
+        errors = exc.errors(include_input=False, include_url=False)
+        if len(errors) != 1 or not isinstance(
+            errors[0].get("ctx", {}).get("error"), RolloutTooLarge
+        ):
+            raise
+        return _validated_record(
+            trial,
+            TrialResult(
+                status="error",
+                error_code="trial_evidence_limit",
+                cost_usd=result.cost_usd,
+                latency_seconds=result.latency_seconds,
+                usage=result.usage,
+                unavailable=("messages", "tools", "answer"),
+            ),
+        )
+
+
+def _graded_record(trial: Trial, task: TaskSnapshot, result: TrialResult) -> RecordedRollout:
+    """Bind the complete actor and grading evidence to the same verified task."""
     grade = result.grade
     if grade is None:
         if result.status == "scored" and trial.agent == "portable":
             raise ValueError("Missing simulator findings. Restore the trial evidence.")
-        return record
+        return _trial_record(trial, result)
     if trial.agent != "portable" or not trial.simulator_revision:
         raise ValueError("Only a pinned simulator trial can attach verifier findings.")
     digest, rubric = packaged_rubric(task)
     if grade.rubric_sha256 != digest:
         raise ValueError("Verifier rubric differs from the task. Restore the trial evidence.")
     score = rubric.reward(grade.results, overall=grade.overall)
-    if record.reward != score or (record.passed is not None and record.passed != (score == 1)):
+    if result.reward != score or (result.passed is not None and result.passed != (score == 1)):
         raise ValueError("Verifier reward differs from its findings. Restore the trial evidence.")
+    record = _trial_record(trial, result)
     verdicts = RecordedVerdicts(
         rubric_sha256=rubric.revision,
         rollout_sha256=record.digest,

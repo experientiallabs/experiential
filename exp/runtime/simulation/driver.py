@@ -305,7 +305,8 @@ def _argument_error(args: Record, schema: Record) -> str:
     return ""
 
 
-_VIEW_OPTIONS = frozenset({"limit", "offset", "page", "page_size", "cursor", "sort", "fields"})
+# Opaque cursors can encode scope, so they remain part of the lookup identity.
+_VIEW_OPTIONS = frozenset({"limit", "offset", "page", "page_size", "sort", "fields"})
 
 
 def _equal_argument(left: Json, right: Json) -> bool:

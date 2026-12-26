@@ -640,3 +640,24 @@ def test_unfiltered_collection_views_preserve_initial_snapshots() -> None:
     assert episode._initial_reads("search", {"limit": 2}) == {"E2": "first"}
     assert not episode._initial_reads("search", {"tenant": "b"})
     assert not episode._initial_reads("other", {"page": 2})
+
+
+def test_opaque_cursor_is_part_of_the_lookup_identity() -> None:
+    """Do not borrow a snapshot from another query or tenant encoded in an opaque cursor."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"cursor": "team-a", "limit": 1}},
+            "E2": {"name": "search", "arguments": {"page": 2}},
+        },
+        "frozen_observations": {"E1": "restricted", "E2": "unfiltered"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """No gateway request is needed to look up a frozen source."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert not episode._initial_reads("search", {"cursor": "team-b"})
+    assert episode._initial_reads("search", {"cursor": "team-a"}) == {"E1": "restricted"}
+    assert episode._initial_reads("search", {}) == {"E2": "unfiltered"}

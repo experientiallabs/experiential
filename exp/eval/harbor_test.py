@@ -9,6 +9,7 @@ import pytest
 from exp.common.core.artifacts import sha256_json
 from exp.common.models.unknown_outcome import DispatchOutcomeUnknown
 from exp.common.project import ProjectStore
+from exp.eval import evidence
 from exp.eval.evidence import RecordedRollout, read_rollouts
 from exp.eval.harbor import (
     CheckSummary,
@@ -297,3 +298,55 @@ def test_bad_actor_call_does_not_break_comparison(tmp_path: Path, duplicate: boo
     bad, ok = read_rollouts(out / "rollouts.jsonl")
     assert bad.error_code == "actor_invalid_response" and not bad.messages
     assert "messages" in bad.unavailable and ok.reward == 0.5
+
+
+@pytest.mark.parametrize("message_size", [700, 2800])
+def test_trial_evidence_limit_is_isolated_without_losing_cost(
+    monkeypatch: pytest.MonkeyPatch, message_size: int
+) -> None:
+    """Either actor history or a large final verdict can cross the rollout byte limit."""
+    monkeypatch.setattr(evidence, "MAX_RECORD_BYTES", 2000)
+    checks = [
+        {"check_id": f"check-{i}", "label": "Check", "question": "Complete?"} for i in range(257)
+    ]
+    rubric = {"checks": checks}
+    task = TaskSnapshot(
+        TaskIdentity(
+            slug="demo",
+            task_id="trial",
+            revision="a" * 64,
+            package_sha256="b" * 64,
+            simulator="world",
+            turns=2,
+            actions=1,
+        ),
+        (("tests/task.json", json.dumps({"rubric": rubric}).encode(), 0o600),),
+    )
+    trial = Trial(
+        attempt_id="c" * 64,
+        task=task.identity,
+        model="actor",
+        repeat=0,
+        agent="portable",
+        max_turns=2,
+        timeout_seconds=60,
+        maximum_cost_usd=1,
+        simulator_revision="pinned",
+    )
+    executor = Mock()
+    executor.run.return_value = TrialResult(
+        status="scored",
+        reward=1,
+        cost_usd=0.25,
+        messages=({"role": "user", "content": "x" * message_size},),
+        grade=TrialGrade(
+            rubric_sha256=sha256_json(rubric), results={c["check_id"]: True for c in checks}
+        ),
+    )
+    row = execute_trial(trial, task, executor)
+    assert row.status == "error" and row.error_code == "trial_evidence_limit"
+    assert row.reward is None and row.cost_usd == 0.25 and not row.messages and not row.verdicts
+    assert RecordedRollout.model_validate_json(row.model_dump_json()) == row
+    executor.run.return_value = executor.run.return_value.model_copy(update={"reward": 0})
+    with pytest.raises(ValueError, match="reward differs"):
+        execute_trial(trial, task, executor)
