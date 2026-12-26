@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 
-from exp.common.models.catalog_prices import GatewayTokenPrices
+from exp.common.models.catalog_prices import GatewayLongContextTier, GatewayTokenPrices
 from exp.common.models.gateway_catalog import (
     ExactModelDeployment,
     read_pinned_normalized_snapshot,
@@ -31,15 +31,12 @@ class _ReadOnlyAliases(GatewayManagement):
             return tuple(connection.execute(query, values))
 
 
-def _text_rates(prices: GatewayTokenPrices, context: int) -> tuple[float, float]:
-    """Require complete ordinary tariffs and include higher long-context input/output rates."""
-    if not schedule_prices_complete(prices, maximum_input_tokens=context):
-        raise ValueError(
-            "Incomplete gateway token pricing. Configure all text rates or provide "
-            "explicit gateway revision and upper-bound prices."
-        )
-    cards = [prices]
+def _input_rate(prices: GatewayTokenPrices, context: int) -> float:
+    """Bound ordinary, cache and applicable long-context input charges."""
+    cards: list[GatewayTokenPrices | GatewayLongContextTier] = [prices]
     if prices.long_context and prices.long_context.input_threshold_tokens <= context:
+        if prices.long_context.input_nano_usd_per_million_tokens is None:
+            raise ValueError("Configure long-context input pricing or pin an upper bound.")
         cards.append(prices.long_context)
     inputs = max(
         rate
@@ -53,6 +50,19 @@ def _text_rates(prices: GatewayTokenPrices, context: int) -> tuple[float, float]
         )
         if rate is not None
     )
+    return inputs / 1e9
+
+
+def _text_rates(prices: GatewayTokenPrices, context: int) -> tuple[float, float]:
+    """Require complete ordinary tariffs and include higher long-context input/output rates."""
+    if not schedule_prices_complete(prices, maximum_input_tokens=context):
+        raise ValueError(
+            "Incomplete gateway token pricing. Configure all text rates or provide "
+            "explicit gateway revision and upper-bound prices."
+        )
+    cards: list[GatewayTokenPrices | GatewayLongContextTier] = [prices]
+    if prices.long_context and prices.long_context.input_threshold_tokens <= context:
+        cards.append(prices.long_context)
     outputs = max(
         rate
         for card in cards
@@ -62,7 +72,7 @@ def _text_rates(prices: GatewayTokenPrices, context: int) -> tuple[float, float]
         )
         if rate is not None
     )
-    return inputs / 1e9, outputs / 1e9
+    return _input_rate(prices, context), outputs / 1e9
 
 
 def _pin(revision: str, deployment: ExactModelDeployment, kind: ModelKind) -> GatewayModel:
@@ -76,7 +86,7 @@ def _pin(revision: str, deployment: ExactModelDeployment, kind: ModelKind) -> Ga
     if kind == "embedding":
         if not caps.supports_embeddings or prices.input_nano_usd_per_million_tokens is None:
             raise ValueError("Select an embedding alias with explicit input pricing.")
-        inputs = prices.input_nano_usd_per_million_tokens / 1e9
+        inputs = _input_rate(prices, context)
         outputs = 0.0
         output_limit = 0
     elif kind == "decision":
@@ -87,7 +97,7 @@ def _pin(revision: str, deployment: ExactModelDeployment, kind: ModelKind) -> Ga
             or prices.output_nano_usd_per_million_tokens != 0
         ):
             raise ValueError("Configure SystemOne input pricing and a zero output rate.")
-        inputs = prices.input_nano_usd_per_million_tokens / 1e9
+        inputs = _input_rate(prices, context)
         outputs = 0.0
         output_limit = DecisionRequest(
             state="", questions={"q": NoulQuestion(instructions="Is the condition met?")}

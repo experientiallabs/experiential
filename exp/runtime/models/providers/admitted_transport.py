@@ -109,6 +109,28 @@ def require_admitted_transport(catalog: ModelCatalog, alias: str, *, consumer: s
         )
 
 
+def _recorded_input(payload: JsonObject) -> JsonObject:
+    """Use the existing schema validator for a named chat response contract.
+
+    Only the validation view changes. The response schema shares the named
+    function parameter rules for labels, credential literals and nested values.
+    """
+    output = payload.get("response_format")
+    if not isinstance(output, dict) or output.get("type") != "json_schema":
+        return payload
+    definition = output.get("json_schema")
+    if (
+        not isinstance(definition, dict)
+        or not isinstance(definition.get("name"), str)
+        or not isinstance(definition.get("schema"), dict)
+        or definition.keys() - {"name", "description", "strict", "schema"}
+    ):
+        return payload
+    view = definition.copy()
+    view["parameters"] = view.pop("schema")
+    return {**payload, "response_format": {**output, "json_schema": view}}
+
+
 class RejectedProviderResponse(ArtifactStoreError):
     """A billed, completed response was discarded with a durable hash-only receipt."""
 
@@ -236,7 +258,11 @@ class AdmittedJsonTransport(JsonHttpTransport):
         if self._recorded_gateway_input and payload is not None:
             if urlsplit(url).path not in ("/v1/chat/completions", "/v1/systemone"):
                 raise ValueError("Use recorded input only on gateway chat or SystemOne routes.")
-            validate_recorded_request(payload)
+            validate_recorded_request(
+                _recorded_input(payload)
+                if urlsplit(url).path == "/v1/chat/completions"
+                else payload
+            )
             retained = None
         else:
             retained = _retained_request(url, payload)
