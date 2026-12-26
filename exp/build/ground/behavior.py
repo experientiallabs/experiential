@@ -324,7 +324,6 @@ def _profile_counts(
     return {
         key: Counter({p: n for p, n in forms.items() if len(support[key, p]) >= 3})
         for key, forms in counts.items()
-        if len(forms) > 1
     }
 
 

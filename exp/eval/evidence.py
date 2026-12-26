@@ -22,6 +22,9 @@ from exp.eval.contracts import StopReason
 from exp.eval.export import RolloutArtifact
 
 type Identifier = Annotated[str, StringConstraints(pattern=r"^\S(?:.*\S)?$", max_length=512)]
+# Check names are rubric text. The enclosing file and record limits bound
+# their size independently of the identifiers used to address rollouts.
+type CheckText = Annotated[str, StringConstraints(pattern=r"(?s)^\S(?:.*\S)?$")]
 type Money = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
 type Reward = Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)]
 type EvidenceKind = Literal["answer", "messages", "tools", "state"]
@@ -98,7 +101,7 @@ class Verdicts(ContractModel):
         overall: Required for a score if all checks are supporting.
     """
 
-    checks: dict[Identifier, Finding] = Field(min_length=1, max_length=256)
+    checks: dict[CheckText, Finding] = Field(min_length=1)
     overall: StrictBool | None = None
 
 
