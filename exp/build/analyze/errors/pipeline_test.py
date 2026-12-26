@@ -135,3 +135,17 @@ def test_no_dispatch_when_a_whole_judgment_is_impossible(mode: str) -> None:
             "no_response": "no_response",
         }[mode]
     )
+
+
+def test_action_window_capacity_reports_context_limit_without_dispatch() -> None:
+    """The request fits after substitution but even the smallest action cannot fit."""
+    corpus = recording(40000)
+    engine = actor()
+    engine.turns._tokens = 1
+
+    def reject(role: str, packet: Packet, questions: dict[str, str], pending: str | None) -> None:
+        """Do not request a model decision for a plan that cannot fit."""
+        pytest.fail(role)
+
+    out = engine.assess(corpus, corpus.evidence.requests[0], reject)
+    assert out.abstention == "context_limit" and not out.turns and out.request is None

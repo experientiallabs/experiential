@@ -106,30 +106,27 @@ class Window:
         return Packet(data, sha256_json([self._bank, data]), shortened)
 
     def fit_action(self, data: JsonObject) -> Packet | None:
-        """Bound one selected action. Request timelines never use field clipping."""
-        try:
-            if packet := self.intact(data):
-                return packet
-            best = _clip_fields(data, 0)
-            if not self.fits(best):
-                return None
-            lo, hi = 0, min(MAX_DECISION_INPUT_BYTES, 8 * self._tokens)
-            while lo < hi:
-                limit = (lo + hi + 1) // 2
-                candidate = _clip_fields(data, limit)
-                if self.fits(candidate):
-                    lo = limit
-                    best = candidate
-                else:
-                    hi = limit - 1
-            cleaned, changes = redact_recorded_json(best)
-            if not isinstance(cleaned, dict):
-                return None
-            if changes:
-                cleaned["redacted"] = True
-            return self.intact(cleaned, shortened=True)
-        except (ValueError, RecursionError, OverflowError):
+        """Return None for exhausted capacity and propagate unsafe evidence to the planner."""
+        if packet := self.intact(data):
+            return packet
+        best = _clip_fields(data, 0)
+        if not self.fits(best):
             return None
+        lo, hi = 0, min(MAX_DECISION_INPUT_BYTES, 8 * self._tokens)
+        while lo < hi:
+            limit = (lo + hi + 1) // 2
+            candidate = _clip_fields(data, limit)
+            if self.fits(candidate):
+                lo = limit
+                best = candidate
+            else:
+                hi = limit - 1
+        cleaned, changes = redact_recorded_json(best)
+        if not isinstance(cleaned, dict):
+            raise ValueError("Invalid action evidence. Check the recorded input.")
+        if changes:
+            cleaned["redacted"] = True
+        return self.intact(cleaned, shortened=True)
 
 
 def reference_excerpt(value: JsonValue) -> JsonValue:
