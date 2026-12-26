@@ -72,3 +72,25 @@ def test_deferred_recording_does_not_claim_another_familys_input() -> None:
         ordered([a, shared, last, peer], seed=9, labels={}, ranks={}, unusable=set(), limit=2)
     )
     assert draw == [a, last, peer]
+
+
+def test_unusable_duplicate_cannot_suppress_a_complete_recording() -> None:
+    """Prefer the admissible recording even if an unusable peer ranks first."""
+    valid = candidate(1)
+    invalid = valid.model_copy(update={"request_id": "invalid"})
+    for labels, ranks in [
+        ({}, {"invalid": 1.0, valid.request_id: 0.5}),
+        ({"invalid": ("a",), valid.request_id: ("b",)}, {}),
+        ({}, {}),
+    ]:
+        for seed in range(5):
+            draw = ordered(
+                [invalid, valid],
+                seed=seed,
+                labels=labels,
+                ranks=ranks,
+                unusable={"invalid"},
+                limit=1,
+            )
+            assert list(draw) == [valid]
+    assert list(ordered([invalid], seed=0, labels={}, ranks={}, unusable={"invalid"})) == [invalid]

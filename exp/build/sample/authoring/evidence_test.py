@@ -122,3 +122,20 @@ def test_sql_read_cannot_establish_initial_state_after_a_write() -> None:
             ),
         )
         assert not collect(member, {member.request_id: row}, {"execute_sql"}).assets
+
+
+def test_verification_quarantines_parallel_and_later_session_reads() -> None:
+    """A later access grant cannot establish visibility at the initiating cutoff."""
+    c = candidate(1)
+    row = source(
+        (1, action(1, "read_file", {"path": "public"}, "before")),
+        (2, action(2, "read_file", {"path": "concurrent"}, "ambiguous")),
+        (2, action(3, "check_identity_factor", {"id": "acct"}, "verified")),
+        (3, action(4, "read_file", {"path": "private"}, "after")),
+        (4, action(5, "reply_to_customer", {}, '{"customer_reply":"restricted"}')),
+    )
+    inventory = collect(
+        c, {c.request_id: row}, {"read_file", "check_identity_factor", "reply_to_customer"}
+    )
+    assert list(inventory.payloads.values()) == ["before"] and not inventory.witnesses
+    assert "read_file" in str(inventory.history) and "restricted" not in str(inventory.history)

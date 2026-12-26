@@ -322,14 +322,10 @@ def _equal_argument(left: Json, right: Json) -> bool:
 
 
 def _same_lookup(recorded: Record, requested: Record) -> bool:
-    """Match compatible views of a nonempty lookup without equating different filters."""
+    """Match compatible views of a lookup without equating different filters."""
     left = recorded.keys() - _VIEW_OPTIONS
     right = requested.keys() - _VIEW_OPTIONS
-    return (
-        bool(left)
-        and left == right
-        and all(_equal_argument(recorded[key], requested[key]) for key in left)
-    )
+    return left == right and all(_equal_argument(recorded[key], requested[key]) for key in left)
 
 
 class Episode:
