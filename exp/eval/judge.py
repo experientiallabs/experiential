@@ -22,6 +22,7 @@ from exp.common.core.artifacts import (
     sha256_json,
 )
 from exp.eval.evidence import (
+    CheckText,
     EvidenceKind,
     Finding,
     Identifier,
@@ -85,9 +86,9 @@ class Check(ContractModel):
         requires: Additional evidence that must be present before evaluation.
     """
 
-    check_id: Identifier
-    label: Identifier
-    question: str = Field(min_length=1, max_length=16384)
+    check_id: CheckText
+    label: CheckText
+    question: str = Field(min_length=1)
     role: Literal["deciding", "supporting"] = "deciding"
     weight: int = Field(default=1, ge=0, le=100, strict=True)
     critical: StrictBool = False
@@ -116,7 +117,7 @@ class JudgeRubric(ContractModel):
         task_revision: Optional exact version for the named task.
     """
 
-    checks: tuple[Check, ...] = Field(min_length=1, max_length=256)
+    checks: tuple[Check, ...] = Field(min_length=1)
     instructions: str | None = None
     reference: JsonObject | str | None = Field(default=None, repr=False)
     task_id: Identifier | None = None

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -308,8 +308,14 @@ class OperationSpec(ContractModel):
             return "observed"
         return "failure_only" if self.failures else "unobserved"
 
-    def guide(self, visible: dict[str, str]) -> JsonObject:
-        """Expose response structure and links only to other visible operations."""
+    def guide(self, visible: Mapping[str, str | list[str]]) -> JsonObject:
+        """Expose response structure and the granted names of linked operations."""
+
+        def granted(producer: str) -> list[str]:
+            """Expand a named producer or its distinct visible aliases in stable order."""
+            names = visible.get(producer, [])
+            return [names] if isinstance(names, str) else sorted(set(names))
+
         return {
             "evidence": self.status,
             "independent_groups": self.groups,
@@ -320,13 +326,13 @@ class OperationSpec(ContractModel):
             "responses": [p.template() for p in self.patterns],
             "observed_value_reuse": [
                 {
-                    "from_tool": visible[link.producer],
+                    "from_tool": name,
                     "result": link.output_field,
                     "argument": link.input_field,
                     "groups": link.groups,
                 }
                 for link in self.links
-                if link.producer in visible
+                for name in granted(link.producer)
             ],
         }
 
@@ -416,7 +422,9 @@ class GroundedEnvironment(ContractModel):
     def guides_for(self, tools: tuple[JsonObject, ...]) -> dict[str, JsonObject]:
         """Limit each private task index to the operations granted to this actor."""
         selected = self.operations_for(tools)
-        visible = {op.operation_id: name for name, op in selected.items()}
+        visible: dict[str, list[str]] = {}
+        for name, op in selected.items():
+            visible.setdefault(op.operation_id, []).append(name)
         return {name: op.guide(visible) for name, op in selected.items()}
 
 
