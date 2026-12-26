@@ -25,6 +25,21 @@ def _call_declaration(value: JsonValue) -> JsonValue:
     return {**value, "function": normalized}
 
 
+def _content_part(part: JsonValue) -> JsonValue:
+    """Normalize GenAI text in either content array without dropping annotations."""
+    if (
+        not isinstance(part, dict)
+        or part.get("type") != "text"
+        or not isinstance(part.get("content"), str)
+    ):
+        return part
+    if "text" in part and part["text"] != part["content"]:
+        raise ValueError("Conflicting GenAI text declarations")
+    item = part.copy()
+    item["text"] = item.pop("content")
+    return item
+
+
 def _message(message: JsonObject) -> JsonObject:
     """Preserve the ordered content of a message while exposing explicit text and calls."""
     parts = message.get("parts")
@@ -35,12 +50,6 @@ def _message(message: JsonObject) -> JsonObject:
     calls: list[JsonValue] = []
     for part in parts:
         if (
-            isinstance(part, dict)
-            and part.get("type") == "text"
-            and isinstance(part.get("content"), str)
-        ):
-            content.append({"type": "text", "text": part["content"]})
-        elif (
             isinstance(part, dict)
             and part.get("type") == "tool_call"
             and message.get("role") == "assistant"
@@ -62,7 +71,7 @@ def _message(message: JsonObject) -> JsonObject:
             if result.get("content") is None:
                 result["content"] = part.get("response")
         else:
-            content.append(part)
+            content.append(_content_part(part))
     if calls:
         supplied = result.get("tool_calls")
         if supplied is None or supplied == []:
@@ -72,6 +81,9 @@ def _message(message: JsonObject) -> JsonObject:
         ]:
             raise ValueError("Conflicting tool call declarations")
     existing = result.get("content")
+    if isinstance(existing, list):
+        existing = [_content_part(v) for v in existing]
+        result["content"] = existing
     if existing is not None:
         if not content:
             return result
@@ -79,11 +91,14 @@ def _message(message: JsonObject) -> JsonObject:
             existing = [{"type": "text", "text": existing}]
         prefix = existing if isinstance(existing, list) else [existing]
         # Some exporters repeat the leading content in the ordered parts.
+        if prefix[: len(content)] == content:
+            return result
         if content[: len(prefix)] != prefix:
             content = [*prefix, *content]
     if (
         len(content) == 1
         and isinstance(content[0], dict)
+        and content[0].keys() == {"type", "text"}
         and content[0].get("type") == "text"
         and isinstance(content[0].get("text"), str)
     ):

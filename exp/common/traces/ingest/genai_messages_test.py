@@ -270,3 +270,39 @@ def test_equivalent_tool_call_arguments_may_use_different_encodings() -> None:
     assert trace.spans[0].attributes["gen_ai.tool.call.arguments"] == '{"city": "Oslo"}'
     first["arguments"] = '{"city":"Paris"}'
     assert _normalize(row).issues
+
+
+def test_mixed_list_content_uses_the_same_text_projection_as_parts() -> None:
+    """Repeated leading text is visible once and metadata survives normalization."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    leading: JsonObject = {"type": "text", "content": "Weather", "label": "user"}
+    more: JsonObject = {"type": "text", "content": "today"}
+    attrs["gen_ai.input.messages"] = [
+        {"role": "user", "content": [leading], "parts": [leading, more]},
+        {"role": "user", "content": [leading, more], "parts": [leading]},
+    ]
+    (trace,) = _normalize(row).traces
+    expected: JsonObject = {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Weather", "label": "user"},
+            {"type": "text", "text": "today"},
+        ],
+    }
+    assert trace.spans[0].attributes["gen_ai.input.messages"] == [expected, expected]
+
+
+def test_message_with_only_action_parts_still_projects_list_content() -> None:
+    """An explicit list can supply the sole text alongside assistant calls."""
+    row = _model()
+    attrs = row["attributes"]
+    assert isinstance(attrs, dict)
+    output = attrs["gen_ai.output.messages"]
+    assert isinstance(output, list) and isinstance(output[0], dict)
+    output[0]["content"] = [{"type": "text", "content": "Looking up weather."}]
+    (trace,) = _normalize(row).traces
+    messages = trace.spans[0].attributes["gen_ai.output.messages"]
+    assert isinstance(messages, list) and isinstance(messages[0], dict)
+    assert messages[0]["content"] == [{"type": "text", "text": "Looking up weather."}]
