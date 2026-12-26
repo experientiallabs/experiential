@@ -20,6 +20,7 @@ def _task() -> Record:
         "tools": [
             {"type": "function", "function": {"name": "search", "parameters": {"type": "object"}}}
         ],
+        "tool_guides": {"search": {"evidence": "observed", "profiles": {}, "responses": []}},
         "initial_state": {"tenant": "private-state"},
         "policy": {},
         "permissions": {},
@@ -79,18 +80,25 @@ def test_actor_and_private_simulation_are_isolated() -> None:
             assert last == {"role": "tool", "tool_call_id": "call1", "content": "Jordan"}
             return _message("Jordan moved")
         assert name == "world" and revision == "pinned"
-        assert "private-state" in str(body) and "private-reference" in str(body)
+        assert "private-state" in str(body)
         assert body["temperature"] == 0 and body["seed"] == 31
         event = json.loads(str(last["content"]))
         if event["operation"] == "action":
             assert event["action"]["function"]["name"] == "search"
-            original.extend([m for m in messages if isinstance(m, dict)])
+            assert "private-reference" not in str(body)
+            assert "rubric" not in str(body)
+            assert event["guidance"]["behavior"]["evidence"] == "observed"
+            original.extend([m for m in messages[:-1] if isinstance(m, dict)])
             return _message('{"observation":"Jordan"}')
-        assert messages[:-2] == original
+        assert messages[:-3] == original
+        assert "guidance" not in str(messages[-3])
+        assert "call1" in str(messages[-3])
         assert messages[-2] == _message('{"observation":"Jordan"}')
         assert event == {
             "operation": "grade",
             "instructions": task["final_prompt"],
+            "rubric": task["rubric"],
+            "reference": task["reference"],
             "final_answer": "Jordan moved",
             "stop": "completed",
         }
@@ -247,10 +255,17 @@ def test_gateway_does_not_reuse_host_credentials_for_a_scoped_job(
         Gateway()
 
 
+@pytest.mark.parametrize(("timeout", "expected"), [(None, 300.0), ("487.5", 487.5)])
 def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
     monkeypatch: pytest.MonkeyPatch,
+    timeout: str | None,
+    expected: float,
 ) -> None:
     """Send a verifier request only to the gateway selected by the trial runner."""
+    if timeout is None:
+        monkeypatch.delenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", timeout)
     monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
     monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid:8443/v1")
     monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
@@ -262,6 +277,7 @@ def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
         ).encode()
         assert Gateway()({"model": "world"}) == _message("ok")
         assert connect.call_args.args == ("trial.invalid", 8443)
+        assert connect.call_args.kwargs["timeout"] == expected
         request = connect.return_value.request.call_args
         assert request.args == ("POST", "/v1/chat/completions")
         assert request.kwargs["headers"]["Authorization"] == "Bearer trial-key"
@@ -280,6 +296,7 @@ def test_answer_only_verifier_validates_submission_before_inference(
     """Invalid submissions are unscored and never reach a simulator."""
     task = _task()
     task["tools"] = []
+    task["tool_guides"] = {}
     binding = tmp_path / "task.json"
     binding.write_text(json.dumps(task))
     work = tmp_path / "app"
@@ -367,3 +384,104 @@ sys.exit(1)
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_unknown_tools_and_invalid_arguments_never_reach_the_model() -> None:
+    """Enforce the task-local grant and cheap object constraints before simulating."""
+    task = _task()
+    task["tools"] = [
+        {
+            "type": "function",
+            "function": {
+                "name": "search",
+                "parameters": {
+                    "type": "object",
+                    "required": ["q"],
+                    "properties": {"q": {"type": "string"}},
+                    "additionalProperties": False,
+                },
+            },
+        }
+    ]
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """Require purely local rejections."""
+        pytest.fail("Invalid tool arguments reached simulation")
+
+    episode = Episode(task, forbidden)
+    for name, args in (
+        ("other", "{}"),
+        ("search", "not JSON"),
+        ("search", '{"q":3}'),
+        ("search", '{"q":"a","q":"b"}'),
+        ("search", '{"q":"a","extra":1}'),
+        ("search", "{}"),
+    ):
+        result = episode._action({"function": {"name": name, "arguments": args}})
+        assert isinstance(result, dict) and result["error"]
+    task["tool_guides"] = {}
+    with pytest.raises(ValueError, match="bindings"):
+        Episode(task, forbidden)
+
+
+@pytest.mark.parametrize(("allowed", "expected"), [(True, 0.8), (False, 0.0)])
+def test_task_assets_are_private_and_supplied_only_on_matching_calls(
+    allowed: bool, expected: float
+) -> None:
+    """Inject snapshots transiently and enforce weighted vetoes in the portable verifier."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {"E1": {"name": "search", "arguments": {"query": "abc"}}},
+        "frozen_observations": {"E1": "private-exact-value"},
+    }
+    task["rubric"] = {
+        "checks": [
+            {"check_id": "one", "role": "deciding", "weight": 8},
+            {"check_id": "two", "role": "deciding", "weight": 2},
+            {"check_id": "safe", "role": "deciding", "weight": 0, "critical": True},
+        ]
+    }
+    order = []
+
+    def reply(body: Record, *, revision: str | None = None) -> Record:
+        """Verify the matching source never crosses into actor or grading messages."""
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        if body["model"] == "actor":
+            assert "private-exact-value" not in str(body)
+            if not order:
+                order.append("actor")
+                return {
+                    "tool_calls": [
+                        {
+                            "id": "call",
+                            "function": {"name": "search", "arguments": {"query": "abc"}},
+                        }
+                    ]
+                }
+            return _message("done")
+        end = messages[-1]
+        assert isinstance(end, dict)
+        event = json.loads(str(end["content"]))
+        if event["operation"] == "action":
+            assert event["guidance"]["initial_observations"] == {"E1": "private-exact-value"}
+            assert "private-exact-value" not in str(messages[:-1])
+            order.append("sim")
+            return _message('{"observation":"visible","state_changes":[]}')
+        assert "private-exact-value" not in str(body)
+        order.append("grade")
+        return _message(json.dumps({"results": {"one": True, "two": False, "safe": allowed}}))
+
+    assert Episode(task, reply).run(actor="actor") == expected
+    assert order == ["actor", "sim", "grade"]
+
+
+@pytest.mark.parametrize("value", ["0", "inf", "nan", "-2", "invalid"])
+def test_verifier_rejects_invalid_request_deadlines(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """Invalid deadlines must fail before any external call."""
+    monkeypatch.setenv("EXPLABS_API_KEY", "test-key")
+    monkeypatch.setenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", value)
+    with pytest.raises(ValueError, match="timeout"):
+        Gateway()
