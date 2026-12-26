@@ -294,6 +294,7 @@ def test_reused_chat_id_keeps_distinct_replies_in_the_same_source(tmp_path: Path
     with ExitStack() as stack:
         collection = prepare_collection(
             PrepareInput(path=path, source="chat-json"),
+            redaction=RedactionPolicy(),
             policy="test",
             transformations=(),
             stack=stack,

@@ -206,6 +206,8 @@ def dispatch_workflow(
     traces: list[Path] | None = None,
     source: list[str] | None = None,
     source_id: list[str] | None = None,
+    identity: str | None = None,
+    import_id: str | None = None,
     identity_namespace: str | None = None,
     redaction: str | None = None,
     redact: list[str] | None = None,
@@ -283,9 +285,11 @@ def dispatch_workflow(
                     identity_namespace,
                     redaction,
                     redact or [],
+                    identity=identity,
+                    import_id=import_id,
                 )
                 if checkpoint and source_input:
-                    raise ValueError("Choose --input or --traces, not both.")
+                    raise ValueError("Choose --input or a preparation source, not both.")
                 owner = stage.prerequisite.value if stage and stage.prerequisite else "build"
                 upstream = checkpoint_reference(store, checkpoint, owner) if checkpoint else None
                 settings = _configuration(

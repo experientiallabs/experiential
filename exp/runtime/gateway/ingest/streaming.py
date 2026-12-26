@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -67,23 +67,48 @@ def normalized_gateway_capture(path: Path, *, identity_id: str) -> Iterator[Norm
         Private normalized evidence for validation, publication, and scenario building.
     """
     with normalization_workspace("chat-json") as normalized:
-        _stage_gateway(normalized, path, identity_id)
+        stage_gateway_capture(normalized, path, identity_id=identity_id)
         yield normalized
 
 
-def _stage_gateway(normalized: NormalizedSource, path: Path, identity_id: str) -> None:
-    """Copy one retained capture snapshot before normalization or shared writes begin."""
+def stage_gateway_capture(
+    normalized: NormalizedSource,
+    path: Path,
+    *,
+    identity_id: str,
+    on_record: Callable[[str, bytes], None] | None = None,
+    content_identity: bool = False,
+) -> int:
+    """Normalize a scoped capture snapshot before any shared writes.
+
+    Args:
+        normalized: Private chat normalization workspace owned by the caller.
+        path: Existing local capture database.
+        identity_id: Exact authenticated user scope.
+        on_record: Observe each exchange ID and canonical bytes, including exclusions.
+        content_identity: Use a digest in place of the user ID in source labels.
+
+    Returns:
+        Byte size of the scoped exchange array covered by the source digest.
+    """
+    if normalized.source_format != "chat-json":
+        raise ValueError("Use a chat-json workspace for gateway captures.")
     normalized.database.execute(
         "CREATE TABLE captured(sequence INTEGER PRIMARY KEY,response_id TEXT UNIQUE,payload TEXT)"
     )
     scope = LocalCaptureScope(user_id=identity_id, application_id=GATEWAY_CAPTURE_APPLICATION)
     digest = hashlib.sha256(b"[")
     count = 0
+    size = 2
     with closing(LocalCaptureStore(path, scope).iter_snapshot()) as rows:
         for row in rows:
             if count:
                 digest.update(b",")
-            digest.update(canonical_json_bytes(row.experience))
+            payload = canonical_json_bytes(row.experience)
+            size += len(payload) + int(count > 0)
+            digest.update(payload)
+            if on_record is not None:
+                on_record(row.experience.experience_id, payload)
             normalized.database.execute(
                 "INSERT INTO captured VALUES (?,?,?)",
                 (row.sequence, row.experience.response_id, row.experience.model_dump_json()),
@@ -91,7 +116,11 @@ def _stage_gateway(normalized: NormalizedSource, path: Path, identity_id: str) -
             count += 1
     digest.update(b"]")
     normalized.source = SourceIdentity(
-        kind="production", source_id=f"gateway:{identity_id}", sha256=digest.hexdigest()
+        kind="production",
+        source_id=f"gateway:sha256:{digest.hexdigest()}"
+        if content_identity
+        else f"gateway:{identity_id}",
+        sha256=digest.hexdigest(),
     )
     responses = _CapturedResponses(normalized.database)
     for (payload,) in normalized.database.execute("SELECT payload FROM captured ORDER BY sequence"):
@@ -107,6 +136,7 @@ def _stage_gateway(normalized: NormalizedSource, path: Path, identity_id: str) -
                 )
             )
     normalized.finish(transform=measured_trace)
+    return size
 
 
 class _CapturedResponses(Mapping[str, CapturedExchange]):

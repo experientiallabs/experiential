@@ -6,6 +6,8 @@ import typer
 
 from exp.cli.build.options import (
     DRY_RUN,
+    IDENTITY,
+    IMPORT_ID,
     NAMESPACE,
     PROJECT,
     REDACT,
@@ -31,6 +33,8 @@ def prepare(
     dry_run: bool = DRY_RUN,
     traces: list[Path] | None = TRACES,
     source: list[str] | None = SOURCE,
+    identity: str | None = IDENTITY,
+    import_id: str | None = IMPORT_ID,
     source_id: list[str] | None = SOURCE_ID,
     identity_namespace: str | None = NAMESPACE,
     redaction: str | None = REDACTION,
@@ -39,7 +43,7 @@ def prepare(
     bundle_out: Path | None = _BUNDLE_OUT,
     restore: Path | None = _RESTORE,
 ) -> None:
-    """Preprocess and clean traces, preserving provenance and exclusions."""
+    """Prepare local exports, retained gateway traffic or a saved project import."""
     from exp.cli.build.execute import dispatch
 
     dispatch(
@@ -48,6 +52,8 @@ def prepare(
         dry_run=dry_run,
         traces=traces,
         source=source,
+        identity=identity,
+        import_id=import_id,
         source_id=source_id,
         identity_namespace=identity_namespace,
         redaction=redaction,

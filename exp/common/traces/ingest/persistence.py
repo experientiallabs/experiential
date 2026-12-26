@@ -87,13 +87,24 @@ def persist_normalized_import(
 def read_ingested_traces(root: Path, import_id: str) -> TraceNormalizationResult:
     """Load an exact stored import for later task construction without reading its source again."""
     stored = SQLiteTraceStore(trace_database_path(root)).read_import(import_id)
-    if stored.metadata.get("schema_version") != 1:
-        raise ValueError(
-            "unsupported normalized import metadata; use a matching Experiential release"
-        )
+    issues, identities = import_metadata(stored.metadata)
     return TraceNormalizationResult(
         traces=stored.traces,
-        issues=_ISSUES.validate_python(stored.metadata["issues"]),
-        identity_evidence=_IDENTITY.validate_python(stored.metadata["identity_evidence"]),
+        issues=issues,
+        identity_evidence=identities,
         source=stored.source,
+    )
+
+
+def import_metadata(
+    metadata: JsonObject,
+) -> tuple[tuple[TraceNormalizationIssue, ...], tuple[TraceModelIdentityEvidence, ...] | None]:
+    """Decode a canonical import's diagnostics and model provenance for either reader."""
+    if (
+        metadata.get("schema_version") != 1
+        or not {"issues", "identity_evidence"} <= metadata.keys()
+    ):
+        raise ValueError("Invalid normalized import metadata. Restore a verified import.")
+    return _ISSUES.validate_python(metadata["issues"]), _IDENTITY.validate_python(
+        metadata["identity_evidence"]
     )

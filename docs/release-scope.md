@@ -21,7 +21,8 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   opens the default gateway home screen.
 - `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   `prepare PROJECT --traces FILE --source FORMAT` deterministically normalizes and redacts
-  local canonical source exports without provider calls. Dry-run parses locally, quotes $0,
+  local exports without provider calls. Prepare and Run also accept retained gateway
+  captures with an explicit identity or an existing project import by ID. Dry-run quotes $0 for Prepare,
   and creates no durable state. Labeled exports form one corpus containing source mappings,
   requests including unanswered prompts, model inputs and outcomes, tool evidence,
   leakage groups and quality reports. Personal identifier detection is heuristic.

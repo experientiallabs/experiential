@@ -1,6 +1,6 @@
 """Provider-free preparation and verification of one immutable evidence collection.
 
-Use PrepareInput with one primary export and any additional labeled sources.
+Select labeled exports, one scoped gateway snapshot or a saved project import.
 Preview with plan_prepare, then pass the returned preview to execute_prepare.
 The returned checkpoint pins both the canonical import and the request index.
 """
@@ -13,10 +13,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import ClassVar
 
-from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
+from exp.build.base.checkpoints import (
+    CHECKPOINT_PATH,
+    CHECKPOINT_TYPE,
+    load_checkpoint,
+    load_checkpoint_marker,
+)
 from exp.build.base.contracts import BuildStage, StageCheckpoint, StagePlan
-from exp.build.prepare.collection import prepare_collection, source_digest
+from exp.build.prepare.collection import prepare_collection
 from exp.build.prepare.contracts import (
+    PreparationInput,
     PreparedCorpus,
     PrepareInput,
     PreparePlan,
@@ -25,6 +31,8 @@ from exp.build.prepare.contracts import (
 )
 from exp.build.prepare.evidence_io import decode_evidence, encode_evidence
 from exp.build.prepare.evidence_records import EvidenceTrace, PreparedEvidence
+from exp.build.prepare.redaction import RedactionPolicy
+from exp.build.prepare.sources import resolve_source, source_digest
 from exp.common.core.artifacts import (
     ArtifactInput,
     JsonObject,
@@ -34,11 +42,11 @@ from exp.common.core.artifacts import (
     sha256_bytes,
     stable_id,
 )
-from exp.common.project import ProjectConfig, ProjectStore, artifact_input
+from exp.common.project import ProjectConfig, ProjectPaths, ProjectStore, artifact_input
 from exp.common.release_revision import installed_execution_revision
 from exp.common.traces import Trace
 from exp.common.traces.ingest.preparation import PREPARATION_POLICY
-from exp.common.traces.sqlite import SQLiteTraceStore, TraceImportEvidence
+from exp.common.traces.sqlite import SQLiteTraceStore, TraceImportEvidence, TraceImportHeader
 from exp.common.traces.sqlite_import import PreparedImport
 from exp.common.traces.sqlite_schema import trace_database_path
 
@@ -94,11 +102,59 @@ def _output_id(
     )
 
 
-def _prepare(inputs: PrepareInput, stack: ExitStack) -> _Prepared:
-    """Compute the exact source, import and artifact identities before any durable write."""
-    data = prepare_collection(
-        inputs, policy=PREPARATION_POLICY, transformations=_TRANSFORMATIONS, stack=stack
+def _saved_import(
+    store: ProjectStore, header: TraceImportHeader, redaction: RedactionPolicy | None
+) -> PreparePreview:
+    """Resolve a sanitized import only through its verified, pre-redaction evidence graph."""
+    for key in store.artifacts.list_ids(artifact_type=CHECKPOINT_TYPE):
+        if not key.startswith("prepare-checkpoint-"):
+            continue
+        marker = store.artifacts.read(key)
+        if marker.manifest.source != header.source:
+            continue
+        reference = artifact_input(marker.manifest)
+        checkpoint = load_checkpoint_marker(store.artifacts, reference, stage=BuildStage.PREPARE)
+        identifier = checkpoint.output.artifact_id
+        stored = store.artifacts.read(identifier)
+        if stored.manifest.artifact_type != OUTPUT_TYPE or OUTPUT_PATH not in stored.payloads:
+            raise ValueError("Invalid preparation output. Restore the verified checkpoint.")
+        output = PreparedCorpus.model_validate_json(stored.payloads[OUTPUT_PATH])
+        if output.import_id != header.import_id:
+            continue
+        load_prepared_corpus(store, reference)
+        report = PrepareReport.model_validate_json(stored.payloads[REPORT_PATH])
+        if redaction is not None and redaction != report.redaction:
+            raise ValueError(
+                "This import is already prepared with another redaction policy. "
+                "Use its original settings or prepare the original source again."
+            )
+        return PreparePreview(
+            report=report,
+            output_id=identifier,
+            checkpoint=reference,
+            expected_saved_bytes=report.canonical_bytes
+            + sum(f.size_bytes for f in stored.manifest.files),
+        )
+    raise ValueError(
+        "This sanitized import needs its original Prepare checkpoint. "
+        "Restore the preparation bundle or select the original source."
     )
+
+
+def _prepare(
+    store: ProjectStore, inputs: PreparationInput, stack: ExitStack
+) -> _Prepared | PreparePreview:
+    """Compute the exact source, import and artifact identities before any durable write."""
+    with resolve_source(store, inputs) as resolved:
+        if isinstance(resolved, TraceImportHeader):
+            return _saved_import(store, resolved, inputs.redaction)
+        data = prepare_collection(
+            resolved,
+            redaction=inputs.redaction or RedactionPolicy(),
+            policy=PREPARATION_POLICY,
+            transformations=_TRANSFORMATIONS,
+            stack=stack,
+        )
     report = data.report
     files = {
         REPORT_PATH: canonical_json_bytes(report),
@@ -135,13 +191,15 @@ class _Session:
 
     Attributes:
         stack: Owns temporary resources even when another stage blocks preflight.
+        paths: Project scope of any selected database snapshot.
         inputs: Exact source and policy declarations selected for the build.
         prepared: Resolved import, released before any downstream stage starts.
     """
 
     stack: ExitStack
-    inputs: PrepareInput | None = None
-    prepared: _Prepared | None = None
+    paths: ProjectPaths | None = None
+    inputs: PreparationInput | None = None
+    prepared: _Prepared | PreparePreview | None = None
 
 
 _SESSION: ContextVar[_Session | None] = ContextVar("prepare_session", default=None)
@@ -159,25 +217,36 @@ def preparation_session() -> Iterator[None]:
 
 
 @contextmanager
-def _snapshot(inputs: PrepareInput, *, executing: bool) -> Iterator[_Prepared]:
-    """Reuse only a live spool whose source bytes, producer and policy still agree."""
+def _snapshot(
+    store: ProjectStore, inputs: PreparationInput, *, executing: bool
+) -> Iterator[_Prepared | PreparePreview]:
+    """Freeze database reads per build and verify mutable file inputs on reuse."""
     session = _SESSION.get()
     if session is None:
         with ExitStack() as stack:
-            yield _prepare(inputs, stack)
+            yield _prepare(store, inputs, stack)
         return
     if session.prepared is None:
+        session.paths = store.paths
         session.inputs = inputs
-        session.prepared = _prepare(inputs, session.stack)
+        session.prepared = _prepare(store, inputs, session.stack)
     else:
         previous = session.prepared
         if (
-            inputs != session.inputs
+            session.paths != store.paths
+            or inputs != session.inputs
             or previous.report.policy != PREPARATION_POLICY
-            or (previous.output and previous.output.code_revision != installed_execution_revision())
-            or any(
-                source_digest(item) != report.source_sha256
-                for item, report in zip(inputs.sources, previous.report.sources, strict=True)
+            or (
+                isinstance(previous, _Prepared)
+                and previous.output
+                and previous.output.code_revision != installed_execution_revision()
+            )
+            or (
+                isinstance(inputs, PrepareInput)
+                and any(
+                    source_digest(item) != report.source_sha256
+                    for item, report in zip(inputs.sources, previous.report.sources, strict=True)
+                )
             )
         ):
             phase = "after preview" if executing else "during preflight"
@@ -192,9 +261,11 @@ def _snapshot(inputs: PrepareInput, *, executing: bool) -> Iterator[_Prepared]:
             session.stack.close()
 
 
-def plan_prepare(store: ProjectStore, inputs: PrepareInput) -> PreparePreview:
+def plan_prepare(store: ProjectStore, inputs: PreparationInput) -> PreparePreview:
     """Parse locally and verify exact reuse without publishing artifacts or imports."""
-    with _snapshot(inputs, executing=False) as prepared:
+    with _snapshot(store, inputs, executing=False) as prepared:
+        if isinstance(prepared, PreparePreview):
+            return prepared
         size = sum(map(len, prepared.files.values())) + prepared.report.canonical_bytes
         if prepared.output is not None:
             size += len(canonical_json_bytes(prepared.output))
@@ -207,18 +278,22 @@ def plan_prepare(store: ProjectStore, inputs: PrepareInput) -> PreparePreview:
 
 
 def execute_prepare(
-    store: ProjectStore, inputs: PrepareInput, preview: PreparePreview
+    store: ProjectStore, inputs: PreparationInput, preview: PreparePreview
 ) -> ArtifactInput:
     """Recompute the preview, then publish import, artifact and completion marker in order.
 
     Unfinished writes do not constitute a checkpoint. A retry verifies and
     adopts any matching evidence that was already committed.
     """
-    with _snapshot(inputs, executing=True) as prepared:
+    with _snapshot(store, inputs, executing=True) as prepared:
         if prepared.output_id != preview.output_id:
             raise ValueError(
                 "prepare source or policy changed after preview; inspect a new dry run and retry"
             )
+        if isinstance(prepared, PreparePreview):
+            if prepared != preview or prepared.checkpoint is None:
+                raise ValueError("Saved preparation changed. Preview the selected import again.")
+            return prepared.checkpoint
         if prepared.output is None:
             raise ValueError(
                 "prepare has no accepted traces; fix the reported exclusions and export again"
@@ -459,15 +534,15 @@ def checkpoint_id(output_id: str) -> str:
 
 @dataclass(frozen=True)
 class PrepareStage:
-    """Executable provider-free preparation stage with explicit file selection.
+    """Provider-free preparation from one explicit input selection.
 
     Attributes:
-        prepare_input: Explicit source file and format; absence is an actionable blocker.
+        prepare_input: Selected file set, gateway snapshot or import receipt.
     """
 
     name: ClassVar[BuildStage] = BuildStage.PREPARE
     purpose: ClassVar[str] = "Clean and normalize traces"
-    prepare_input: PrepareInput | None = None
+    prepare_input: PreparationInput | None = None
 
     def plan(
         self,
@@ -484,8 +559,8 @@ class PrepareStage:
                 prerequisite=None,
                 estimated_cost_usd=0.0,
                 blockers=(
-                    "prepare requires --traces FILE and --source FORMAT; "
-                    "use exp build prepare --help",
+                    "prepare requires --traces FILE and --source FORMAT, "
+                    "--source gateway --identity ID, or --import-id ID",
                 ),
             )
         preview = plan_prepare(store, self.prepare_input)

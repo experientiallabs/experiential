@@ -24,7 +24,8 @@ exp run --root .exp
 
 The gateway stores local traffic in `.exp/gateway/traffic.db`. Python callers can import
 a specific identity's captures using [the gateway adapter](ingest.md#stored-evidence).
-The `exp build prepare` command takes an explicit JSON or JSONL export.
+Use `exp build prepare PROJECT --source gateway --identity ID` to prepare a
+[scoped snapshot](ingest.md#database-inputs) directly from the local database.
 
 Capture configuration, record contracts and the read-only store live under
 `exp/runtime/gateway/`; trace normalization remains in `exp/common/traces/ingest/`.

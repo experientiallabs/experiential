@@ -3,9 +3,17 @@
 import typer
 
 PROJECT = typer.Argument(..., metavar="PROJECT", help="Local project name.")
-TRACES = typer.Option(None, "--traces", help="Local UTF-8 JSON/JSONL export. Repeat per file.")
-SOURCE = typer.Option(
-    None, "--source", help="Format for each file in order, for example chat-json or otlp."
+TRACES = typer.Option(
+    None, "--traces", help="Local JSON/JSONL export (repeatable), or one gateway database."
+)
+SOURCE = typer.Option(None, "--source", help="Format per file, or gateway for retained traffic.")
+IDENTITY = typer.Option(
+    None,
+    "--identity",
+    help="Read retained traffic for this identity with --source gateway.",
+)
+IMPORT_ID = typer.Option(
+    None, "--import-id", help="Read a saved trace import associated with this project."
 )
 SOURCE_ID = typer.Option(
     None, "--source-id", help="Nonsecret label per file in order. Required for multiple files."
