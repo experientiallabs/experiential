@@ -66,6 +66,7 @@ class Window:
         }
         body = DecisionRequest(state={}, questions=bank).provider_body(alias)
         encoded = canonical_json_bytes(body)
+        self._decision_questions = bank
         self.questions = questions
         self._bank = sha256_json(questions)
         framing = model.tariff(len(bank)).input_framing_tokens
@@ -73,14 +74,15 @@ class Window:
         remaining = model.context_tokens - count_reservation_tokens(encoded.decode())
         self._tokens = remaining - reserve
         self._numeric_tokens = remaining - framing
-        self._bytes = MAX_DECISION_INPUT_BYTES - len(encoded) - 256
-        if self._tokens <= 0 or self._bytes <= 0:
+        if self._tokens <= 0:
             raise ValueError("Actor questions exceed capacity. Choose a larger decision model.")
 
     def fits(self, data: JsonObject) -> bool:
         """Check encoded size and BPE tokens, leaving margin for JSON boundaries."""
-        wire = canonical_json_bytes(data)
-        if len(wire) > self._bytes:
+        # The gateway counts the complete decision including separators and defaults.
+        try:
+            DecisionRequest(state=data, questions=self._decision_questions)
+        except ValueError:
             return False
         # A provider can expand nested records and tag arrays into prompt
         # text. Budget for the formatted state, keeping the wire data intact.
@@ -111,7 +113,7 @@ class Window:
             best = _clip_fields(data, 0)
             if not self.fits(best):
                 return None
-            lo, hi = 0, min(self._bytes, 8 * self._tokens)
+            lo, hi = 0, min(MAX_DECISION_INPUT_BYTES, 8 * self._tokens)
             while lo < hi:
                 limit = (lo + hi + 1) // 2
                 candidate = _clip_fields(data, limit)
