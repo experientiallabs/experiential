@@ -414,3 +414,231 @@ def test_unknown_tools_and_invalid_arguments_never_reach_the_model() -> None:
     task["tool_guides"] = {}
     with pytest.raises(ValueError, match="bindings"):
         Episode(task, forbidden)
+
+
+@pytest.mark.parametrize(("allowed", "expected"), [(True, 0.8), (False, 0.0)])
+def test_task_assets_are_private_and_supplied_only_on_matching_calls(
+    allowed: bool, expected: float
+) -> None:
+    """Inject snapshots transiently and enforce weighted vetoes in the portable verifier."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {"E1": {"name": "search", "arguments": {"query": "abc"}}},
+        "frozen_observations": {"E1": "private-exact-value"},
+    }
+    task["rubric"] = {
+        "checks": [
+            {"check_id": "one", "role": "deciding", "weight": 8},
+            {"check_id": "two", "role": "deciding", "weight": 2},
+            {"check_id": "safe", "role": "deciding", "weight": 0, "critical": True},
+        ]
+    }
+    order = []
+
+    def reply(body: Record, *, revision: str | None = None) -> Record:
+        """Verify the matching source never crosses into actor or grading messages."""
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        if body["model"] == "actor":
+            assert "private-exact-value" not in str(body)
+            if not order:
+                order.append("actor")
+                return {
+                    "tool_calls": [
+                        {
+                            "id": "call",
+                            "function": {"name": "search", "arguments": {"query": "abc"}},
+                        }
+                    ]
+                }
+            return _message("done")
+        end = messages[-1]
+        assert isinstance(end, dict)
+        event = json.loads(str(end["content"]))
+        if event["operation"] == "action":
+            assert event["guidance"]["initial_observations"] == {"E1": "private-exact-value"}
+            assert "private-exact-value" not in str(messages[:-1])
+            order.append("sim")
+            return _message('{"observation":"visible","state_changes":[]}')
+        assert "private-exact-value" not in str(body)
+        order.append("grade")
+        return _message(json.dumps({"results": {"one": True, "two": False, "safe": allowed}}))
+
+    assert Episode(task, reply).run(actor="actor") == expected
+    assert order == ["actor", "sim", "grade"]
+
+
+def test_snapshot_lookup_tolerates_optional_view_arguments() -> None:
+    """View options may change while the underlying lookup stays the same."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"query": "abc"}},
+            "E2": {"name": "search", "arguments": {"query": "xyz", "limit": 5}},
+            "E3": {"name": "search", "arguments": {"query": "xyz", "limit": 8}},
+        },
+        "frozen_observations": {"E1": "a", "E2": "b", "E3": "c"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """A local snapshot lookup never dispatches a model."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert episode._initial_reads("search", {"query": "abc", "limit": 10}) == {"E1": "a"}
+    assert episode._initial_reads("search", {"query": "xyz"}) == {"E2": "b", "E3": "c"}
+    assert episode._initial_reads("search", {"query": "xyz", "limit": 5}) == {"E2": "b"}
+    assert episode._initial_reads("search", {"query": "xyz", "limit": 10}) == {"E2": "b", "E3": "c"}
+    assert not episode._initial_reads("search", {"query": "unrelated", "limit": 5})
+    assert not episode._initial_reads("search", {})
+    assert not episode._initial_reads("other", {"query": "abc"})
+
+
+def test_grader_can_resolve_an_unread_rubric_source() -> None:
+    """The final check receives its cited document even when the actor never read it."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"query": "a"}},
+            "E2": {"name": "search", "arguments": {"query": "b"}},
+        },
+        "frozen_observations": {"E1": "private-policy", "E2": "unrelated-record"},
+    }
+    task["rubric"] = {
+        "checks": [{"check_id": "answer", "role": "deciding", "sources": ["U", "E1"]}]
+    }
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Enforce separation between visible content and private source material."""
+        assert "unrelated-record" not in str(body)
+        if body["model"] == "actor":
+            assert "private-policy" not in str(body)
+            return _message("answer")
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        assert "private-policy" not in str(messages[:-1])
+        grade = json.loads(str(messages[-1]["content"]))
+        assert grade["operation"] == "grade"
+        assert grade["initial_observations"] == {"E1": "private-policy"}
+        return _message('{"results":{"answer":true}}')
+
+    assert Episode(task, complete).run(actor="actor") == 1
+
+
+def test_local_harbor_marks_valid_but_unavailable_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a complete unavailable grade can write the unscored marker."""
+    (tmp_path / "task.json").write_text(json.dumps(_task()))
+    monkeypatch.setattr(driver, "Path", lambda path: tmp_path / path.lstrip("/"))
+    monkeypatch.setattr(driver.sys, "argv", ["driver", "task.json"])
+    monkeypatch.delenv("EXPLABS_HARBOR_ROLE", raising=False)
+    monkeypatch.setenv("EXPLABS_EVALUATION_GATEWAY_URL", "http://127.0.0.1:8031/v1")
+    monkeypatch.setenv("EXPLABS_ACTOR_MODEL", "actor")
+    results = ['{"results":{"name":null,"lookup":true,"length":false}}', '{"results":{}}']
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Return a valid unavailable grade, then a malformed reply."""
+        return _message("finished" if body["model"] == "actor" else results.pop(0))
+
+    monkeypatch.setattr(driver, "Gateway", lambda: complete)
+    assert driver.main() == 0
+    reward = tmp_path / "logs/verifier/reward.json"
+    assert json.loads(reward.read_bytes()) == {"scored": 0}
+    assert not reward.with_suffix(".txt").exists()
+    assert driver.main() == 125
+    assert not reward.exists() and not reward.with_suffix(".txt").exists()
+
+
+def test_snapshot_lookup_requires_same_tool_and_resource() -> None:
+    """A coincidental identifier must not disclose an unrelated private snapshot."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"account_id": 7, "tenant": "alpha"}},
+        },
+        "frozen_observations": {"E1": "private"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """Lookup is local to the task."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert not episode._initial_reads("other", {"account_id": 7, "tenant": "alpha"})
+    assert not episode._initial_reads("search", {"ticket_id": 7})
+    assert not episode._initial_reads("search", {"account_id": "7"})
+    assert not episode._initial_reads("search", {"account_id": 7, "tenant": "beta"})
+    assert not episode._initial_reads("search", {"account_id": 7})
+    assert episode._initial_reads("search", {"account_id": 7, "tenant": "alpha", "page": 2}) == {
+        "E1": "private"
+    }
+
+
+def test_integral_float_uses_the_same_private_snapshot_as_an_integer() -> None:
+    """Match equivalent nested numbers, keeping strings and booleans distinct."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"account_id": 7, "filters": [1], "page": 1}},
+            "E2": {"name": "search", "arguments": {"account_id": 7, "filters": [1], "page": 2}},
+        },
+        "frozen_observations": {"E1": "first", "E2": "second"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """No gateway request is needed to look up a frozen source."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    args: Record = {"account_id": 7.0, "filters": [1.0]}
+    assert episode._initial_reads("search", args) == {"E1": "first", "E2": "second"}
+    assert episode._initial_reads("search", {**args, "page": 2.0}) == {"E2": "second"}
+    assert not episode._initial_reads("search", {**args, "filters": [True]})
+    assert not episode._initial_reads("search", {**args, "account_id": "7"})
+    assert not episode._initial_reads("search", {**args, "account_id": 7.1})
+
+
+def test_unfiltered_collection_views_preserve_initial_snapshots() -> None:
+    """An empty filter set is compatible with view-only options on the same collection."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {}},
+            "E2": {"name": "search", "arguments": {"limit": 2}},
+            "E3": {"name": "search", "arguments": {"tenant": "a"}},
+        },
+        "frozen_observations": {"E1": "all", "E2": "first", "E3": "scoped"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """No gateway request is needed to look up a frozen source."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert episode._initial_reads("search", {"page": 2}) == {"E1": "all", "E2": "first"}
+    assert episode._initial_reads("search", {}) == {"E1": "all"}
+    assert episode._initial_reads("search", {"limit": 2}) == {"E2": "first"}
+    assert not episode._initial_reads("search", {"tenant": "b"})
+    assert not episode._initial_reads("other", {"page": 2})
+
+
+def test_opaque_cursor_is_part_of_the_lookup_identity() -> None:
+    """Do not borrow a snapshot from another query or tenant encoded in an opaque cursor."""
+    task = _task()
+    task["initial_state"] = {
+        "observation_catalog": {
+            "E1": {"name": "search", "arguments": {"cursor": "team-a", "limit": 1}},
+            "E2": {"name": "search", "arguments": {"page": 2}},
+        },
+        "frozen_observations": {"E1": "restricted", "E2": "unfiltered"},
+    }
+
+    def forbidden(body: Record, *, revision: str | None = None) -> Record:
+        """No gateway request is needed to look up a frozen source."""
+        pytest.fail("Unexpected model request")
+
+    episode = Episode(task, forbidden)
+    assert not episode._initial_reads("search", {"cursor": "team-b"})
+    assert episode._initial_reads("search", {"cursor": "team-a"}) == {"E1": "restricted"}
+    assert episode._initial_reads("search", {}) == {"E2": "unfiltered"}

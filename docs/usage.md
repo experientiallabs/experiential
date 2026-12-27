@@ -546,7 +546,9 @@ set `EXPLABS_GATEWAY_BASE_URL` to its HTTPS `/v1` URL and add
 Python runners can supply the same values in the trial's `VerifierConfig.env`.
 
 The actor receives visible messages and tool schemas. The simulator returns tool
-observations and grades the final submission in the same private conversation.
+observations and tracks effects in an isolated conversation. The portable
+runner rejects unavailable functions and basic invalid argument shapes locally.
+Only the final grading turn receives the rubric and recorded reference.
 The private `tests/task.json` records that model under `judge_model` so runners
 can plan grading costs. For an answer-only task, omit the actor model setting
 and use an agent that writes `/app/answer.txt`. Submit a regular UTF-8 file

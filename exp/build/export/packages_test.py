@@ -61,6 +61,7 @@ def test_visible_history_and_private_task_files(packages: HarborPackages, tmp_pa
         binding = json.loads((tests / "task.json").read_bytes())
         assert binding["revision"] == packaged.task_ref.revision
         assert binding["judge_model"] == binding["simulator_model"]
+        assert binding["judge_revision"] == binding["simulator_revision"]
         instruction = (task / "instruction.md").read_text()
         visible = json.loads(instruction.splitlines()[-1])
         assert visible["messages"] == binding["actor_messages"]
