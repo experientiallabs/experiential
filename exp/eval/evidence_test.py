@@ -60,3 +60,19 @@ def test_rollout_batch_limits_apply_equally_to_json_and_jsonl(
     array.write_text(json.dumps(rows * 2))
     with pytest.raises(ValueError, match="2048 bytes"):
         read_rollouts(array)
+
+
+def test_judgments_share_publication_limit_and_strict_decoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Large verdicts do not change rollout limits or relax syntax checking."""
+    monkeypatch.setattr(evidence, "MAX_RECORD_BYTES", 4)
+    monkeypatch.setattr(evidence, "MAX_BATCH_BYTES", 32)
+    document = b'{"id":123}'
+    assert evidence.decode_judgment(document) == {"id": 123}
+    with pytest.raises(ValueError, match="record"):
+        evidence.decode_json(document)
+    with pytest.raises(ValueError, match="Judgment"):
+        evidence.decode_judgment(document + b" " * 32)
+    with pytest.raises(ValueError, match="unique keys"):
+        evidence.decode_judgment(b'{"id":1,"id":2}')

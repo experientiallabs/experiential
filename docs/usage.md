@@ -630,53 +630,45 @@ different metrics. Missing grades have no numeric score.
 
 ## Judge recorded attempts
 
-The judge does not execute Harbor tasks, tools, actors or simulators. Supply
-one JSON object, a JSON array or newline-delimited records in a `.jsonl` file.
-Each record needs a unique `rollout_id`. Use at most 8 MiB per record and
-128 MiB per batch of up to 10,000 rollouts. Include the ordered visible messages,
-observed tools and final response when available. A simple `attempt.json` can
-contain just the final answer.
+Supply one JSON object, a JSON array or JSONL. Use a unique `rollout_id` per attempt,
+up to 8 MiB per record and 128 MiB per batch of at most 10,000 attempts. Include visible
+messages, tool responses and the final answer when available. For example, `attempt.json`
+can contain only an answer. Judging runs no tasks, actors, tools or simulators.
 
 ```json
 {"rollout_id":"attempt-1","final_answer":"The order was cancelled."}
 ```
 
-For a deterministic offline check, save this as `rubric.json`.
-
+Save this deterministic check as `rubric.json`.
 ```json
-{
-  "checks": [{
-    "check_id": "resolution",
-    "label": "Resolution",
-    "question": "Does the answer mention cancellation?",
-    "rule": {"kind": "contains", "value": "cancelled"}
-  }]
-}
+{"checks": [
+  {"check_id": "resolution", "label": "Resolution", "question": "Does the answer mention cancellation?",
+   "rule": {"kind": "contains", "value": "cancelled"}}
+]}
 ```
 
 ```bash
 exp eval judge --rubric rubric.json --rollout attempt.json --offline
-exp eval judge --rubric rubric.json --rollout ./comparison/rollouts.jsonl --out ./grades
+exp eval judge --rubric ./environments --rollout ./comparison/rollouts.jsonl --offline --out ./grades
 ```
 
-Rules support case-sensitive `equals` and `contains` on final text and
-`tool_called` on a recorded function name. A check can require extra evidence
-with `"requires": ["messages", "tools", "state", "answer"]`. Specify only
-what the check needs. Mark incomplete or withheld fields with `unavailable`
-on the rollout. A receipt may have a reward without an inspectable trajectory.
+Rules support case-sensitive `equals` and `contains` on final text and `tool_called` on
+a function name. Require only relevant evidence with
+`"requires": ["messages", "tools", "state", "answer"]`. List missing or withheld fields in
+`unavailable`. A reward may exist without an inspectable trajectory.
 The Python `export_report` file `rollouts.jsonl` also works here. It can
 provide completed text answers, but lacks the full conversation and tool
 history. Missing deciding evidence leaves a new judgment unscored. Saved evidence
 cannot prove arbitrary facts about a sandbox's final filesystem.
 
-For different tasks supply `{"rubrics": [...]}` with one rubric per
-`task_id`, optionally bound to `task_revision`. Otherwise a single rubric
-applies throughout. Each check has a unique ID. The reward is the fraction
-of deciding checks met. Supporting checks are diagnostic. A supporting-only
-rubric requires an overall verdict even when rules resolve every check.
-With `--judge-model`, the preview includes the cost of this verdict.
-Local rules still determine their own findings. Findings and reasons appear
-in `judgments.jsonl`. Changing grading policy creates an independent assessment.
+Supply a single rubric or `{"rubrics": [...]}` keyed by `task_id` with optional
+`task_revision`. A simulation directory or ZIP also works as `--rubric`.
+Each rollout must match an exported task ID and revision. Offline replay uses
+matching findings. A changed policy requires a fresh judgment. Deciding checks
+earn weighted credit. A failed critical check vetoes the reward. Supporting
+checks are diagnostic. Supporting-only rubrics need an overall verdict even
+when rules resolve every check. The paid preview includes that verdict and
+local rules still determine their own findings.
 
 Free-text questions without rules require matching recorded findings or a
 grader. Python callers can provide a trusted offline `Grader` to
