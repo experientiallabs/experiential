@@ -6,7 +6,13 @@ import pytest
 
 from exp.build.analyze.artifacts import load_analysis
 from exp.build.analyze.service import execute_analyze, plan_analyze
-from exp.build.analyze.tests.support import KEY_ENV, FixtureGateway, analyzed_project, fixed_input
+from exp.build.analyze.tests.support import (
+    KEY_ENV,
+    FixtureGateway,
+    analyzed_project,
+    fixed_input,
+    tool,
+)
 from exp.build.ground.construction import construct_family
 from exp.build.ground.contracts import FamilyRef, GroundBinding, GroundInput
 from exp.build.ground.service import execute_ground, load_grounding, plan_ground
@@ -30,6 +36,8 @@ def test_shared_conversation_preserves_independent_recording_histories(
             "messages": [{"role": "user", "content": "Find my receipt."}],
         },
     ]
+    for row in rows:
+        row["tools"] = [tool()]
     store, prepared = execute(tmp_path / "root", source_file(tmp_path, rows))
     options = fixed_input()
     monkeypatch.setenv(KEY_ENV, "fixture")
@@ -74,7 +82,7 @@ def test_later_member_cannot_import_out_of_family_turn(tmp_path: Path) -> None:
     (family,) = analysis.approved_families
     evidence = analysis.family_evidence(family.family_id)
     draft = next(r for r in evidence.requests if r.ordinal == 2)
-    narrowed = family.model_copy(update={"members": (draft.request_id,), "singleton": True})
+    narrowed = family.model_copy(update={"members": (draft.request_id,)})
     scoped = evidence.model_copy(update={"requests": (draft,), "family": narrowed})
     binding = GroundBinding(
         families=(FamilyRef(family_id=family.family_id, revision=family.revision),),
@@ -94,7 +102,7 @@ def test_observed_transitions_become_private_simulator_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Tool retries retain independent source actions, redacted arguments and errors."""
-    source = source_file(tmp_path, [conversation(secret=True)])
+    source = source_file(tmp_path, [{**conversation(secret=True), "tools": [tool()]}])
     store, prepared = execute(tmp_path / "root", source)
     options = fixed_input()
     monkeypatch.setenv(KEY_ENV, "fixture")

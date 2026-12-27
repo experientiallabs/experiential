@@ -4,7 +4,7 @@ import pytest
 
 from exp.build.analyze.errors.context import Window
 from exp.build.analyze.errors.vocabulary import vocabulary
-from exp.build.analyze.tests.support import settings
+from exp.build.analyze.tests.support import state_input
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes
 from exp.common.project.request_budget import validate_recorded_request
 from exp.runtime.gateway import decisions_contracts
@@ -16,11 +16,7 @@ from exp.runtime.models.gateway import GatewayModel
 @pytest.mark.parametrize("level", ["turn", "request"])
 def test_jev_window_includes_questions_and_tokenizer_headroom(level: str) -> None:
     """A 30K excerpt alone fits 32K but the complete provider request needs extra room."""
-    pin = (
-        settings()
-        .models["clef"]
-        .model_copy(update={"context_tokens": 32000, "max_output_tokens": 2048})
-    )
+    pin = state_input().gateway.models["clef"]
     bank = vocabulary()
     questions = bank.turn_questions if level == "turn" else bank.questions
     window = Window(pin, "clef", questions)
@@ -42,11 +38,7 @@ def test_jev_window_includes_questions_and_tokenizer_headroom(level: str) -> Non
 def test_use_full_window_before_reducing_large_evidence() -> None:
     """An observation beyond 64K fits the large alias and contracts on smaller ones."""
     bank = vocabulary().turn_questions
-    pin = (
-        settings()
-        .models["clef"]
-        .model_copy(update={"context_tokens": 32000, "max_output_tokens": 2048})
-    )
+    pin = state_input().gateway.models["clef"]
     data: JsonObject = {
         "choice": {"tool": "test"},
         "observation": {"result": "start" + " word" * 84000 + " finish"},
@@ -66,11 +58,7 @@ def test_use_full_window_before_reducing_large_evidence() -> None:
 
 def test_dense_numeric_observations_reserve_for_single_digit_tokenization() -> None:
     """Long series of numeric readings can exceed the ordinary text margin."""
-    pin = (
-        settings()
-        .models["clef"]
-        .model_copy(update={"context_tokens": 32000, "max_output_tokens": 2048})
-    )
+    pin = state_input().gateway.models["clef"]
     window = Window(pin, "clef", vocabulary().turn_questions)
     data: JsonObject = {"observation": {"result": "1234567890 " * 5000}}
     assert count_reservation_tokens(canonical_json_bytes(data).decode()) < 26000
@@ -81,11 +69,7 @@ def test_dense_numeric_observations_reserve_for_single_digit_tokenization() -> N
 
 def test_long_structured_results_keep_separate_excerpts() -> None:
     """Prevent a clipped JSON suffix from joining fields from unrelated records."""
-    pin = (
-        settings()
-        .models["clef"]
-        .model_copy(update={"context_tokens": 32000, "max_output_tokens": 2048})
-    )
+    pin = state_input().gateway.models["clef"]
     window = Window(pin, "clef", vocabulary().turn_questions)
     records: JsonObject = {"result": [{"name": f"row-{i}"} for i in range(3500)]}
     packet = window.fit_action(records)
@@ -99,23 +83,15 @@ def test_long_structured_results_keep_separate_excerpts() -> None:
 
 def test_embedded_duplicate_keys_are_declined_before_dispatch() -> None:
     """Reject ambiguous encoded arguments at the same boundary used for dispatch."""
-    pin = (
-        settings()
-        .models["clef"]
-        .model_copy(update={"context_tokens": 32000, "max_output_tokens": 2048})
-    )
+    pin = state_input().gateway.models["clef"]
     window = Window(pin, "clef", vocabulary().turn_questions)
-    assert window.fit_action({"choice": {"arguments": '{"id":1,"id":2}'}}) is None
+    with pytest.raises(ValueError, match="Unsafe recorded"):
+        window.fit_action({"choice": {"arguments": '{"id":1,"id":2}'}})
 
 
 def test_oversized_requests_never_drop_actions_or_clip_instructions() -> None:
     """Whole-request sizing must fail explicitly when even the timeline cannot fit."""
-    pin = (
-        settings()
-        .models["clef"]
-        .model_copy(update={"context_tokens": 32000, "max_output_tokens": 2048})
-        .model_copy(update={"context_tokens": 2400})
-    )
+    pin = state_input().gateway.models["clef"].model_copy(update={"context_tokens": 2400})
     window = Window(pin, "clef", {"Q": "Is this complete?"})
     timeline: JsonObject = {
         "objective": "Do not publish.",

@@ -1,1 +1,1 @@
-"""Analyze prepared requests and review shared tool and state environments."""
+"""Group tool and state evidence and analyze actor incidents independently."""

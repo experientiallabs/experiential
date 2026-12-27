@@ -1,65 +1,91 @@
-"""Exercise direct in-memory analysis and strict family coverage without project state."""
+"""Test family eligibility and incident modes on real prepared requests."""
+
+from pathlib import Path
 
 import pytest
 
-from exp.build.analyze.engine import analyze_evidence
-from exp.build.analyze.tagging.service_test import GoldModels
-from exp.build.analyze.tests.support import chat_response, fixed_input
-from exp.build.prepare.evidence import prepare_evidence
-from exp.build.prepare.evidence_test import _chat, _source
-from exp.common.core.artifacts import ContractModel, JsonObject
+from exp.build.analyze.artifacts import load_analyzed_corpus
+from exp.build.analyze.service import execute_analyze, plan_analyze
+from exp.build.analyze.tests.support import (
+    KEY_ENV,
+    FixtureGateway,
+    fixed_input,
+    prepared_project,
+    tool,
+)
+from exp.build.prepare.service_test import conversation, execute, source_file
+from exp.common.core.artifacts import JsonObject
 
 
-class _ReviewModels(GoldModels):
-    """Serve valid family decisions without any disk or network access."""
-
-    def chat[T: ContractModel](
-        self,
-        role: str,
-        instructions: str,
-        payload: JsonObject,
-        response: type[T],
-        *,
-        max_tokens: int = 4096,
-    ) -> T:
-        """Validate fixture answers against each requested schema."""
-        assert role == "review"
-        return response.model_validate(chat_response(payload), context=payload)
-
-
-def test_one_unanswered_request_can_be_analyzed_in_memory() -> None:
-    """No replay requirement or evaluation holdout is introduced for a singleton."""
-    evidence = prepare_evidence([_source("support", _chat("one order"))])
-    policy = fixed_input().policy
-    result = analyze_evidence(evidence, policy, _ReviewModels())
-    assert result.review.families[0].singleton
-    assert result.review.families[0].members == (evidence.requests[0].request_id,)
-    assert result.shared.active_count == 1
-    assert result.environment.vectors[evidence.requests[0].request_id] == (0.05, 0.95)
-    bank = policy.tagging.bank
-    assert bank
-    empty = bank.model_copy(update={"questions": bank.questions[:2]})
-    without = policy.model_copy(
-        update={"tagging": policy.tagging.model_copy(update={"bank": empty})}
+def test_default_support_requires_six_independent_groups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Count leakage groups, retaining all members of a qualifying family."""
+    rows: list[JsonObject] = []
+    for i in range(6):
+        row = conversation(str(i))
+        messages = row["messages"]
+        assert isinstance(messages, list)
+        messages[0] = {"role": "user", "content": f"Find order {i}"}
+        row["tools"] = [tool()]
+        rows.append(row)
+    rows.append({**rows[0], "id": "duplicate"})
+    store, ref = execute(tmp_path / "root", source_file(tmp_path, rows))
+    inputs = fixed_input().model_copy(update={"min_family_size": 6, "min_observations": 1})
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    gateway = FixtureGateway()
+    saved = execute_analyze(store, ref, inputs, plan_analyze(store, ref, inputs), transport=gateway)
+    output = load_analyzed_corpus(store, saved)
+    (family,) = output.result.families
+    assert family.groups == 6 and len(family.members) == 7
+    assert family.statistics and family.statistics.failed == 14
+    assert gateway.history == ["embed"]
+    assert not output.report.incidents
+    minimum = inputs.model_copy(update={"min_family_size": 7})
+    saved = execute_analyze(
+        store, ref, minimum, plan_analyze(store, ref, minimum), transport=gateway
     )
-    models = _ReviewModels()
-    with pytest.raises(ValueError, match="No usable error"):
-        analyze_evidence(evidence, without, models)
-    assert not models.calls
+    excluded = load_analyzed_corpus(store, saved)
+    assert excluded.report.exclusions == {"too_few_groups": 7}
+    assert excluded.report.assessments == {"local": 7}
+    assert excluded.report.signals["failed_tool"] == 14
+    assert gateway.history == ["embed"]
 
 
-def test_singleton_can_use_its_exact_family_error_question() -> None:
-    """A corpus with one request has only one possible approved family."""
-    evidence = prepare_evidence([_source("support", _chat("one order"))])
-    policy = fixed_input().policy
-    family = analyze_evidence(evidence, policy, _ReviewModels()).review.families[0]
-    bank = policy.tagging.bank
-    assert bank is not None
-    *environment, error = bank.questions
-    error = error.model_copy(update={"family_id": family.family_id})
-    bank = bank.model_copy(update={"questions": (*environment, error)})
-    tagging = policy.tagging.model_copy(update={"bank": bank})
-    result = analyze_evidence(
-        evidence, policy.model_copy(update={"tagging": tagging}), _ReviewModels()
+def test_local_checks_cover_clean_and_unanswered_requests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Observed evidence and family acceptance are independent switches."""
+    store, ref = prepared_project(tmp_path)
+    inputs = fixed_input().model_copy(update={"min_observations": 1})
+    gateway = FixtureGateway()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    saved = execute_analyze(store, ref, inputs, plan_analyze(store, ref, inputs), transport=gateway)
+    report = load_analyzed_corpus(store, saved).report
+    assert report.exclusions == {"too_few_observations": 2}
+    assert report.assessments == {"local": 2} and not report.incidents
+    assert gateway.history == ["embed", "embed"]
+    disabled = inputs.model_copy(update={"errors": "off"})
+    saved = execute_analyze(
+        store, ref, disabled, plan_analyze(store, ref, disabled), transport=gateway
     )
-    assert result.additions[family.family_id].active_count == 1
+    report = load_analyzed_corpus(store, saved).report
+    assert report.assessments == {"disabled": 2} and not report.signals and not report.calls
+
+
+def test_observed_actions_need_no_embedding_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep attempted actions as evidence without inferring an available tool."""
+    store, ref = execute(tmp_path / "root", source_file(tmp_path, [conversation()]))
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    inputs = fixed_input()
+    preview = plan_analyze(store, ref, inputs)
+    assert not preview.estimates and not preview.tools and preview.eligible == 1
+    output = load_analyzed_corpus(store, execute_analyze(store, ref, inputs, preview))
+    assert output.report.assigned == 1 and not output.report.exclusions
+    (family,) = output.result.families
+    assert family.observations == 2 and not family.description.tools
+    assert output.result.requests[0].trajectory == (None, None)
+    assert output.report.signals["failed_tool"] == 2 and not output.report.calls
+    assert not output.report.incidents and not output.report.spent_usd

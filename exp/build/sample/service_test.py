@@ -5,7 +5,13 @@ from pathlib import Path
 import pytest
 
 from exp.build.analyze.service import execute_analyze, plan_analyze
-from exp.build.analyze.tests.support import KEY_ENV, FixtureGateway, analyzed_project, fixed_input
+from exp.build.analyze.tests.support import (
+    KEY_ENV,
+    FixtureGateway,
+    analyzed_project,
+    fixed_input,
+    tool,
+)
 from exp.build.base.checkpoints import load_checkpoint
 from exp.build.base.contracts import BuildStage
 from exp.build.ground.contracts import GroundInput
@@ -68,7 +74,7 @@ def test_interactive_tool_sample_uses_only_approved_private_observations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Keep repeated lookup results, errors and answers private and preserve redaction."""
-    source = source_file(tmp_path, [conversation(secret=True)])
+    source = source_file(tmp_path, [{**conversation(secret=True), "tools": [tool()]}])
     store, prep = execute(tmp_path / "tool-root", source)
     source.path.unlink()
     options = fixed_input()
@@ -105,7 +111,7 @@ def test_interactive_tool_sample_uses_only_approved_private_observations(
 def test_recorded_tool_scope_is_independent_of_other_family_members(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Keep missing, empty, declared and observed tool evidence distinct in one world."""
+    """Keep conversational requests without granting them tools from other recordings."""
     credit: JsonObject = {
         "type": "function",
         "function": {
@@ -122,7 +128,7 @@ def test_recorded_tool_scope_is_independent_of_other_family_members(
         },
         {"id": "empty", "messages": [{"role": "user", "content": "Explain order."}], "tools": []},
         {"id": "missing", "messages": [{"role": "user", "content": "Describe order."}]},
-        conversation(),
+        {**conversation(), "tools": [tool()]},
     ]
     store, prepared = execute(tmp_path / "root", source_file(tmp_path, rows))
     inputs = fixed_input()
@@ -136,13 +142,13 @@ def test_recorded_tool_scope_is_independent_of_other_family_members(
     ref = execute_sample(store, upstream, options, plan_sample(store, upstream, options))
     suite = load_suite(store, ref)
     tasks = {task.actor.request: task for task in map(suite.resolve, suite.task_refs)}
-    assert len(tasks) == 4 and len(suite.report.environments) == 1
+    assert len(tasks) == 4 and len(suite.report.environments) == 4
     assert tasks["Credit order."].actor.tools == (credit,)
     for prompt in ("Explain order.", "Describe order."):
-        assert not tasks[prompt].actor.tools
-        assert "effects" not in {c.check_id for c in tasks[prompt].grading.rubric.checks}
+        assert tasks[prompt].actor.tools == ()
+        assert tasks[prompt].simulation.environment.tools == ()
     observed = tasks["Find the order twice"]
-    assert len(observed.simulation.environment.tools) == 2
+    assert len(observed.simulation.environment.tools) == 1
     (lookup,) = observed.actor.tools
     assert "lookup" in str(lookup) and "credit" not in str(lookup)
     assert "effects" in {c.check_id for c in observed.grading.rubric.checks}

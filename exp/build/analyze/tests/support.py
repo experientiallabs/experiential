@@ -10,7 +10,7 @@ import pytest
 
 from exp.build.analyze.contracts import AnalyzeInput
 from exp.build.analyze.service import execute_analyze, plan_analyze
-from exp.build.analyze.tagging.contracts import Question, QuestionBank, TaggingConfig
+from exp.build.analyze.state.vocabulary import vocabulary as state_vocabulary
 from exp.build.base.contracts import DEFAULT_CHAT_MODEL
 from exp.build.prepare.contracts import PrepareInput
 from exp.build.prepare.service import execute_prepare, plan_prepare
@@ -24,15 +24,15 @@ KEY_ENV = "EXP_ANALYSIS_FIXTURE_KEY"
 
 
 def settings() -> GatewaySettings:
-    """Return a pair of priced, pinned test aliases."""
+    """Provide pinned embedding and simulator aliases for staged build tests."""
     return GatewaySettings(
         key_env=KEY_ENV,
         models={
-            "clef": GatewayModel(
-                identity="decision-rev",
-                kind="decision",
+            "text-embedding-3-small": GatewayModel(
+                identity="embedding-rev",
+                kind="embedding",
                 context_tokens=65536,
-                max_output_tokens=32,
+                max_output_tokens=0,
                 input_usd_per_million=1.0,
                 output_usd_per_million=0.0,
             ),
@@ -49,26 +49,13 @@ def settings() -> GatewaySettings:
 
 
 def fixed_input() -> AnalyzeInput:
-    """Specify one capability question at each input level and one actor error."""
-    questions = (
-        Question(
-            id="account", purpose="environment", level="conversation", text="Is there an account?"
-        ),
-        Question(
-            id="refund", purpose="environment", level="request", text="Can payments be refunded?"
-        ),
-        Question(
-            id="wrong",
-            purpose="error",
-            level="request",
-            text="Did the actor change the wrong order?",
-        ),
-    )
+    """Allow a tiny fixture with one shared history and no tool observations."""
     return AnalyzeInput(
         gateway=settings(),
-        tagging=TaggingConfig(
-            mode="fixed", bank=QuestionBank(bank_id="support", version=1, questions=questions)
-        ),
+        min_family_size=1,
+        min_observations=0,
+        state_enabled=False,
+        errors="local",
     )
 
 
@@ -92,6 +79,7 @@ def prepared_project(path: Path) -> tuple[ProjectStore, ArtifactInput]:
         json.dumps(
             {
                 "id": "customer",
+                "tools": [tool(), tool("refund")],
                 "messages": [
                     {"role": "user", "content": "Refund my order."},
                     {"role": "assistant", "content": "Provide the number."},
@@ -104,49 +92,8 @@ def prepared_project(path: Path) -> tuple[ProjectStore, ArtifactInput]:
     return store, execute_prepare(store, inputs, plan_prepare(store, inputs))
 
 
-def chat_response(data: JsonObject) -> JsonObject:
-    """Supply well-formed answers to a family review or question authoring call."""
-    task = data.get("operation")
-    if task in ("draft", "combine"):
-        return {"description": "Handle order records", "tools": ["lookup"], "state": ["purchases"]}
-    if task == "review":
-        units = data["requests"]
-        assert isinstance(units, list)
-        return {
-            "verdicts": [
-                {"request_id": unit["request_id"], "verdict": "accept", "reason": "Order records."}
-                for unit in units
-                if isinstance(unit, dict)
-            ]
-        }
-    if task == "reconcile":
-        return {"changes": []}
-    if "candidates" in data:
-        return {"groups": []}
-    if data.get("purpose") == "environment":
-        return {"questions": [{"text": "Can the agent issue refunds?", "level": "request"}]}
-    if data.get("purpose") == "error":
-        text = (
-            "Did the actor duplicate a refund?"
-            if data.get("family_id")
-            else "Did the actor skip a check?"
-        )
-        return {
-            "questions": [
-                {
-                    "text": text,
-                    "level": "request",
-                    "severity": 0.8,
-                    "plausibility": 0.6,
-                    "training_value": 0.7,
-                }
-            ]
-        }
-    raise AssertionError("unrecognized fixture operation")
-
-
 class FixtureGateway(ScriptedJsonTransport):
-    """Answer the native decisions and chat request shapes without a network call."""
+    """Serve tool embeddings and reject any other dispatch."""
 
     def __init__(self) -> None:
         """Record each requested role in dispatch order."""
@@ -156,31 +103,15 @@ class FixtureGateway(ScriptedJsonTransport):
     def post(
         self, url: str, *, headers: Mapping[str, str], payload: JsonObject, timeout_seconds: float
     ) -> JsonHttpResponse:
-        """Return a response shaped by the exact incoming question or request IDs."""
-        if url.endswith("/systemone"):
-            questions = payload["questions"]
-            assert isinstance(questions, dict)
-            keys = tuple(questions)
-            self.history.append("decide")
-            value = 0.94 if "refund" in str(payload["state"]).lower() else 0.04
-            body: JsonObject = {
-                "model": payload["model"],
-                "answers": {key: {"type": "noul", "noul": value} for key in keys},
-                "usage": {"input_tokens": 120, "output_tokens": 2},
-            }
-        else:
-            messages = payload["messages"]
-            assert isinstance(messages, list) and isinstance(messages[-1], dict)
-            content = messages[-1]["content"]
-            assert isinstance(content, str)
-            data = json.loads(content)
-            reply = chat_response(data)
-            self.history.append(data.get("operation", data.get("purpose", "dedup")))
-            body = {
-                "model": payload["model"],
-                "choices": [{"message": {"content": json.dumps(reply)}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 120, "completion_tokens": 48},
-            }
+        """Produce a vector for the submitted tool definition."""
+        assert url.endswith("/embeddings")
+        self.history.append("embed")
+        vector = [1.0, 0.0] if "lookup" in str(payload["input"]) else [0.0, 1.0]
+        body: JsonObject = {
+            "model": payload["model"],
+            "data": [{"index": 0, "embedding": vector}],
+            "usage": {"prompt_tokens": 20, "total_tokens": 20},
+        }
         return JsonHttpResponse(status_code=200, body=body)
 
 
@@ -193,3 +124,50 @@ def analyzed_project(path: Path) -> tuple[ProjectStore, ArtifactInput]:
         patch.setenv(KEY_ENV, "fixture")
         result = execute_analyze(store, upstream, options, preview, transport=FixtureGateway())
     return store, result
+
+
+def state_input() -> AnalyzeInput:
+    """Configure a pinned native decision model alongside the embedding alias."""
+    inputs = fixed_input()
+    inputs.gateway.models["clef"] = GatewayModel(
+        identity="pinned-revision",
+        kind="decision",
+        context_tokens=32000,
+        max_output_tokens=2048,
+        input_usd_per_million=0.042,
+        output_usd_per_million=0,
+    )
+    return inputs.model_copy(update={"state_enabled": True, "state_depth": 1})
+
+
+class StateGateway(FixtureGateway):
+    """Respond with different probabilities to the two user turns."""
+
+    def post(
+        self, url: str, *, headers: Mapping[str, str], payload: JsonObject, timeout_seconds: float
+    ) -> JsonHttpResponse:
+        """Check all leaf questions are sent together and preserve the original call shape."""
+        if not url.endswith("/systemone"):
+            return super().post(
+                url, headers=headers, payload=payload, timeout_seconds=timeout_seconds
+            )
+        self.history.append("state")
+        packet = payload["state"]
+        assert isinstance(packet, dict)
+        assert payload["questions"] == {
+            key: {"type": "noul", "instructions": text}
+            for key, text in state_vocabulary(depth=1).questions.items()
+        }
+        score = 0.5 if "previous_user_context" in packet else 0.2
+        answers: JsonObject = {
+            key: {"type": "noul", "noul": score if key == "CONTENT" else float(key == "FIELD")}
+            for key in state_vocabulary(depth=1).questions
+        }
+        return JsonHttpResponse(
+            status_code=200,
+            body={
+                "model": "clef",
+                "answers": answers,
+                "usage": {"input_tokens": 100, "output_tokens": 2},
+            },
+        )

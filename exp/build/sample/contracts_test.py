@@ -26,7 +26,7 @@ def test_incompatible_sampling_selections_rejected() -> None:
     with pytest.raises(ValidationError):
         SampleInput(max_actions=0)
     with pytest.raises(ValidationError):
-        ScoreFilter(bank="environment", question_id="test", minimum=0.6, maximum=0.4)
+        ScoreFilter(kind="capability", key="test", minimum=0.6, maximum=0.4)
 
 
 def test_supplied_task_lineage_and_secrets_checked() -> None:

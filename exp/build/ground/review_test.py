@@ -7,7 +7,8 @@ from threading import Barrier
 
 import pytest
 
-from exp.build.analyze.tests.support import KEY_ENV, analyzed_project, settings
+from exp.build.analyze.service import execute_analyze, plan_analyze
+from exp.build.analyze.tests.support import KEY_ENV, FixtureGateway, fixed_input, settings, tool
 from exp.build.base.contracts import DEFAULT_CHAT_MODEL
 from exp.build.ground.contracts import GroundInput
 from exp.build.ground.service import (
@@ -16,18 +17,39 @@ from exp.build.ground.service import (
     load_grounding,
     plan_ground,
 )
-from exp.common.core.artifacts import JsonObject
+from exp.build.prepare.service_test import conversation, execute, source_file
+from exp.common.core.artifacts import ArtifactInput, JsonObject
+from exp.common.project import ProjectStore
 from exp.runtime.models.gateway import GatewayCallError, GatewayOutcomeUnknown
 from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
 from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
-def _response(text: str = "Provide the number.") -> JsonHttpResponse:
+def _observed_project(path: Path) -> tuple[ProjectStore, ArtifactInput]:
+    """Provide complete replay coverage of a declared tool with two recorded calls."""
+    rows = []
+    for n in range(2):
+        row = conversation(str(n))
+        messages = row["messages"]
+        assert isinstance(messages, list)
+        messages[0] = {"role": "user", "content": f"Inspect order {n}"}
+        row["tools"] = [tool()]
+        rows.append(row)
+    store, ref = execute(path / "root", source_file(path, rows))
+    config = fixed_input()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv(KEY_ENV, "fixture")
+        return store, execute_analyze(
+            store, ref, config, plan_analyze(store, ref, config), transport=FixtureGateway()
+        )
+
+
+def _response(text: str = "failed lookup") -> JsonHttpResponse:
     """Produce one bounded independent replay of the fixture's completed exchange."""
     content = json.dumps(
         {
-            "observations": [[{"role": "assistant", "content": text}]],
-            "effects": [None],
+            "observations": [{"result": text, "failed": True}] * 4,
+            "effects": [None] * 4,
         }
     )
     return JsonHttpResponse(
@@ -42,7 +64,7 @@ def _response(text: str = "Provide the number.") -> JsonHttpResponse:
 
 def test_exact_repeated_probe_and_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Charge two actual requests, respect pins and reuse reviewed evidence across policies."""
-    store, ref = analyzed_project(tmp_path)
+    store, ref = _observed_project(tmp_path)
     options = GroundInput(review_mode="blocking", gateway=settings(), seed=11)
     monkeypatch.delenv(KEY_ENV, raising=False)
     preview = plan_ground(store, ref, options)
@@ -80,7 +102,7 @@ def test_replay_probes_overlap_and_keep_individual_charges(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Run both independent fidelity probes together and attribute each receipt."""
-    store, ref = analyzed_project(tmp_path)
+    store, ref = _observed_project(tmp_path)
     options = GroundInput(review_mode="blocking", gateway=settings())
     monkeypatch.setenv(KEY_ENV, "fixture")
     barrier = Barrier(2)
@@ -115,7 +137,7 @@ def test_advisory_preserves_warnings_but_blocking_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A nondeterministic reply excludes a world only in blocking mode."""
-    store, ref = analyzed_project(tmp_path)
+    store, ref = _observed_project(tmp_path)
     monkeypatch.setenv(KEY_ENV, "fixture")
     options = GroundInput(review_mode="advisory", gateway=settings())
     http = ScriptedJsonTransport([_response(), _response("Try later")])
@@ -141,7 +163,7 @@ def test_resume_only_unpaid_probe_and_block_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Preserve prior receipts and the original budget after a known unbilled refusal."""
-    store, ref = analyzed_project(tmp_path)
+    store, ref = _observed_project(tmp_path)
     monkeypatch.setenv(KEY_ENV, "fixture")
     options = GroundInput(review_mode="advisory", gateway=settings())
     preview = plan_ground(store, ref, options)

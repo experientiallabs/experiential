@@ -29,11 +29,11 @@ def test_plan_lists_every_stage_in_order_without_creating_project(tmp_path: Path
     assert not root.exists()
 
 
-@pytest.mark.parametrize("alias", ["missing", "clef"])
+@pytest.mark.parametrize("alias", ["missing", "text-embedding-3-small"])
 def test_invalid_ground_binding_blocks_an_eligible_paid_analysis(
     tmp_path: Path, alias: str
 ) -> None:
-    """Reject unknown and decision-only aliases before the first paid stage starts."""
+    """Reject unknown and embedding-only aliases before the first paid stage starts."""
     store, checkpoint = prepared_project(tmp_path)
     analysis = fixed_input()
     ground = GroundInput(review_mode="blocking", simulator_model=alias, gateway=analysis.gateway)
@@ -108,11 +108,17 @@ def test_execution_never_claims_completed_outputs(tmp_path: Path, stage: BuildSt
 
 
 def test_analysis_rejects_wrong_domain_payload_before_dispatch(tmp_path: Path) -> None:
-    """A generic checkpoint with no verified preparation cannot authorize tagging."""
+    """A generic checkpoint with no verified preparation cannot authorize embeddings."""
     store, reference = checkpoint(tmp_path)
     before = store.artifacts.list_ids()
     with pytest.raises(ValueError, match="not a prepared corpus"):
-        plan_build("support", root=tmp_path, stage=BuildStage.ANALYZE, input_checkpoint=reference)
+        plan_build(
+            "support",
+            root=tmp_path,
+            stage=BuildStage.ANALYZE,
+            input_checkpoint=reference,
+            analyze_input=fixed_input(),
+        )
     assert store.artifacts.list_ids() == before
 
 
@@ -122,7 +128,9 @@ def test_trace_sources_and_resume_are_mutually_exclusive(tmp_path: Path) -> None
     with pytest.raises(ValueError, match="only a downstream stage"):
         plan_build("support", root=tmp_path, stage=BuildStage.PREPARE, input_checkpoint=reference)
     with pytest.raises(ValueError, match="not a prepared corpus"):
-        plan_build("support", root=tmp_path, input_checkpoint=reference)
+        plan_build(
+            "support", root=tmp_path, input_checkpoint=reference, analyze_input=fixed_input()
+        )
     with pytest.raises(ValueError, match="either a checkpoint"):
         plan_build(
             "support",

@@ -4,25 +4,30 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from typing import Literal
+from dataclasses import dataclass
+from typing import Literal, get_args
 
 from pydantic import JsonValue
 
 from exp.build.ground.contracts import (
+    EnvironmentRef,
+    ErrorKind,
     GroundedEnvironment,
     Grounding,
     RequestEvidence,
-    SamplingEvidence,
+    SignalKind,
 )
 from exp.build.ground.tools import normalize_tools
 from exp.build.sample.contracts import (
     ActorDefinition,
+    Candidate,
     CandidateOutcome,
     EpisodeDefinition,
     FrozenTask,
     GradingDefinition,
     InitialConditions,
     InteractiveSuite,
+    Partition,
     SampleInput,
     SampleReport,
     ScoreKey,
@@ -30,7 +35,7 @@ from exp.build.sample.contracts import (
     TaskOrigin,
 )
 from exp.build.sample.rubrics import Rubric, RubricCheck
-from exp.common.core.artifacts import JsonObject, assert_secret_free, stable_id
+from exp.common.core.artifacts import JsonObject, assert_secret_free, sha256_json, stable_id
 from exp.common.traces.ingest.vendor_records import message_role, message_text
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 from exp.runtime.openai_protocol.requests import decode_chat
@@ -50,11 +55,10 @@ _FINAL_PROMPT = (
 def _index(
     grounding: Grounding, inputs: SampleInput
 ) -> tuple[dict[str, GroundedEnvironment], dict[str, _Source]]:
-    """Verify the requested environment and question scope before selecting members."""
+    """Verify the requested environment and feature scope before selecting members."""
     worlds = {}
     sources: dict[str, _Source] = {}
-    keys = (*inputs.filters, inputs.rank_by) if inputs.rank_by else inputs.filters
-    found = set()
+    capabilities: set[str] = set()
     for ref in grounding.usable_environments:
         if inputs.environment_ids and ref.environment_id not in inputs.environment_ids:
             continue
@@ -67,9 +71,7 @@ def _index(
                 "This world needs additional initialization. Choose a compatible world."
             )
         worlds[ref.environment_id] = world
-        for key in keys:
-            if _has_question(evidence, key):
-                found.add(key)
+        capabilities.update(c.capability_id for c in evidence.capabilities)
         for member in evidence.requests:
             if member.request_id in sources:
                 raise ValueError("Repeated supported request. Check the grounding membership.")
@@ -78,33 +80,108 @@ def _index(
         raise ValueError("Unknown or unusable environment. Select IDs from this grounding.")
     if set(inputs.recorded_rubrics) - sources.keys():
         raise ValueError("Unknown rubric target. Bind checks to supported request IDs.")
-    if set(keys) - found:
-        raise ValueError("Unknown question or bank revision. Inspect the selected worlds.")
+    rows = {k: _project(world.ref, member) for k, (world, member) in sources.items()}
+    refs = [world.ref for world in worlds.values()]
+    states = {key for r in rows.values() for key in r.state}
+    skills = {key for r in rows.values() for key in r.decisions}
+    incidents = set(get_args(ErrorKind.__value__))
+    vocabulary = {
+        "state": states,
+        "error": skills | incidents,
+        "skill": skills,
+        "applies": skills,
+        "conflict": skills,
+        "handled": skills,
+        "signal": set(get_args(SignalKind.__value__)),
+        "incident": incidents,
+        "capability": set(capabilities),
+    }
+    for key in (*inputs.filters, inputs.rank_by):
+        if key is None:
+            continue
+        if key.revision and any(key.revision != ref.family_ref.revision for ref in refs):
+            raise ValueError("Family revision changed. Select the exact grounding.")
+        if key.key not in vocabulary[key.kind]:
+            raise ValueError("Unknown selector or unscored feature. Inspect the selected worlds.")
     return worlds, sources
 
 
-def _has_question(evidence: SamplingEvidence, key: ScoreKey) -> bool:
-    """Check the score column against the exact bank and optional independent pin."""
-    bank = {
-        "environment": evidence.environment_bank,
-        "shared_errors": evidence.shared_error_bank,
-        "family_errors": evidence.family_error_bank,
-    }[key.bank]
-    if not any(q.id == key.question_id for q in bank.questions):
-        return False
-    if key.revision is not None and bank.revision != key.revision:
-        raise ValueError("Question bank revision changed. Select the exact grounding.")
-    return True
+def _partition(group: str) -> Partition:
+    """Reserve a stable fifth of leakage groups independently of the draw seed."""
+    return "held_out" if int(sha256_json(group), 16) % 5 == 0 else "fit"
 
 
-def _score(member: RequestEvidence, key: ScoreKey) -> float | None:
-    """Return the strongest applicable prediction, preserving unknown scores."""
-    rows = {
-        "environment": member.environment,
-        "shared_errors": member.shared_errors,
-        "family_errors": member.family_errors,
-    }[key.bank]
-    return max((s.probability for s in rows if s.question.id == key.question_id), default=None)
+@dataclass(frozen=True, slots=True)
+class _Row:
+    """Project a single supported recording without keeping expanded histories.
+
+    Attributes:
+        candidate: Identity, lineage and categorical evidence for this recording.
+        usable: Initiating user text is available at a complete cutoff.
+        followup: Digest of normalized follow-up text for recurrence detection.
+        capabilities: Available Analyze capability IDs across recorded calls.
+        checked: Whether local actor checks ran.
+        state: Raw scores for asked state questions only.
+        decisions: Raw applicability, conflict and handling scores by skill.
+    """
+
+    candidate: Candidate
+    usable: bool
+    followup: str | None
+    capabilities: tuple[str, ...]
+    checked: bool
+    state: dict[str, float]
+    decisions: dict[str, tuple[float, float, float]]
+
+    def score(self, selector: ScoreKey) -> float | None:
+        """Leave unasked, disabled and abstained measurements unavailable."""
+        kind, key = selector.kind, selector.key
+        if kind == "capability":
+            return float(key in self.capabilities)
+        if kind == "signal":
+            return float(key in self.candidate.signals) if self.checked else None
+        if kind == "incident":
+            return 0.5 if self.checked and key in self.candidate.errors else None
+        if kind == "state":
+            return self.state.get(key)
+        values = self.decisions.get(key)
+        return None if values is None else values[("applies", "conflict", "handled").index(kind)]
+
+
+def _project(ref: EnvironmentRef, member: RequestEvidence) -> _Row:
+    """Keep positive state and decided skills separate from raw measurements."""
+    item, profile = member.input, member.profile
+    last = item.messages[-1] if item.messages else {}
+    text = message_text(last.get("content")) if message_role(last) == "user" else ""
+    decision = profile.error_checks.request if profile.error_checks else None
+    scores = decision.scores if decision else ()
+    checked = profile.assessment == "local"
+    errors = {i.kind for i in profile.incidents} if checked else set()
+    conflicts = {s.check_id for s in scores if s.verdict == "conflict"}
+    return _Row(
+        candidate=Candidate(
+            request_id=member.request_id,
+            input_id=item.input_id,
+            environment=ref,
+            conversation_id=member.conversation_id,
+            leakage_group_id=member.leakage_group_id,
+            partition=_partition(member.leakage_group_id),
+            ordinal=member.ordinal,
+            trace_refs=tuple(t.trace_ref for t in member.traces),
+            state_tags=profile.state.tags if profile.state else None,
+            skills=tuple(s.check_id for s in scores if s.verdict in ("conflict", "handled"))
+            if decision
+            else None,
+            errors=tuple(sorted(conflicts.union(errors))),
+            signals=tuple(sorted({s.kind for s in profile.signals})) if checked else (),
+        ),
+        usable=bool(text.strip()) and not item.truncated and not item.missing,
+        followup=sha256_json(" ".join(text.split())) if member.ordinal > 1 and text else None,
+        capabilities=profile.capabilities,
+        checked=checked,
+        state=profile.state.probabilities if profile.state else {},
+        decisions={s.check_id: (s.applies, s.conflict, s.handled) for s in scores},
+    )
 
 
 def _select(sources: dict[str, _Source], inputs: SampleInput) -> list[_Source]:
@@ -117,12 +194,13 @@ def _select(sources: dict[str, _Source], inputs: SampleInput) -> list[_Source]:
         return [sources[key] for key in inputs.request_ids]
     matches = []
     for request_id, (world, member) in sources.items():
+        row = _project(world.ref, member)
         if any(
-            (value := _score(member, rule)) is None or not rule.minimum <= value <= rule.maximum
+            (value := row.score(rule)) is None or not rule.minimum <= value <= rule.maximum
             for rule in inputs.filters
         ):
             continue
-        rank = _score(member, inputs.rank_by) if inputs.rank_by else 0.0
+        rank = row.score(inputs.rank_by) if inputs.rank_by else 0.0
         if rank is not None:
             matches.append((-rank, world.ref.environment_id, request_id))
     ordered = [sources[key] for _, _, key in sorted(matches)]

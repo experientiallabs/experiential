@@ -3,6 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
+from exp.build.analyze.contracts import AnalyzeInput
 from exp.build.analyze.errors.contracts import ErrorVocabulary
 from exp.build.analyze.errors.vocabulary import vocabulary
 
@@ -38,3 +39,23 @@ def test_bank_pins_wording_routes_and_order() -> None:
         )
     with pytest.raises(ValidationError):
         ErrorVocabulary.create((*bank.turns, bank.turns[0]), bank.checks)
+
+
+def test_error_model_and_band_validation() -> None:
+    """Use Clef for the default state and error passes, including either in isolation."""
+    assert AnalyzeInput().decision_roles == ("state.decide", "errors.turn", "errors.request")
+    assert AnalyzeInput().decision_model == "clef"
+    assert AnalyzeInput(errors="local").decision_roles == ("state.decide",)
+    assert AnalyzeInput(errors="off").decision_model == "clef"
+    assert AnalyzeInput(state_enabled=False).decision_roles == ("errors.turn", "errors.request")
+    assert not AnalyzeInput(state_enabled=False, errors="local").decision_roles
+    with pytest.raises(ValidationError, match="clef"):
+        AnalyzeInput(decision_model="other")
+    for key in ("state_model", "error_decision_model"):
+        with pytest.raises(ValidationError):
+            AnalyzeInput.model_validate({key: "other"})
+    with pytest.raises(ValidationError):
+        AnalyzeInput(errors="local", error_ambiguity=(0.3, 0.7))
+    for band in ((0.7, 0.5), (0.0, 0.9), (0.3, 1.0)):
+        with pytest.raises(ValidationError):
+            AnalyzeInput(errors="decision", error_ambiguity=band)

@@ -65,6 +65,11 @@ def test_analysis_bundle_preflight_rejects_every_altered_dependency(tmp_path: Pa
         )
     assert not root.exists()
     for keys, value in (
+        (("schema_version",), 3),
+        (("output", "schema_version"), 3),
+        (("output", "result", "incident_embeddings"), {}),
+        (("output", "result", "patterns"), []),
+        (("output", "report", "patterns"), 0),
         (("output", "report", "assigned"), 100),
         (("checkpoint", "upstream", "sha256"), "0" * 64),
         (("prepared", "files", "report.json"), "untrusted data"),

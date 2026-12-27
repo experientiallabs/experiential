@@ -36,7 +36,7 @@ probes and actual Harbor trials can incur inference charges.
 | Command | Purpose and saved output |
 | --- | --- |
 | `exp build prepare PROJECT --traces FILE --source FORMAT` | Prepare one or more local exports and save one verified corpus and checkpoint. |
-| `exp build analyze PROJECT --input PREPARE_CHECKPOINT` | Score the entire prepared corpus, review environment families and save actor error evidence, a report and an exact checkpoint. |
+| `exp build analyze PROJECT --input PREPARE_CHECKPOINT` | Group requests by tools and state components. Save family memberships, unassigned requests, actor incident evidence, a report and an exact checkpoint. |
 | `exp build ground PROJECT --input ANALYZE_CHECKPOINT` | Build a private LLM simulator for each selected approved family. |
 | `exp build sample PROJECT --input GROUND_CHECKPOINT` | Select supported requests and freeze task inputs, episodes and rubrics. |
 | `exp build export PROJECT --input SAMPLE_CHECKPOINT` | Materialize a private Harbor dataset and optionally a ZIP. |
@@ -154,210 +154,181 @@ can also pass the independently obtained checkpoint reference as `expected` to
 
 ### Analyze a saved trace preparation
 
-Use the checkpoint ID from the preparation receipt in the same project and root.
-You can append `@SHA256` to check an independently recorded manifest digest.
-Analysis reads the sanitized import without opening the original exports.
+Use the Prepare checkpoint in the same project and root. Append `@SHA256` to
+check its digest. Analyze reads the sanitized import without reopening source files.
 
-Configure two direct aliases in your Experiential gateway. By default, `clef`
-scores probabilities through SystemOne and `deepseek-v4.1-flash-1214-uncensored`
-authors questions, deduplicates them and reviews environment families. The chat
-alias must support JSON responses. Use `--llm-model` to select a different alias.
-For local direct aliases with complete prices and context limits, analysis
-uses the snapshots under `--root`. The default URL is `http://127.0.0.1:8000/v1`.
-Provide a gateway key with access to both aliases in `EXP_GATEWAY_KEY` for execution.
+Configure priced direct aliases for `text-embedding-3-small` and `clef` with context
+limits in the Experiential gateway. The gateway defaults to `http://127.0.0.1:8000/v1`.
+Set `EXP_GATEWAY_KEY` for execution. A dry run needs no credential, sends
+no model requests and writes no checkpoints.
 
 ```bash
 exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --dry-run
 exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --max-usd 10
+exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --config analysis.toml
 ```
 
-Dry-run is read-only and needs no gateway key. With an exact predecessor,
-analysis and grounding show three amounts.
+**Configuration.** CLI flags override TOML. For `exp build run`, prefix sections
+with `analyze.` and put `max_usd` in `[analyze]`. All new state and actor decisions
+use the `clef` SystemOne alias. Use `--no-state --errors local` for embeddings
+with deterministic checks only. Offline regrouping keeps the recorded model pins.
 
-| Amount | Meaning |
+```toml
+[tools]
+model = "text-embedding-3-small"
+clustering = "dbscan"
+similarity = 0.85
+min_neighbors = 2
+
+[families]
+clustering = "complete_link"
+similarity = 0.85
+min_neighbors = 2
+min_size = 6
+min_observations = 1
+
+[state]
+enabled = true
+ambiguity = [0.25, 0.75]
+# vocabulary = "my_state_questions.toml"
+[errors]
+mode = "decision"
+# vocabulary = "my_error_questions.toml"
+```
+
+For a remote gateway, supply `gateway.base_url` over HTTPS, `gateway.key_env`
+and a `[gateway.models."ALIAS"]` table for each selected alias. Set `identity`
+to the exact gateway alias revision, `kind` to `"embedding"` or `"decision"`,
+and provide `context_tokens`, `max_output_tokens`,
+`input_usd_per_million` and `output_usd_per_million`. Use zero for both output
+fields on embeddings. Keep secrets out of configuration.
+
+**Grouping.** Analyze embeds each distinct sanitized tool name, description and input
+schema together. Cosine clustering selects a medoid per group. Isolated tools keep their own
+dimensions. Request vectors include all declared tools across calls, even unused ones.
+Missing, empty and populated tool lists stay separate. Without definitions, Analyze uses
+recorded instructions and action names or bounded user text alongside inferred state. Short
+follow-ups can reuse the opening goal and preceding action context. Observed calls grant no
+permissions and need no embeddings. Invalid or conflicting definitions remain excluded.
+
+Choose `--tool-clustering` and `--family-clustering` independently. For DBSCAN,
+`--tool-min-neighbors` and `--family-min-neighbors` override `min_neighbors` in
+`[tools]` and `[families]` respectively. Both default to 2 and require at least 2.
+DBSCAN counts the observation itself and includes repeated inventories. Complete link requires
+all pairs to meet the threshold. Families use Jaccard similarity, most frequent inventories first.
+A tool name must have a consistent meaning within a family. Support counts independent leakage
+groups and paired tool results. In text-only families each completed reply counts once.
+
+**State scoring.** Use `--no-state` or set `enabled = false` under `[state]` to disable it.
+Each distinct packet contains bounded user text, prior context for short follow-ups
+and action and result field summaries. It excludes raw arguments, results and answers.
+
+**Questions.** Copy the default [state](../exp/build/analyze/state/example_state_questions.toml)
+and [actor](../exp/build/analyze/errors/example_error_questions.toml) examples to customize them.
+TOML paths are relative to the config file. `--state-vocabulary` and `--error-vocabulary`
+override them relative to the working directory. Keep checkpoints and bundles private.
+They contain the full questions. Offline reuse always uses those saved questions.
+
+Analyze runs up to three Clef calls at once. Each reached level uses one batch.
+A parent at the cutoff or above opens a child. Levels 1 and 2 affect grouping. Level 3 informs Ground.
+
+| Option under `[state]` | Meaning |
 | --- | --- |
-| Expected cost | Forecast for completing the remaining work in one successful pass. This may exceed the remaining allowance. |
-| Upper bound | Conservative cost of the remaining work before the cap, including possible repairs and conditional reviews. |
-| Hard cap | Effective cumulative spending ceiling, including earlier work. Set `--max-usd` to restrict it. |
+| `depth = 3` | Set `--state-depth` to 1 for broad questions only, 2 for all grouping features, or 3 to include mechanics. |
+| `route_threshold = 0.5` | Set `--state-route-threshold` in (0, 1] for new collection. Offline regrouping keeps the recorded routes. |
+| `ambiguity = [0.25, 0.75]` | Default for new analyses. Both endpoints are unknown. Lower scores are negative, higher scores positive. |
+| `threshold = 0.5` | Omit `ambiguity` and set a threshold or pass `--state-threshold` for binary tags. Include scores at or above the cutoff. |
+| `weight = "pooled"` | Default. Pool tool and state intersection and union counts. |
+| `weight = 0.25` | Blend 75% tool similarity with 25% state similarity. Zero still computes tags. One requires nonempty state and uses state alone. |
+| `strict = true` | Use `--strict-state` to partition by identical positive binary tags before tool comparison. Requires nonempty tags. Omit weight and ambiguity. |
+| `max_contradictions = 2` | Ternary only. Enforce the limit between every pair, even through a DBSCAN chain. Zero forbids conflicts. Use `"none"` to clear an inherited cap. |
 
-Consent uses the remaining allowance. The forecast never authorizes spending.
-On resume, completed calls reduce the forecast at their role's mean cost.
-An exact completed checkpoint costs nothing to reuse. Missing prices block paid work.
+Ternary similarity divides shared positives by shared positives plus opposite
+signs. Skipped questions, unknowns and shared negatives add nothing. If state is incomparable,
+mixed scoring uses tools alone. Family membership uses no chat review.
 
-The forecast uses pinned rates and local token counts. It measures every
-request and conversation, sampling up to 64 calls, actions and observations
-per level and scoring scope. Each decision question is priced for its own
-copy of the state, even when multiple questions share a batch. Supplied
-questions use their declared levels and measured lengths.
+**Actor evidence.** Local checks and model decisions run by default and never affect grouping.
+Use `--errors off` or `mode = "off"` under `[errors]` to skip all checks.
+Signals cover failures, retries, incomplete calls, schema issues and unusual trajectories.
+Only a proven schema violation creates a local `invalid_arguments` incident.
 
-Before discovery, the forecast assumes the configured proposal and retained
-question counts are filled. It distributes new environment questions evenly
-over requests and conversations, and error questions over requests, calls,
-actions and observations where present. Until review, it groups requests by
-available tools, using observed tools when declarations are absent, up to
-the cluster limit. Actual choices can change the billed volume considerably.
-The forecast assumes short structured replies, with no retries or rechecks.
-Use `--verbose` to inspect the assumptions alongside per-role costs.
-Independent model requests run concurrently, with at most 64 in flight for
-each build operation. Authoring replies, feature scores, reviews and replay
-results are assembled in their original order. Dependent steps still wait
-for the preceding evidence. The operation's hard cap applies to all in-flight
-reservations, so a cap below the combined reservations may limit concurrency.
+**Error decisions.** Use `--errors local` or `mode = "local"` under `[errors]` to skip model checks.
+Analyze sends one judgment batch for each assessable request. It includes the goal,
+used tool definitions, ordered actions, arguments, complete results and actor replies.
+Parallel actions share a cutoff. Sanitized content can still include personal data.
 
-Use `--config analysis.toml` to configure another gateway or adjust the defaults.
-Only load trusted settings. They select the endpoint that receives your private
-evidence and the environment variable that supplies its key. For a remote
-Experiential gateway, use HTTPS and supply both model tables with the actual
-alias revision pins and upper-bound prices for those revisions. For example,
-replace the illustrative revisions and prices below before running.
+Analyze budgets for the questions and reserves at least 15% for framing and tokenizer
+differences. If the request is too large, it simulates replacing the largest result
+with references and possible tags, then the next largest, stopping as soon as it fits.
+Only selected actions need tag calls. Each uses its own visible context and observation.
+If no safe representation fits, Analyze records an abstention without dropping actions.
 
-```toml
-decision_model = "clef"
-llm_model = "deepseek-v4.1-flash-1214-uncensored"
+`error_checks` retains raw request scores and any tagged actions. The report counts
+intact and tagged results separately. Use `--reuse-features` and `--error-ambiguity 0.2 0.8`
+to adjust request verdicts offline. Use Prepare input to collect new decisions.
 
-[gateway]
-base_url = "https://gateway.example.org/v1"
-key_env = "EXP_GATEWAY_KEY"
+**Resume and transfer.** An exact plan reuses verified work. Pending turn scores reserve a full
+context per dependent request. `--max-usd` caps cumulative spend. `--yes` authorizes the estimate
+including budget warnings. Resolve uncertain charges before resuming.
 
-[gateway.models.clef]
-kind = "decision"
-identity = "decision-revision"
-context_tokens = 65536
-max_output_tokens = 32
-input_usd_per_million = 1.0
-output_usd_per_million = 0.0
-
-[gateway.models."deepseek-v4.1-flash-1214-uncensored"]
-kind = "chat"
-identity = "chat-revision"
-context_tokens = 65536
-max_output_tokens = 8192
-input_usd_per_million = 2.0
-output_usd_per_million = 8.0
-
-[tagging]
-seed = 0
-author_size = 256
-pilot_size = 256
-environment_limit = 256
-shared_error_limit = 32
-family_error_limit = 32
-
-[clustering.request]
-max_clusters = 12
-seeds = 8
-folds = 5
-min_stability = 0.8
-
-[review]
-sample_size = 32
-batch_size = 16
-```
-
-The client verifies alias and revision headers on successful HTTP calls.
-Explicit prices are operator-supplied bounds. Verify them against the deployed
-gateway before authorizing spend. To change the default aliases or sampling seed,
-use `--decision-model`, `--llm-model` or `--seed`. A `[roles]` table may override
-individual roles such as `"discovery.author"`, `"tagging.environment"` and `review`.
-
-**Question banks.** In `discover` mode the author proposes yes/no questions from
-a seeded sample and examples covering additional tools and record structures.
-The pilot measures how well questions distinguish different environments. In
-`extend` mode supplied questions take priority. In `fixed` mode only the supplied
-questions are scored. For a small or homogeneous corpus where discovery yields
-no qualifying questions, try a fixed bank. Save the following example as `bank.toml`.
-
-```toml
-bank_id = "orders"
-version = 1
-
-[[questions]]
-id = "refund"
-level = "request"
-purpose = "environment"
-text = "Can the agent reverse a payment?"
-
-[[questions]]
-id = "unverified"
-level = "request"
-purpose = "error"
-text = "Did the actor report success without verifying the outcome?"
-```
-
-```bash
-exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --mode fixed --bank bank.toml --dry-run
-```
-
-Environment features describe available tools and inferred state. A Bernoulli
-mixture clusters request vectors using shared setup and the individual request's
-execution. Every request is reviewed, including unanswered prompts. A reviewer
-may accept, reject or mark a request uncertain. Rejected and uncertain requests
-remain in the report as unassigned. Actor errors are scored separately, with
-shared and family-specific questions. Each request can form its own family.
-In fixed mode, cover each request with at least one shared error question.
-For example, a request-level question covers chats with or without tools.
-Family-specific questions can add detail after review. For a single request,
-an error question for its exact family also suffices. No tasks or simulators
-are created.
-
-For request tagging, analysis includes each tool attempt and its result once.
-It preserves changes to the model's visible history, instructions and tools.
-It estimates context use locally with the gateway's packaged `o200k_base`
-tokenizer and shortens evidence only when the full view exceeds the available
-space. Provider token counts can differ. Spending limits still use conservative
-upper bounds, and the prepared evidence stays intact.
-
-**Resume and transfer.** Repeating a matching command reuses verified work.
-If the result was saved before a checkpoint write failed, the same command
-verifies the result and its spend ledger and finishes without a model call.
-An incomplete response blocks completion. Reconcile any unknown charges
-before retrying. Use `--rerun-from discovery|tagging|clustering|review|errors`
-to deliberately repeat a step and dependent work against the matching completed
-analysis. Earlier checkpoints stay intact. `errors` repeats both error scopes
-while preserving environment memberships. Preview recomputation with `--dry-run`.
-
-The receipt identifies the checkpoint and a readable JSON report. The immutable
-output includes `report.json` with family sizes and revisions, question selection
-counts by reason and spend by gateway alias. The full `analysis.json` includes
-the supporting evidence and individual review reasons. Use `--bundle-out private-analysis.json`
-to export the result and the exact preparation it needs. Protect these files as
-private evidence. Verify the source of any bundle before importing it.
+The receipt identifies an immutable checkpoint and a content-free `report.json`
+with coverage, exclusions, incidents and costs. Private `analysis.json` stores
+the evidence, model pins, policy, assignments and features. State artifacts pin
+definitions, prompts, routes and revision. Each profile records scores for asked
+questions and exact follow-up batches. Hierarchical reports include counts by
+level in `state_levels`. Family summaries separate skipped and uncertain answers.
+Use `--bundle-out private-analysis.json` for a private transfer with Prepare.
 
 ```bash
 exp build analyze review --root ./review-root --restore private-analysis.json --dry-run
 exp build analyze review --root ./review-root --restore private-analysis.json
 ```
 
-Python callers pass an exact `input_checkpoint` and an `AnalyzeInput` from
-`exp.build.analyze.contracts` as `analyze_input` to `plan_build` and `execute_build`
-with `stage=BuildStage.ANALYZE`. Pass the approved plan's `preview` as
-`approved_analysis` to bind execution to the reviewed estimate.
-For a resolved analysis or grounding plan, read `preview.expected_cost_usd`,
-`preview.upper_bound_usd` and `preview.ceiling_usd` for the forecast, upper
-bound and effective cap. The plan's `estimated_cost_usd` is the remaining
-allowance used for consent.
-`exp.build.analyze.artifacts.load_analyzed_corpus(store, reference)` verifies
-both stages and resolves the complete typed result. For direct in-memory use,
-`exp.build.analyze.engine.analyze_evidence` accepts prepared evidence, an
-`AnalysisPolicy` and a caller-owned `AnalysisModels` binding.
+**Regroup offline.** Use `--reuse-features` in place of `--input`. It inherits
+the verified Analyze checkpoint's Prepare input, model pins, vocabulary and
+grouping settings. Override the grouping in TOML or with flags. A dry run
+actually groups requests in memory. Omit `--dry-run` to publish a new Analyze
+checkpoint, retaining the source reference. Neither needs a running gateway,
+credentials or a local cache of model receipts. With local checks enabled,
+Analyze recomputes family statistics for the new memberships.
 
-To inspect approved members, pass the analysis checkpoint returned by execution
-or restore to the public reader. Each request includes the history at its user
-turn, the inputs recorded for individual calls, tool observations, leakage group
-and scored questions. Treat the resolved evidence as private.
+```bash
+exp build analyze support-agent --reuse-features "$ANALYZE_CHECKPOINT" --state-weight 0.10 --dry-run
+```
+
+Python callers use `AnalyzeInput` from `exp.build.analyze.contracts` with
+`plan_build` and `execute_build`. Pass the exact `input_checkpoint`, the same
+`analyze_input` and the reviewed `preview` as `approved_analysis`. For repeated
+experiments, open the feature source once.
+
+```python
+from exp.build.analyze.regroup import SavedFeatures
+
+saved = SavedFeatures(store, checkpoint)
+trial = saved.policy.model_copy(update={"state_weight": 0.1, "errors": "off"})
+comparison = saved.regroup(trial)
+new_checkpoint, report = saved.publish(trial)
+```
+
+`load_analyzed_corpus(store, checkpoint)` verifies both stages and resolves all
+requests. `load_analysis` exposes approved families. The capability vector stays
+separate from `request.profile.state`, which holds probabilities and tags when
+scored. Use `state.ternary` for the signed view in ternary mode.
 
 ```python
 from exp.build.analyze.artifacts import load_analysis
 
 analysis = load_analysis(store, checkpoint)
+bank = analysis.state_vocabulary
 for family in analysis.approved_families:
     evidence = analysis.family_evidence(family.family_id, revision=family.revision)
-    for request in evidence.requests:
-        messages = request.input.messages
-        calls = request.calls
-        features = request.environment
-        errors = request.shared_errors + request.family_errors
+    summary = analysis.family_state(family.family_id, exclude_groups=held_out_ids)
 ```
+
+`family.state_summary` includes all members. The filtered reader omits entire
+leakage groups before computing positive, negative and unknown counts and
+mean probability. Counts are per request. Unscored requests contribute to
+`requests` but never to `scored` or the mean. Disabled scoring gives `None`.
 
 ### Continue from analysis through Harbor
 
@@ -420,9 +391,10 @@ configured local gateway aliases for analysis.
 
 ```toml
 [analyze]
-decision_model = "clef"
-llm_model = "deepseek-v4.1-flash-1214-uncensored"
 max_usd = 10.0
+
+[analyze.tools]
+model = "text-embedding-3-small"
 
 [ground]
 simulator_model = "deepseek-v4.1-flash-1214-uncensored"
