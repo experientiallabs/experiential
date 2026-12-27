@@ -11,7 +11,28 @@ from exp.build.base.contracts import BuildStage
 from exp.build.base.errors import StageUnavailableError
 from exp.build.ground.contracts import GroundInput
 from exp.build.prepare.contracts import PrepareInput
+from exp.build.sample.contracts import SampleInput
 from exp.build.service import execute_build, plan_build
+
+
+def test_full_build_rejects_selection_only_before_spend(tmp_path: Path) -> None:
+    """Never authorize a stage when the scheduled Sample cannot supply Export."""
+    store, checkpoint = prepared_project(tmp_path)
+    before = store.artifacts.list_ids()
+    authorize = Mock()
+    for entry in (plan_build, execute_build):
+        with pytest.raises(ValueError, match="authored tasks"):
+            entry(
+                "demo",
+                root=store.paths.root,
+                input_checkpoint=checkpoint,
+                analyze_input=fixed_input(),
+                ground_input=GroundInput(compiler_model=None),
+                sample_input=SampleInput(authoring=None),
+                **({"before_stage": authorize} if entry is execute_build else {}),
+            )
+    authorize.assert_not_called()
+    assert store.artifacts.list_ids() == before
 
 
 def test_plan_lists_every_stage_in_order_without_creating_project(tmp_path: Path) -> None:
@@ -24,8 +45,9 @@ def test_plan_lists_every_stage_in_order_without_creating_project(tmp_path: Path
     assert plan.stages[1].estimated_cost_usd is None
     assert "Analysis gateway unavailable" in plan.stages[1].blockers[0]
     assert "Grounding gateway unavailable" in plan.stages[2].blockers[0]
-    assert all(not item.blockers for item in plan.stages[3:])
-    assert all(item.estimated_cost_usd == 0 for item in plan.stages[3:])
+    assert plan.stages[3].blockers
+    assert all(item.estimated_cost_usd is None for item in plan.stages[2:4])
+    assert not plan.stages[4].blockers and plan.stages[4].estimated_cost_usd == 0
     assert [item.input_pending for item in plan.stages] == [False, True, True, True, True]
     assert not root.exists()
 

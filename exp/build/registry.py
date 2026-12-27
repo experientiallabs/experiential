@@ -68,6 +68,17 @@ def select_stages(
         raise ValueError("Sample settings apply only to sample or run.")
     if export_input is not None and stage not in (None, BuildStage.EXPORT):
         raise ValueError("Export settings apply only to export or run.")
+    if (
+        stage is None
+        and resume_after != BuildStage.SAMPLE
+        and sample_input is not None
+        and sample_input.authoring is None
+        and sample_input.include_recorded
+    ):
+        raise ValueError(
+            "Export requires authored tasks. Enable Sample authoring for a full build "
+            "or use exp build sample --selection-only to stop at candidates."
+        )
     if approved_analysis is not None and stage != BuildStage.ANALYZE:
         raise ValueError("An analysis preview authorizes only standalone analysis.")
     stages: tuple[Stage, ...] = (

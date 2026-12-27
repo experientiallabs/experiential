@@ -65,6 +65,7 @@ def test_full_run_from_raw_traces_through_gateway_to_harbor(
             "[analyze.families]\nmin_observations=0\n"
             f'[analyze.gateway]\nbase_url="{url}/v1"\n'
             '[ground]\ncompiler_model=false\nsimulator_model="coding"\n[sample]\nlimit=2\nseed=4\n'
+            f'[sample.authoring]\nmodel="coding"\n[sample.gateway]\nbase_url="{url}/v1"\n'
         )
         preview = runner.invoke(app, [*args, "--dry-run"])
         assert preview.exit_code == 0, preview.output
@@ -77,7 +78,7 @@ def test_full_run_from_raw_traces_through_gateway_to_harbor(
         pins = re.findall(r"Checkpoint: (\S+-checkpoint-[0-9a-f]+)", result.output)
         assert len(pins) == 5
         assert "Harbor tasks: 2" in result.output and len(list(dest.glob("tasks/*"))) == 2
-        assert calls == ["embed"]
+        assert calls == ["embed", "author", "author"]
         ordered = calls.copy()
         monkeypatch.delenv("EXP_GATEWAY_KEY")
         again = runner.invoke(app, args)
@@ -96,6 +97,7 @@ def test_full_run_from_raw_traces_through_gateway_to_harbor(
 
 def test_standalone_stages_and_resume_at_analysis(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Consume exact predecessors, materialize the selected subset and restore it elsewhere."""
     store, ref = analyzed_project(tmp_path)
@@ -104,42 +106,58 @@ def test_standalone_stages_and_resume_at_analysis(
     out = tmp_path / "first"
     bundle = tmp_path / "private.json"
     previous = f"{ref.artifact_id}@{ref.sha256}"
-    for command, options in (
-        ("ground", ["--no-compiler", "--review-mode", "disabled"]),
-        ("sample", ["--limit", "1"]),
-        ("export", ["--out", str(out), "--bundle-out", str(bundle)]),
-    ):
-        invocation = ["build", command, *args, "--input", previous, *options]
-        before = store.artifacts.list_ids()
-        preview = runner.invoke(app, [*invocation, "--dry-run"])
-        assert preview.exit_code == 0, preview.output
-        if command == "ground":
-            assert "Expected cost: $0.000000" in preview.output
-            assert "Upper bound: $0.000000" in preview.output
-            assert "Hard cap: $0.000000" in preview.output
-        assert store.artifacts.list_ids() == before and not out.exists()
-        done = runner.invoke(app, invocation)
-        assert done.exit_code == 0, done.output
-        previous = done.output.split("Checkpoint: ")[1].split()[0]
-    assert len(list(out.glob("tasks/*/task.toml"))) == 1
-    config = tmp_path / "run.toml"
-    config.write_text("[ground]\ncompiler_model=false\n")
-    resume = runner.invoke(
-        app,
-        [
-            "build",
-            "run",
-            *args,
-            "--input",
-            ref.artifact_id,
-            "--config",
-            str(config),
-            "--out",
-            str(tmp_path / "all"),
-        ],
-    )
-    assert resume.exit_code == 0, resume.output
-    assert "Harbor tasks: 2" in resume.output and "Building analyze" not in resume.output
+    calls: list[str] = []
+    config = tmp_path / "sample.toml"
+    run_config = tmp_path / "run.toml"
+    with native_models(store.paths.root, calls) as (url, key):
+        monkeypatch.setenv("EXP_GATEWAY_KEY", key)
+        options_table = {"authoring": {"model": "coding"}, "gateway": {"base_url": f"{url}/v1"}}
+        config.write_text(tomli_w.dumps(options_table))
+        run_config.write_text(
+            tomli_w.dumps(
+                {"ground": {"compiler_model": False}, "sample": {**options_table, "limit": 2}}
+            )
+        )
+        for command, options in (
+            ("ground", ["--no-compiler", "--review-mode", "disabled", "--verbose"]),
+            ("sample", ["--limit", "1", "--config", str(config)]),
+            ("export", ["--out", str(out), "--bundle-out", str(bundle)]),
+        ):
+            invocation = ["build", command, *args, "--input", previous, *options]
+            before = store.artifacts.list_ids()
+            preview = runner.invoke(app, [*invocation, "--dry-run"])
+            assert preview.exit_code == 0, preview.output
+            if command == "ground":
+                assert "Expected cost: $0.000000" in preview.output
+                assert "Upper bound: $0.000000" in preview.output
+                assert "Hard cap: $0.000000" in preview.output
+            assert store.artifacts.list_ids() == before and not out.exists()
+            done = runner.invoke(app, invocation)
+            assert done.exit_code == 0, done.output
+            if command == "ground":
+                assert "Private transition index:" in done.output
+                assert len(list(store.paths.runtime_directory.rglob("transitions.db"))) == 1
+            previous = done.output.split("Checkpoint: ")[1].split()[0]
+        assert not list(out.rglob("transitions.db"))
+        assert b"transitions.db" not in bundle.read_bytes()
+        assert len(list(out.glob("tasks/*/task.toml"))) == 1
+        resume = runner.invoke(
+            app,
+            [
+                "build",
+                "run",
+                *args,
+                "--input",
+                ref.artifact_id,
+                "--config",
+                str(run_config),
+                "--out",
+                str(tmp_path / "all"),
+            ],
+        )
+        assert resume.exit_code == 0, resume.output
+        assert "Harbor tasks: 2" in resume.output and "Building analyze" not in resume.output
+        assert calls == ["author", "author"]
     fresh = tmp_path / "fresh"
     restore = ["build", "export", "copy", "--root", str(fresh), "--restore", str(bundle)]
     assert runner.invoke(app, [*restore, "--dry-run"]).exit_code == 0 and not fresh.exists()
@@ -206,7 +224,13 @@ def test_ground_index_flags_and_standalone_or_pipeline_toml(tmp_path: Path) -> N
     args = ["demo", "--root", str(store.paths.root), "--input", pin, "--config", str(settings_path)]
     for command in ("ground", "run"):
         stage = {"compiler_model": False, "index_transitions": False}
-        settings_path.write_text(tomli_w.dumps({"ground": stage} if command == "run" else stage))
+        settings_path.write_text(
+            tomli_w.dumps(
+                {"ground": stage, "sample": {"gateway": settings().model_dump(mode="json")}}
+                if command == "run"
+                else stage
+            )
+        )
         preview = runner.invoke(app, ["build", command, *args, "--dry-run"])
         assert preview.exit_code == 0, preview.output
         assert "Transition indexing: off" in preview.output

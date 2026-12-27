@@ -71,11 +71,13 @@ def test_visible_history_and_private_task_files(packages: HarborPackages, tmp_pa
         assert "rubric" not in instruction
         if len(binding["actor_messages"]) == 1:
             assert "Provide the number." not in instruction
-            assert "Provide the number." in str(binding["reference"])
+            assert "Provide the number." not in str(binding["reference"])
         else:
             assert "Provide the number." in instruction
             assert instruction.count("Order 42.") == 1
-            assert binding["reference"] is None
+        assert "Resolve the particular order" in binding["reference"]["objective"]
+        assert "Resolve the particular order" not in instruction
+        assert "unrelated orders" not in instruction
 
 
 def test_subset_archive_is_deterministic(packages: HarborPackages, tmp_path: Path) -> None:
