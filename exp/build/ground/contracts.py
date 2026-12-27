@@ -132,6 +132,193 @@ class Simulator(ContractModel):
     system_prompt: str = Field(min_length=1, repr=False)
 
 
+class EvidenceRef(ContractModel):
+    """Address one observation through the verified analysis reader.
+
+    Attributes:
+        request_id: Member containing the observed decision.
+        group_id: Leakage group that supplied the observation.
+        call_id: Exact model invocation within the member.
+        action_id: Tool attempt, including repeated calls with the same arguments.
+    """
+
+    request_id: ArtifactId
+    group_id: ArtifactId
+    call_id: ArtifactId
+    action_id: ArtifactId
+
+
+class ResponseShape(ContractModel):
+    """A bounded description of a result without customer values.
+
+    Attributes:
+        kind: Decoded container or scalar type.
+        fields: Representative nested paths with value types, in stable order.
+        truncated: Whether fields or text exceeded the inspection limit.
+        error: General failure category when recognizable without storing raw messages.
+    """
+
+    kind: str
+    fields: tuple[str, ...]
+    truncated: bool
+    error: str | None = None
+
+
+def _placeholder(kind: str) -> JsonValue:
+    """Represent an observed type without carrying the original value into a task."""
+    if kind == "object":
+        return {}
+    if kind == "array":
+        return []
+    return None if kind == "null" else f"<{kind}>"
+
+
+class OutcomePattern(ContractModel):
+    """One observed response variant for an operation.
+
+    Attributes:
+        failed: Failure explicitly marked by the recorder.
+        shape: Structural template for this class of result.
+        count: Number of observed responses matching this template.
+        example: One concrete supporting transition for private inspection.
+    """
+
+    failed: bool
+    shape: ResponseShape
+    count: int = Field(gt=0)
+    example: EvidenceRef
+
+    def template(self) -> JsonObject:
+        """Expand the parent-first field paths into an example with typed placeholders."""
+        root = _placeholder(self.shape.kind)
+        nodes: dict[str, JsonValue] = {"": root}
+        for field in self.shape.fields:
+            path, kind = field.rsplit(":", 1)
+            value = _placeholder(kind)
+            if path.endswith("[]"):
+                parent = nodes[path[:-2]]
+                if isinstance(parent, list):
+                    parent.append(value)
+            else:
+                prefix, _, name = path.rpartition(".")
+                parent = nodes[prefix]
+                if isinstance(parent, dict):
+                    parent[name] = value
+            nodes[path] = value
+        return {
+            "failed": self.failed,
+            "result": root,
+            "count": self.count,
+            "error": self.shape.error,
+            "partial": self.shape.truncated,
+        }
+
+
+class ValueLink(ContractModel):
+    """An observed reuse of a returned identifier in a later action.
+
+    Attributes:
+        producer: Operation that returned the value.
+        output_field: Field path in the earlier result.
+        input_field: Field path in the later arguments.
+        groups: Independent groups witnessing the link.
+    """
+
+    producer: ArtifactId
+    output_field: str
+    input_field: str
+    groups: int = Field(ge=2)
+
+
+class OperationSpec(ContractModel):
+    """Private behavioral evidence for structurally compatible declarations.
+
+    Attributes:
+        operation_id: Stable local operation identity.
+        capability_id: Analysis cluster suggesting the operation's aliases.
+        names: Public aliases represented by the operation.
+        declarations: Digests of the complete original normalized tool definitions.
+        successes: Paired results without a recorded failure.
+        failures: Explicitly failed results.
+        missing: Attempts without a paired observation.
+        groups: Independent construction groups with paired evidence.
+        patterns: Bounded common success and failure shapes with provenance.
+        profiles: Response variants for recurring argument forms, by profile digest.
+        links: Repeated, directional cross-call identifier reuse.
+        echoes: Same-named arguments consistently repeated in successful results.
+    """
+
+    operation_id: ArtifactId
+    capability_id: ArtifactId
+    names: tuple[str, ...] = Field(min_length=1)
+    declarations: tuple[Sha256, ...] = Field(min_length=1)
+    successes: int = Field(ge=0)
+    failures: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    groups: int = Field(ge=0)
+    patterns: tuple[OutcomePattern, ...]
+    profiles: dict[Sha256, OutcomePattern] = Field(repr=False)
+    links: tuple[ValueLink, ...]
+    echoes: tuple[str, ...]
+
+    @property
+    def status(self) -> Literal["observed", "failure_only", "unobserved"]:
+        """Distinguish a witnessed failure from positive support for normal behavior."""
+        if self.successes:
+            return "observed"
+        return "failure_only" if self.failures else "unobserved"
+
+    def guide(self, visible: dict[str, str]) -> JsonObject:
+        """Expose response structure and links only to other visible operations."""
+        return {
+            "evidence": self.status,
+            "independent_groups": self.groups,
+            "observed_successes": self.successes,
+            "observed_failures": self.failures,
+            "echoed_arguments": list(self.echoes),
+            "profiles": {key: p.template() for key, p in self.profiles.items()},
+            "responses": [p.template() for p in self.patterns],
+            "observed_value_reuse": [
+                {
+                    "from_tool": visible[link.producer],
+                    "result": link.output_field,
+                    "argument": link.input_field,
+                    "groups": link.groups,
+                }
+                for link in self.links
+                if link.producer in visible
+            ],
+        }
+
+
+class Coverage(ContractModel):
+    """Local evidence inventory, separate from optional simulator evaluation.
+
+    Attributes:
+        operations: Total distinct operations, including those never called.
+        observed: Operations with at least one successful observation.
+        failure_only: Operations whose only paired observations were failures.
+        unobserved: Operations with no paired observations.
+        successes: Number of successful pairs.
+        failures: Number of failed pairs.
+        missing: Unpaired attempts of visible tools.
+        unbound: Actions without a matching declaration at their cutoff.
+        links: Number of supported cross-call dependencies.
+        held_out_groups: Independent leakage groups excluded from construction.
+    """
+
+    operations: int
+    observed: int
+    failure_only: int
+    unobserved: int
+    successes: int
+    failures: int
+    missing: int
+    unbound: int
+    links: int
+    held_out_groups: int
+
+
 class GroundingResource(ContractModel):
     """Versioned, private material usable by a compatible simulation runtime.
 
