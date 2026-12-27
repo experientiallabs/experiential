@@ -38,7 +38,7 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   recomputation and private transfer. The loopback integration uses controlled model
   responses. It checks execution and preservation of evidence. Model quality and
   production pricing remain deployment-specific.
-  `ground` freezes simulator prompts with bounded family examples. Review is disabled
+  `ground` compiles family rules and indexes recorded transitions. Review is disabled
   by default. Optional advisory and blocking probes measure replay of recorded examples.
   `sample` selects recorded requests or accepts supplied cases with private task bindings.
   Its default rubrics are deterministic templates. `export` produces a private Linux

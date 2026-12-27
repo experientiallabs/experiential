@@ -51,47 +51,25 @@ def validation_shape(schema: JsonValue) -> JsonValue:
     return result
 
 
-def _function(name: str, description: str, parameters: JsonObject) -> JsonObject:
-    """Project one function into the portable chat tool interface."""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
-        raise ValueError("Tool name is incompatible with chat functions. Select another request.")
-    return {
-        "type": "function",
-        "function": {"name": name, "description": description, "parameters": parameters},
-    }
-
-
 def normalize_tools(value: JsonValue) -> tuple[JsonObject, ...]:
-    """Return deterministic function definitions from one recorded tools field.
-
-    Args:
-        value: Ordered source tools or a missing declaration.
-
-    Returns:
-        The normalized public tools, ordered by name.
-
-    Raises:
-        ValueError: A definition is malformed, conflicting or unusable by chat.
-    """
-    declarations = collect_tools([{"tools": value}], keys=("tools",), error_type=ValueError)
-    return tuple(_function(t.name, t.description, t.input_schema) for t in declarations)
-
-
-def declared_tools(request: RequestEvidence) -> dict[str, JsonObject]:
-    """Validate schemas across every invocation in a request."""
-    values: list[JsonObject] = [{"tools": request.input.tools}]
-    values.extend({"tools": call.input.tools} for call in request.calls)
-    declarations = collect_tools(values, keys=("tools",), error_type=ValueError)
-    return {t.name: _function(t.name, t.description, t.input_schema) for t in declarations}
-
-
-def observed_tools(request: RequestEvidence) -> dict[str, JsonObject]:
-    """Recover observed capabilities without inferring required arguments from one example."""
-    return {
-        action.name: _function(action.name, "Observed tool call.", {"type": "object"})
-        for call in request.calls
-        for action in call.actions
-    }
+    """Return the exact public functions at a single recorded input, ordered by name."""
+    tools: list[JsonObject] = []
+    for t in collect_tools([{"tools": value}], keys=("tools",), error_type=ValueError):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t.name):
+            raise ValueError(
+                "Tool name is incompatible with chat functions. Select another request."
+            )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.input_schema,
+                },
+            }
+        )
+    return tuple(tools)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,11 +110,13 @@ class Catalog:
         last: JsonValue = None
         bindings: dict[str, str] = {}
         pending: dict[str, dict[str, str]] = {}
+        inventories: dict[str, dict[str, str]] = {}
+        declarations: dict[str, JsonObject] = {}
         for item in (request.input, *(c.input for c in request.calls)):
             if last is not item.tools:
                 last = item.tools
                 digest = sha256_json(last)
-                if digest not in self._sets:
+                if digest not in self._sets and digest not in inventories:
                     entries = {}
                     for tool in normalize_tools(last):
                         fn = tool["function"]
@@ -147,12 +127,16 @@ class Catalog:
                                 "Unknown declaration. Check the approved family inventory."
                             )
                         key = sha256_json(tool)
-                        self._tools.setdefault(key, tool)
-                        self._name[key] = name
+                        declarations[key] = tool
                         entries[name] = key
-                    self._sets[digest] = entries
-                bindings = self._sets[digest]
+                    inventories[digest] = entries
+                bindings = self._sets[digest] if digest in self._sets else inventories[digest]
             pending[item.input_id] = bindings
+        # Do not let a later invalid inventory contribute evidence of alias conflicts.
+        self._sets.update(inventories)
+        self._tools.update(declarations)
+        for entries in inventories.values():
+            self._name.update({key: name for name, key in entries.items()})
         self._inputs.update(pending)
 
     def partition(self) -> tuple[Operation, ...]:

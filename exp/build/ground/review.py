@@ -1,20 +1,26 @@
-"""One bounded simulator replay check with two independent seeded observations."""
+"""Check held-out tool behavior in bounded, independently repeated gateway calls."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from pydantic import Field
 
 from exp.build.base.costs import TokenForecast
-from exp.build.ground.construction import Candidate
+from exp.build.ground.behavior import decode, describe
+from exp.build.ground.construction import _PROMPT, Candidate
 from exp.build.ground.contracts import (
     FamilyOutcome,
     FidelityReview,
     GroundBinding,
+    Probe,
     Replay,
+    ResponseShape,
+    ReviewObservation,
     ReviewStatus,
 )
+from exp.build.ground.world.policy import POLICY
 from exp.common.core.artifacts import (
     ArtifactId,
     ContractModel,
@@ -35,7 +41,7 @@ class Receipt(ContractModel):
     Attributes:
         key: Exact context, producer, deployment and repetition identity.
         operation: Previous authorized operation which made this call.
-        result: Complete, ordered observations and inferred effects.
+        result: Complete, ordered simulated observations.
         charged_usd: Amount settled for this successful call only.
     """
 
@@ -47,48 +53,103 @@ class Receipt(ContractModel):
 
 @dataclass(frozen=True)
 class Attempt:
-    """A single authorized replay to execute or reuse.
+    """One group of actions and a previously settled replay if present.
 
     Attributes:
-        key: Exact probe identity, distinct across the two repeated probes.
-        receipt: Validated successful response when already present.
+        key: Content-addressed identity for this batch and repeat.
+        receipt: Verified earlier response or None for a new dispatch.
+        batch: Ordered held-out actions under review.
+        limit: Maximum completion tokens reserved for this batch.
     """
 
     key: str
     receipt: Receipt | None
+    batch: tuple[Probe, ...]
+    limit: int
 
 
-def _payload(candidate: Candidate) -> JsonObject:
-    """Ask the simulator to replay one example per retained observation without a judge."""
+def _payload(batch: tuple[Probe, ...]) -> JsonObject:
+    """Send only inputs and training-derived guidance, never reference outputs."""
     return {
         "operation": "replay",
         "instructions": (
-            "Replay each example independently from its original starting facts. "
-            "Return JSON with two arrays, observations and effects, in input order. "
-            "For tool calls return an observation with result and failed. "
-            "For chat return the list of assistant messages. Preserve observed values. "
-            "For each effect describe the inferred state change or null if unknown."
+            "Simulate each action independently. Use the corresponding guide.typical_result "
+            "as the template for result. Replace placeholders with plausible typed values. "
+            "The failed flag is a sibling of result. Return JSON with one observations array. "
+            f"Return exactly {len(batch)} entries, one for EVERY case without skipping errors. "
+            "Each entry is an object with two properties, failed (boolean) and result "
+            "(the simulated value). Only observations may appear at the JSON root. "
+            "For failures use a realistic error message or object matching the error category. "
+            "Preserve case order, every applicable field and all nested elements. "
+            "Keep lists to one representative item and strings short. Respond once per case."
         ),
-        "actions": [p.action for p in candidate.probes],
+        "actions": [case.action for case in batch],
     }
 
 
-def expected_replay_usd(candidate: Candidate, model: GatewayModel) -> float:
-    """Price one real replay prompt with the recorded observations as a reply-size proxy."""
-    if candidate.world is None:
-        return 0.0
-    reply: JsonObject = {
-        "observations": [probe.expected for probe in candidate.probes],
-        "effects": [None for _ in candidate.probes],
-    }
-    tokens = count_reservation_tokens(canonical_json_bytes(reply).decode())
+def _batches(candidate: Candidate, model: GatewayModel) -> Iterator[tuple[tuple[Probe, ...], int]]:
+    """Bound context and output independently of the family's operation count."""
+    assert candidate.world
+    output = min(3072, model.max_output_tokens, model.context_tokens // 3)
+    fixed = (
+        count_reservation_tokens(_PROMPT)
+        + (POLICY.private_tokens + 32 if candidate.evidence else 0)
+        + count_reservation_tokens(canonical_json_bytes(_payload(())).decode())
+        + 512
+    )
+    available = model.context_tokens - fixed - output
+    cost = 0
+    batch: list[Probe] = []
+    for p in candidate.probes:
+        tokens = count_reservation_tokens(canonical_json_bytes(p.action).decode()) + 8
+        if tokens > available or output < 512:
+            raise ValueError("A held-out probe exceeds capacity. Choose a larger simulator model.")
+        if batch and (cost + tokens > available or (len(batch) + 1) * 512 > output):
+            yield tuple(batch), 512 * len(batch)
+            batch = []
+            cost = 0
+        batch.append(p)
+        cost += tokens
+    if batch:
+        yield tuple(batch), 512 * len(batch)
+
+
+def expected_replay_usd(candidate: Candidate, model: GatewayModel, attempt: Attempt) -> float:
+    """Forecast one batch from observed structure with a bounded reply per case."""
+    assert candidate.world
+    tokens = count_reservation_tokens(
+        canonical_json_bytes([p.expected for p in attempt.batch]).decode()
+    )
     work = TokenForecast()
     work.chat(
-        candidate.world.simulator.system_prompt,
-        _payload(candidate),
-        min(tokens, model.max_output_tokens),
+        candidate.world.simulator.system_prompt, _payload(attempt.batch), min(tokens, attempt.limit)
     )
-    return min(work.cost_usd(model), model.bound_usd())
+    if candidate.evidence and not candidate.compilation:
+        work.input_tokens += POLICY.private_tokens
+    return min(work.cost_usd(model), model.bound_usd(max_tokens=attempt.limit))
+
+
+def blocking_preflight(
+    binding: GroundBinding, candidates: tuple[Candidate, ...]
+) -> tuple[str, ...]:
+    """Refuse spend only when no family could satisfy the strict replay criteria."""
+    if binding.review_mode != "blocking":
+        return ()
+    eligible = [c for c in candidates if c.world]
+    if any(c.probes and not c.uncovered for c in eligible):
+        return ()
+    covered = sum(len(c.probes) for c in eligible)
+    total = sum(c.coverage.operations for c in eligible)
+    if eligible and not total:
+        return (
+            "Blocking review requires declared operations with independent replay evidence. "
+            "Supply tool declarations and recordings or choose advisory or disabled review.",
+        )
+    return (
+        f"Blocking review cannot pass for any selected family. Independent probes cover "
+        f"{covered}/{total} operations across {len(eligible)} eligible families. "
+        "Add independent recordings or choose advisory or disabled review.",
+    )
 
 
 def plan_replays(
@@ -96,36 +157,61 @@ def plan_replays(
     binding: GroundBinding,
     candidate: Candidate,
     producer: str,
+    model: GatewayModel | None,
 ) -> tuple[Attempt, ...]:
-    """Bind each clean-context replay independently so both calls can be resumed."""
+    """Pin each independent repeat to the exact request, model, seed and budget."""
     if binding.review_mode == "disabled" or not candidate.world or not candidate.probes:
         return ()
-    key_data = [
-        producer,
-        candidate.world.ref.revision,
-        binding.gateway_sha256,
-        sha256_json(_payload(candidate)),
-    ]
+    if model is None:
+        raise ValueError("Review needs a pinned model. Check simulator settings.")
     attempts = []
-    for ordinal in range(2):
-        key = sha256_json([*key_data, ordinal])
-        raw = records.read(key)
-        if raw == b"pending":
-            raise ValueError("Unresolved grounding probe. Reconcile its charge before resuming.")
-        receipt = Receipt.model_validate_json(raw) if raw else None
-        if receipt is not None:
-            if receipt.key != key:
-                raise ValueError("Grounding receipt changed. Restore the exact project.")
-            _check(candidate, receipt.result)
-        attempts.append(Attempt(key, receipt))
+    for batch, limit in _batches(candidate, model):
+        payload = sha256_json(_payload(batch))
+        for ordinal in range(2):
+            key = sha256_json(
+                [
+                    producer,
+                    candidate.world.ref.revision,
+                    binding.gateway_sha256,
+                    payload,
+                    limit,
+                    ordinal,
+                ]
+            )
+            raw = None if candidate.evidence and not candidate.compilation else records.read(key)
+            if raw == b"pending":
+                raise ValueError(
+                    "Unresolved grounding probe. Reconcile its charge before resuming."
+                )
+            receipt = Receipt.model_validate_json(raw) if raw else None
+            if receipt is not None:
+                if receipt.key != key:
+                    raise ValueError("Grounding receipt changed. Restore the exact project.")
+                _check(batch, receipt.result)
+            attempts.append(Attempt(key, receipt, batch, limit))
     return tuple(attempts)
 
 
-def _check(candidate: Candidate, replay: Replay) -> None:
-    """Only complete secret-free response rows may be recorded or replayed."""
-    if not len(replay.effects) == len(replay.observations) == len(candidate.probes):
+def _check(batch: tuple[Probe, ...], replay: Replay) -> None:
+    """Only complete, secret-free rows may be recorded or replayed."""
+    if len(replay.observations) != len(batch):
         raise ValueError("Incomplete grounding probe. Check simulator settings and resume.")
     assert_secret_free(replay)
+
+
+def _combine(replays: tuple[Replay, ...]) -> tuple[Replay, ...]:
+    """Reassemble the two full passes from interleaved batch receipts."""
+    if not replays:
+        return ()
+    if len(replays) % 2 or any(
+        not a.observations or len(a.observations) != len(b.observations)
+        for a, b in zip(replays[::2], replays[1::2], strict=True)
+    ):
+        raise ValueError("Incomplete replay pair. Resume review.")
+    return tuple(
+        Replay(observations=tuple(o for batch in replays[n::2] for o in batch.observations))
+        for n in range(2)
+    )
 
 
 def replay_once(
@@ -143,10 +229,16 @@ def replay_once(
     sim = candidate.world.simulator
     records.write(attempt.key, b"pending", exclusive=True)
     try:
-        text = session.chat(sim.model, sim.system_prompt, _payload(candidate), seed=sim.seed)
+        text = session.chat(
+            sim.model,
+            sim.system_prompt,
+            _payload(attempt.batch),
+            seed=sim.seed,
+            max_tokens=attempt.limit,
+        )
         try:
             replay = Replay.model_validate_json(text)
-            _check(candidate, replay)
+            _check(attempt.batch, replay)
         except ValueError:
             raise ValueError(
                 "Invalid grounding replay. Check simulator limits and resume."
@@ -169,6 +261,18 @@ def replay_once(
     return receipt
 
 
+def _matches(probe: Probe, observation: ReviewObservation) -> bool:
+    """Compare error state, type and observed fields without requiring copied private values."""
+    expected = ResponseShape.model_validate(probe.expected["shape"])
+    actual = describe(decode(observation.result), observation.failed)
+    return (
+        observation.failed == probe.expected["failed"]
+        and expected.kind == actual.kind
+        and expected.error == actual.error
+        and set(expected.fields) <= set(actual.fields)
+    )
+
+
 def _verdict(
     binding: GroundBinding, candidate: Candidate, replays: tuple[Replay, ...]
 ) -> tuple[ReviewStatus, str]:
@@ -177,17 +281,18 @@ def _verdict(
         return "not_applicable", "no_supported_member"
     if binding.review_mode == "disabled":
         return "skipped", "review_disabled"
+    if not candidate.world.operations:
+        return "inconclusive", "no_declared_operations"
     if not candidate.probes:
         return "inconclusive", "no_recorded_observation"
     first, second = replays
     if sha256_json(first) != sha256_json(second):
         return "fail", "repeatability_mismatch"
-    expected = [probe.expected for probe in candidate.probes]
-    if sha256_json(list(first.observations)) != sha256_json(expected):
+    if not all(_matches(p, o) for p, o in zip(candidate.probes, first.observations, strict=True)):
         return "fail", "recorded_observation_mismatch"
     if candidate.uncovered:
         return "inconclusive", "missing_tool_coverage"
-    return "pass", "exact_recorded_replays_only"
+    return "pass", "held_out_structure_and_outcome"
 
 
 def decide_family(
@@ -195,13 +300,14 @@ def decide_family(
 ) -> FamilyOutcome:
     """Preserve fidelity evidence even if the final policy excludes this world."""
     enabled = binding.review_mode != "disabled" and candidate.world and candidate.probes
-    if len(replays) != (2 if enabled else 0):
+    passes = _combine(replays)
+    if len(passes) != (2 if enabled else 0):
         raise ValueError("The grounding review is incomplete. Resume the selected operation.")
-    for replay in replays:
-        _check(candidate, replay)
+    for replay in passes:
+        _check(candidate.probes, replay)
     candidate_ref = candidate.world.ref if candidate.world else None
     probes = candidate.probes if enabled else ()
-    status, reason = _verdict(binding, candidate, replays)
+    status, reason = _verdict(binding, candidate, passes)
     review = FidelityReview(
         candidate=candidate_ref,
         status=status,
@@ -229,7 +335,9 @@ def decide_family(
         reason=reason,
         status="usable" if usable else "excluded",
         member_support=candidate.support,
+        coverage=candidate.coverage,
         review_mode=binding.review_mode,
         review=review,
         environment=candidate.world if usable else None,
+        compilation=candidate.compilation,
     )

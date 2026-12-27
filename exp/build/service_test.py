@@ -23,7 +23,8 @@ def test_plan_lists_every_stage_in_order_without_creating_project(tmp_path: Path
     assert "requires --traces" in plan.stages[0].blockers[0]
     assert plan.stages[1].estimated_cost_usd is None
     assert "Analysis gateway unavailable" in plan.stages[1].blockers[0]
-    assert all(not item.blockers for item in plan.stages[2:])
+    assert "Grounding gateway unavailable" in plan.stages[2].blockers[0]
+    assert all(not item.blockers for item in plan.stages[3:])
     assert all(item.estimated_cost_usd == 0 for item in plan.stages[3:])
     assert [item.input_pending for item in plan.stages] == [False, True, True, True, True]
     assert not root.exists()

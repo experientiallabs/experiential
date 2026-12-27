@@ -26,7 +26,7 @@ from exp.common.project import ProjectStore
 def sampled_project(tmp_path: Path) -> tuple[ProjectStore, ArtifactInput]:
     """Build two interactive tasks from one conversation without live model access."""
     store, analysis = analyzed_project(tmp_path)
-    ground = GroundInput(review_mode="disabled")
+    ground = GroundInput(compiler_model=None, review_mode="disabled")
     upstream = execute_ground(store, analysis, ground, plan_ground(store, analysis, ground))
     inputs = SampleInput()
     preview = plan_sample(store, upstream, inputs)
@@ -83,7 +83,7 @@ def test_interactive_tool_sample_uses_only_approved_private_observations(
         store, prep, options, plan_analyze(store, prep, options), transport=FixtureGateway()
     )
     monkeypatch.delenv(KEY_ENV)
-    ground = GroundInput(review_mode="disabled")
+    ground = GroundInput(compiler_model=None, review_mode="disabled")
     upstream = execute_ground(store, analysis, ground, plan_ground(store, analysis, ground))
     stage = SampleStage()
     assert stage.plan(store).blockers
@@ -136,7 +136,7 @@ def test_recorded_tool_scope_is_independent_of_other_family_members(
     analysis = execute_analyze(
         store, prepared, inputs, plan_analyze(store, prepared, inputs), transport=FixtureGateway()
     )
-    ground = GroundInput()
+    ground = GroundInput(compiler_model=None)
     upstream = execute_ground(store, analysis, ground, plan_ground(store, analysis, ground))
     options = SampleInput()
     ref = execute_sample(store, upstream, options, plan_sample(store, upstream, options))
@@ -152,3 +152,41 @@ def test_recorded_tool_scope_is_independent_of_other_family_members(
     (lookup,) = observed.actor.tools
     assert "lookup" in str(lookup) and "credit" not in str(lookup)
     assert "effects" in {c.check_id for c in observed.grading.rubric.checks}
+
+
+def test_sample_preserves_per_request_declarations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two versions of a function may have no unambiguous family default."""
+    rows: list[JsonObject] = []
+    for kind in ("integer", "string"):
+        rows.append(
+            {
+                "id": kind,
+                "messages": [{"role": "user", "content": f"Fetch a {kind} record"}],
+                "tools": [
+                    {
+                        "name": "lookup",
+                        "description": "Read a record",
+                        "input_schema": {"type": "object", "properties": {"id": {"type": kind}}},
+                    }
+                ],
+            }
+        )
+    store, prepared = execute(tmp_path / "root", source_file(tmp_path, rows))
+    inputs = fixed_input()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    analysis = execute_analyze(
+        store, prepared, inputs, plan_analyze(store, prepared, inputs), transport=FixtureGateway()
+    )
+    options = GroundInput(compiler_model=None)
+    upstream = execute_ground(store, analysis, options, plan_ground(store, analysis, options))
+    spec = SampleInput()
+    checkpoint = execute_sample(store, upstream, spec, plan_sample(store, upstream, spec))
+    suite = load_suite(store, checkpoint)
+    tasks = [suite.resolve(ref) for ref in suite.task_refs]
+    assert len(tasks) == 2
+    for task in tasks:
+        assert not task.simulation.environment.tools
+        (declared,) = task.actor.tools
+        assert "lookup" in str(declared) and task.actor.request.split()[2] in str(declared)

@@ -343,7 +343,7 @@ exp build run support-agent --input "$ANALYZE_CHECKPOINT" \
 ```
 
 Alternatively, inspect and control each stage independently. Grounding defaults
-to `deepseek-v4.1-flash-1214-uncensored` for the simulator and optional replay
+to `deepseek-v4.1-flash-1214` for the simulator and optional replay
 review. Use `--simulator-model` to override it independently of analysis.
 Sampling and export preserve this selection. The verifier uses the same simulator
 to grade the trial, so it needs access to that alias. Choose the actor at trial time.
@@ -364,18 +364,104 @@ includes the full authorized upstream evidence. Restrict access to every output,
 including the ZIP and verifier files. Anyone who can read the package can see
 private grading and simulation data.
 
-**Grounding.** A fixed prompt includes the family's tool and state description and
-a bounded collection of observed transitions or recorded answers. The simulator
-uses temperature zero and a fixed seed. Choose a subset with repeated `--family ID`.
-The default `disabled` review spends nothing and records skipped reviews.
-`advisory` and `blocking` replay a bounded sample twice where available using a
-priced, pinned gateway binding. Only blocking mode requires a pass. Use
-`--dry-run` and `--max-usd` before paid review. The forecast counts uncached
-replays using their actual prompts and the recorded observations to estimate
-reply length. These probes check known examples
-and repeatability. They do not establish generalization. For strict deployment
-identity, supply a pinned simulator in the ground gateway model table. A bare
-alias with review disabled relies on the job's alias configuration.
+**Grounding.** Ground builds one private simulator specification per
+selected family. Select a subset with repeated `--family ID`. It uses the exact
+analysis checkpoint and works with local error checks disabled. A family can
+contain multiple names for a single operation. Aliases must have compatible
+argument schemas. Differences in schema documentation are allowed. Functions
+that appeared together retain independent behavior, even if analysis grouped
+their embeddings. A version with different validation rules receives its own
+operation. Authored cases get only unambiguous default declarations.
+
+Each operation records successful and failed response shapes separately,
+counts missing results and retains pointers to supporting observations. It
+also records repeated identifier reuse across calls, for example a job ID
+returned by a creation tool and supplied to a later status check. These links
+are observational. They do not prove a required execution order. Check the
+coverage report for failure-only and unobserved operations before sampling.
+Calls without a matching declaration are counted separately and cannot grant
+access to new tools.
+
+**Private transition index.** Ground creates a local SQLite database by default.
+Use `--no-index-transitions` or `index_transitions = false` to skip creation.
+`--index-transitions` overrides the setting. Switching this option preserves existing
+files and simulator identities. Use `--verbose` to see the path. The database stays
+outside exports. The `transitions` view includes failed, held-out and unsupported
+attempts. A missing `observation_id` indicates an unpaired action. Parallel actions
+share a pre-call input. The `requests` table also includes requests without actions.
+
+`load_grounding(store, ground_checkpoint).transition_index()` returns the existing
+reader or `None`. To explicitly build a missing index, including after restore, use
+`load_transition_index`. Filter by `family_id`, `request_id`, `conversation_id`,
+`tool_name` or `operation_id`. The input is a recorded history with sanitized values.
+
+```python
+from exp.build.ground.service import load_transition_index
+
+index = load_transition_index(store, ground_checkpoint)
+for step in index.find(request_id=request_id):
+    before, action = index.state(step.state_id), step.action
+```
+
+**Family world model.** Ground drafts and revises each supported family by default.
+The default compiler uses low reasoning. Other aliases use their deployment setting.
+Override with `--compiler-model` and `--compiler-reasoning-effort` or set `compiler_model`
+and `compiler_reasoning_effort` under `[ground]` during a full run. For local guides
+only, omit effort and use `--no-compiler` or set `compiler_model = false`.
+
+```bash
+exp build ground support-agent --input "$ANALYZE_CHECKPOINT" --compiler-reasoning-effort high --dry-run
+```
+
+The default compiler uses a 1,800-second client timeout and a 32,768-token combined
+reasoning and JSON limit per pass or repair. Higher effort allows up to 327,680 tokens.
+Model and context limits still apply. Override the timeout with `gateway.timeout_seconds`.
+Ground accepts up to 65,536 JSON tokens and 32,768 private tokens. Both passes receive
+bounded descriptions, field names, outcomes, value links and state hints outside holdouts.
+The draft favors operations observed in multiple independent groups.
+
+The second pass checks the complete draft against the full catalog and up
+to 96 sequences of up to eight actions. It highlights declared conditions alongside observed
+fields and checks for missing state, retries, failures and prerequisites. It revisits
+components marked positive in at least half the scored requests. Missing scores stay
+outside that denominator. Both passes should retain rare compatible workflows and
+omit contradictory examples. This judgment does not change task membership.
+
+Tool metadata and state summaries leave the machine with a remote gateway.
+The compiler omits user messages, argument values, result values and grading
+references. Truncated or invalid replies get one repair per pass. Completed passes are cached.
+
+Inspect `outcome.compilation.model` in the grounding reader's `outcomes` for
+core and conditional components, transitions, observation rules, invariants,
+initialization placeholders and limits. Each placeholder describes a fact, its
+dependencies, when it matters and what stays unknown if it is missing. Citations
+are one-based positions in the world's ordered `operations`. Validation checks
+structure and references. Generated effects remain hypotheses. The private
+prompt omits classifier counts and questions. Task permissions govern each action.
+
+At runtime the simulator receives the current tool declaration, a typical
+result template, alternatives and relevant links to other available tools.
+Templates retain nested field names and types, with placeholders for recorded
+values. Repeated argument shapes, flags and identifier prefixes can select
+a more specific template. Large or unusual results may be summarized. These
+patterns guide an isolated simulation. They cannot reconstruct a private
+database, guarantee actual side effects or supply missing task-specific facts.
+Supply concrete initial state and policy for authored tasks.
+
+Review defaults to `disabled` and is billed separately from compilation. With `advisory`
+or `blocking`, Ground reserves entire leakage groups before compiling behavior. It selects
+a bounded action per operation with independent support and sends batches
+twice through a priced, pinned Experiential chat alias. Expected responses
+stay local. Review checks repeatability, the failure indicator, error category
+and observed response fields and types. A missing comparison leaves coverage
+incomplete. Advisory mode keeps usable worlds with warnings. Blocking mode
+requires every operation to be covered and the replay checks to pass. If no
+family has full probe coverage, preflight blocks the stage before any Ground
+model calls. Add independent examples or choose advisory or disabled review.
+These checks measure structural fidelity, not factual correctness or generalization.
+Use `--dry-run --verbose` and `--max-usd` to inspect scope and limit spend.
+For strict deployment identity, supply a pinned simulator in the ground gateway
+model table. An unpinned alias with review disabled relies on the job's gateway.
 
 **Sampling.** By default each supported record produces a task using its
 observed cutoff, available actions, private evidence and template checks.
@@ -397,7 +483,7 @@ max_usd = 10.0
 model = "text-embedding-3-small"
 
 [ground]
-simulator_model = "deepseek-v4.1-flash-1214-uncensored"
+simulator_model = "deepseek-v4.1-flash-1214"
 review_mode = "disabled"
 
 [sample]

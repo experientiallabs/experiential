@@ -8,6 +8,7 @@ from exp.build.base.checkpoints import CHECKPOINT_PATH
 from exp.build.base.contracts import BuildStage, StageCheckpoint, StagePlan
 from exp.build.export.contracts import ExportInput
 from exp.build.ground.contracts import GroundInput
+from exp.build.ground.session import grounding_session
 from exp.build.pipeline import execute_stages, plan_stages
 from exp.build.prepare.contracts import PreparationInput
 from exp.build.prepare.service import preparation_session
@@ -80,7 +81,6 @@ def plan_build(
     )
 
 
-@preparation_session()
 def execute_build(
     project: str,
     *,
@@ -131,10 +131,11 @@ def execute_build(
         analyze_input=analyze_input,
         approved_analysis=approved_analysis,
     )
-    return execute_stages(
-        store,
-        stages,
-        input_checkpoint=input_checkpoint,
-        before_stage=before_stage,
-        after_stage=after_stage,
-    )
+    with preparation_session(), grounding_session():
+        return execute_stages(
+            store,
+            stages,
+            input_checkpoint=input_checkpoint,
+            before_stage=before_stage,
+            after_stage=after_stage,
+        )

@@ -12,7 +12,7 @@ from exp.common.core.artifacts import (
     sorted_unique_inputs,
 )
 
-DEFAULT_CHAT_MODEL = "deepseek-v4.1-flash-1214-uncensored"
+DEFAULT_CHAT_MODEL = "deepseek-v4.1-flash-1214"
 
 
 class BuildStage(StrEnum):
