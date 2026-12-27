@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Mapping
 from pathlib import Path
 
 import httpx
@@ -22,6 +23,7 @@ from exp.runtime.models.gateway import (
     GatewaySettings,
     read_gateway_spend,
 )
+from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
 from exp.runtime.transport.scripted import ScriptedJsonTransport
 
@@ -587,6 +589,69 @@ def test_embedding_alias_returns_ordered_unit_vectors_and_charges_input(
         ]
         assert gateway.summary().settled_usd == pytest.approx(9e-6)
     assert transport.requests[0].url.endswith("/v1/embeddings")
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "timeout"),
+    [(503, "deadline_exceeded", True), (504, "other", True), (503, "other", False)],
+)
+def test_gateway_deadline_preserves_ambiguous_charge(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    status: int,
+    code: str,
+    timeout: bool,
+) -> None:
+    """Expose a safe timeout signal without retrying or disclosing the gateway body."""
+    transport = ScriptedJsonTransport(
+        [JsonHttpResponse(status, {"error": {"code": code, "message": "sensitive details"}})]
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        with pytest.raises(GatewayOutcomeUnknown) as exc:
+            session.complete_chat("general", {"model": "general", "messages": []})
+        assert exc.value.timed_out is timeout
+        assert "sensitive details" not in str(exc.value)
+        assert session.summary().unknown_usd > 0
+        assert len(transport.requests) == 1
+
+
+def test_admitted_deadline_remains_a_gateway_timeout(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expiry during admission occurs outside the HTTP response wrapper."""
+
+    def expired(
+        self: AdmittedJsonTransport,
+        url: str,
+        *,
+        headers: Mapping[str, str],
+        payload: JsonObject,
+        timeout_seconds: float,
+    ) -> JsonHttpResponse:
+        """Report expiry while reserving a request slot."""
+        raise TimeoutError("admission deadline")
+
+    monkeypatch.setattr(AdmittedJsonTransport, "post", expired)
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "budget",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport(),
+    ) as session:
+        with pytest.raises(GatewayOutcomeUnknown) as exc:
+            session.complete_chat("general", {"model": "general", "messages": []})
+        assert exc.value.timed_out
 
 
 @pytest.mark.parametrize("alias", ["tools", "decision"])

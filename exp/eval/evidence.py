@@ -131,6 +131,10 @@ class RecordedVerdicts(Verdicts):
     grader_revision: Identifier
 
 
+class RolloutTooLarge(ValueError):
+    """A single trial cannot fit in the retained rollout record."""
+
+
 class RecordedRollout(ContractModel):
     """An observed trajectory or a content-free attempt receipt.
 
@@ -239,7 +243,7 @@ class RecordedRollout(ContractModel):
         if self.verdicts and self.verdicts.rollout_sha256 != self.digest:
             raise ValueError("Recorded findings belong to different evidence.")
         if len(canonical_json_bytes(self)) > MAX_RECORD_BYTES:
-            raise ValueError("Reduce the rollout size to at most 8 MiB.")
+            raise RolloutTooLarge("Reduce the rollout size to at most 8 MiB.")
         assert_secret_free(self)
         return self
 

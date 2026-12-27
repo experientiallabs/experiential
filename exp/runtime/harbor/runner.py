@@ -16,13 +16,18 @@ from pathlib import Path
 from exp.common.core.artifacts import JsonObject
 from exp.common.traces.ingest.json_strict import reject_duplicate_json_keys
 from exp.runtime.harbor import bridge
-from exp.runtime.harbor.contracts import Trial, TrialResult
-from exp.runtime.harbor.relay import TrialRelay, serve_trial
+from exp.runtime.harbor.contracts import Trial, TrialDispatchError, TrialResult
+from exp.runtime.harbor.relay import GradeCapacityError, TrialRelay, serve_trial
 from exp.runtime.harbor.tasks import TaskSnapshot
-from exp.runtime.models.gateway import GatewaySession, GatewaySettings
+from exp.runtime.models.gateway import (
+    GatewayCallError,
+    GatewayOutcomeUnknown,
+    GatewaySession,
+    GatewaySettings,
+)
 
 HARBOR_VERSION = "0.25.0"
-HARNESS_REVISION = f"harbor-{HARBOR_VERSION}-docker-v2"
+HARNESS_REVISION = f"harbor-{HARBOR_VERSION}-docker-v6"
 
 
 def _environment(directory: Path) -> dict[str, str]:
@@ -39,7 +44,7 @@ def _environment(directory: Path) -> dict[str, str]:
     }
 
 
-def _bridge(root: Path, folder: Path, trial_name: str) -> tuple[Path, Path]:
+def _bridge(root: Path, folder: Path, trial_name: str, timeout: float) -> tuple[Path, Path]:
     """Mount only one private socket and its loopback bridge into the isolated verifier."""
     grant = root / "channel"
     grant.mkdir(mode=0o700)
@@ -51,7 +56,7 @@ def _bridge(root: Path, folder: Path, trial_name: str) -> tuple[Path, Path]:
                 "services": {
                     "main": {
                         "network_mode": "none",
-                        "command": ["python3", "-I", "/run/exp/bridge.py"],
+                        "command": ["python3", "-I", "/run/exp/bridge.py", str(timeout)],
                         "volumes": [
                             {
                                 "type": "bind",
@@ -85,8 +90,11 @@ def _result(path: Path) -> TrialResult:
     raw = json.loads(path.read_bytes(), object_pairs_hook=reject_duplicate_json_keys)
     if not isinstance(raw, dict):
         raise ValueError("Expected a Harbor trial receipt.")
-    if raw.get("exception_info"):
-        return TrialResult(status="error", error_code="trial_failed")
+    failure = raw.get("exception_info")
+    if isinstance(failure, dict) and failure.get("exception_type") == "VerifierTimeoutError":
+        return TrialResult(status="error", error_code="verifier_timeout")
+    if failure:
+        return TrialResult(status="error", error_code="sandbox_failure")
     verifier = raw.get("verifier_result")
     rewards = verifier.get("rewards") if isinstance(verifier, dict) else None
     if not rewards or (isinstance(rewards, dict) and rewards.get("scored") == 0):
@@ -121,28 +129,44 @@ def _launch(
             except subprocess.TimeoutExpired:
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait()
-                raise ValueError(
+                if isinstance(exc, KeyboardInterrupt):
+                    raise exc from None
+                raise subprocess.SubprocessError(
                     f"Harbor cleanup timed out. Inspect Docker project {trial_name}__env."
                 ) from None
             if isinstance(exc, KeyboardInterrupt):
                 raise
             return TrialResult(status="error", error_code="trial_timeout")
         if code:
-            raise ValueError("Harbor trial failed to launch. Check Docker and the task.")
-    return _result(root / "trials" / trial_name / "result.json")
+            return TrialResult(status="error", error_code="sandbox_failure")
+    try:
+        return _result(root / "trials" / trial_name / "result.json")
+    except (ValueError, RecursionError):
+        # An unreadable result after dispatch is a harness failure. Do not
+        # expose the raw receipt or catch validation errors from the caller.
+        raise subprocess.SubprocessError("Harbor did not return a valid trial receipt.") from None
 
 
 def _attach(result: TrialResult, relay: TrialRelay | None, elapsed: float) -> TrialResult:
-    """Include only directly observed actor messages, tokens and measured costs."""
+    """Attach actor evidence and final verdicts without copying simulator context."""
     changes: JsonObject = {"latency_seconds": elapsed, "cost_usd": relay.cost if relay else 0.0}
+    if relay and result.error_code == "sandbox_failure" and relay.error_code:
+        changes["error_code"] = relay.error_code
+    if relay and relay.grade and result.status != "error":
+        changes["grade"] = relay.grade.model_dump(mode="json")
     if relay and relay.actor_calls:
         changes["usage"] = {"input_tokens": relay.inputs, "output_tokens": relay.outputs}
-        changes["stop_reason"] = relay.stop_reason
-        if not relay.partial and relay.messages and not relay.messages[-1].get("tool_calls"):
+        changes["stop_reason"] = relay.episode_stop or relay.stop_reason
+        if not relay.partial and relay.messages:
             changes["messages"] = list(relay.messages)
             last = relay.messages[-1]
             answer = last.get("content")
-            if last.get("role") == "assistant" and isinstance(answer, str):
+            if relay.error_code and relay.role == "actor":
+                changes["unavailable"] = ["answer"]
+            elif last.get("tool_calls"):
+                # The actor never received another turn to observe these tool results.
+                changes["unavailable"] = ["tools", "answer"]
+            elif last.get("role") == "assistant" and isinstance(answer, str):
                 changes["final_answer"] = answer
         else:
             changes["unavailable"] = ["messages", "tools", "answer"]
@@ -206,7 +230,8 @@ class HarborExecutor:
             The original reward and any available actor evidence.
 
         Raises:
-            ValueError: Identity mismatch, expired authority or missing receipt.
+            ValueError: Identity mismatch or expired authority.
+            TrialDispatchError: Trial execution, cleanup or receipt collection failed.
             OSError: The temporary directory or executable is unavailable.
         """
         if trial.task != task.identity:
@@ -238,44 +263,84 @@ class HarborExecutor:
                 "docker",
                 "--delete",
             ]
-            with ExitStack() as stack:
-                if trial.agent in ("nop", "oracle"):
-                    args += ["--agent", trial.agent]
-                else:
-                    if not self.session or not self.settings:
-                        raise ValueError("Supply a pinned, authorized gateway for the trial.")
-                    relay = TrialRelay(trial, self.session, self.settings)
-                    if trial.agent == "portable":
-                        config, socket_path = _bridge(root, folder, trial_name)
-                        args += ["--config", str(config)]
-                        url = stack.enter_context(serve_trial(relay, socket_path))
-                        env["EXP_TRIAL_TOKEN"] = relay.token
-                        args += [
-                            "--agent",
-                            "nop",
-                            "--verifier-env",
-                            f"EXPLABS_EVALUATION_GATEWAY_URL={url}",
-                            "--verifier-env",
-                            "EXPERIENTIAL_EVALUATION_KEY=${EXP_TRIAL_TOKEN}",
-                            "--verifier-env",
-                            f"EXPLABS_ACTOR_MODEL={trial.model}",
-                        ]
+            receipt = None
+            try:
+                with ExitStack() as stack:
+                    if trial.agent in ("nop", "oracle"):
+                        args += ["--agent", trial.agent]
                     else:
-                        url = stack.enter_context(serve_trial(relay))
-                        env["OPENAI_API_KEY"] = relay.token
-                        args += [
-                            "--agent",
-                            "terminus-2",
-                            "--model",
-                            f"openai/{trial.model}",
-                            "--base-url",
-                            url,
-                            "--api-key-name",
-                            "OPENAI_API_KEY",
-                            "--api-format",
-                            "openai_chat_completions",
-                            "--agent-kwarg",
-                            f"max_turns={trial.max_turns}",
-                        ]
-                receipt = _launch(args, env, root, trial_name, trial.timeout_seconds)
+                        if not self.session or not self.settings:
+                            raise ValueError("Supply a pinned, authorized gateway for the trial.")
+                        relay = TrialRelay(trial, self.session, self.settings)
+                        if trial.agent == "portable":
+                            # Leave time for the host to report a provider deadline over the socket.
+                            timeout = min(
+                                self.settings.timeout_seconds + 5.0, float(trial.timeout_seconds)
+                            )
+                            config, socket_path = _bridge(root, folder, trial_name, timeout)
+                            args += ["--config", str(config)]
+                            url = stack.enter_context(serve_trial(relay, socket_path))
+                            env["EXP_TRIAL_TOKEN"] = relay.token
+                            args += [
+                                "--agent",
+                                "nop",
+                                "--verifier-timeout",
+                                str(trial.timeout_seconds),
+                                "--verifier-env",
+                                f"EXPLABS_EVALUATION_GATEWAY_URL={url}",
+                                "--verifier-env",
+                                "EXPERIENTIAL_EVALUATION_KEY=${EXP_TRIAL_TOKEN}",
+                                "--verifier-env",
+                                f"EXPLABS_ACTOR_MODEL={trial.model}",
+                                "--verifier-env",
+                                f"EXPLABS_JUDGE_MODEL={trial.judge_model}",
+                                "--verifier-env",
+                                f"EXPLABS_JUDGE_REVISION={trial.judge_revision}",
+                                "--verifier-env",
+                                f"EXPLABS_EVALUATION_TIMEOUT_SECONDS={timeout}",
+                            ]
+                        else:
+                            url = stack.enter_context(serve_trial(relay))
+                            env["OPENAI_API_KEY"] = relay.token
+                            args += [
+                                "--agent",
+                                "terminus-2",
+                                "--model",
+                                f"openai/{trial.model}",
+                                "--base-url",
+                                url,
+                                "--api-key-name",
+                                "OPENAI_API_KEY",
+                                "--api-format",
+                                "openai_chat_completions",
+                                "--agent-kwarg",
+                                f"max_turns={trial.max_turns}",
+                            ]
+                    receipt = _launch(args, env, root, trial_name, trial.timeout_seconds)
+            except GradeCapacityError:
+                # No judge request was sent. Keep the settled cost of earlier
+                # turns and preserve any deadline already reported by Harbor.
+                if receipt is None or receipt.error_code not in (
+                    "trial_timeout",
+                    "verifier_timeout",
+                ):
+                    receipt = TrialResult(status="error", error_code="grader_capacity")
+            except InterruptedError:
+                raise
+            except (GatewayCallError, OSError, subprocess.SubprocessError) as exc:
+                code = "sandbox_failure"
+                if relay and isinstance(exc, (GatewayCallError, TimeoutError)):
+                    timed_out = isinstance(exc, TimeoutError) or (
+                        isinstance(exc, GatewayOutcomeUnknown) and exc.timed_out
+                    )
+                    code = f"{relay.role}_timeout" if timed_out else f"{relay.role}_gateway_error"
+                # Teardown can finish an outstanding model call after Harbor already timed out.
+                failure = (
+                    receipt
+                    if receipt and receipt.error_code in ("trial_timeout", "verifier_timeout")
+                    else TrialResult(status="error", error_code=code)
+                )
+                raise TrialDispatchError(
+                    _attach(failure, relay, time.monotonic() - started)
+                ) from exc
             return _attach(receipt, relay, time.monotonic() - started)

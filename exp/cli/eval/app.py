@@ -41,6 +41,11 @@ def run(
         "--models",
         help="Comma-separated gateway aliases, or nop or oracle for external baselines.",
     ),
+    judge_model: str | None = typer.Option(
+        None,
+        "--judge-model",
+        help="Use this pinned judge for final grading only. Defaults to each simulator.",
+    ),
     repeats: int = typer.Option(
         1, "--repeats", min=1, help="Independent trials per task and model."
     ),
@@ -66,6 +71,7 @@ def run(
     run_comparison(
         source,
         models,
+        judge_model,
         repeats,
         concurrency,
         max_turns,

@@ -626,29 +626,30 @@ exp eval run ./environments --models alpha,beta --repeats 3 --dry-run
 exp eval run ./environments --models alpha,beta --repeats 3 --out ./comparison
 ```
 
-Use `--concurrency` to bound active trials, `--max-turns` to limit actor calls,
-and `--timeout-seconds` for the trial deadline. The default runner accepts
-single-step tasks with a Dockerfile, instructions and a shell verifier.
-Task-defined host variables, Compose overrides, symlinks, extra mounts and
-multi-step jobs are refused. A snapshot allows up to 4,096 entries, 16 MiB
-per file and 128 MiB total. Treat private exports and their results as sensitive.
+Use `--concurrency` to bound active trials, `--max-turns` to limit actor calls and
+`--timeout-seconds` for the whole trial. For each request the runner uses `timeout_seconds`
+in the gateway settings (default 300 seconds). Check the server's own deadline too.
+The runner accepts single-step tasks with a Dockerfile, instructions and a shell verifier.
+It refuses task-defined host variables, Compose overrides, symlinks and extra mounts.
+A snapshot allows 4,096 entries, 16 MiB per file and 128 MiB total.
 
-An Experiential task runs its own actor through the portable verifier. Its
-simulator grades the same conversation. The runner uses a private socket to
-limit requests to the selected actor and simulator. The gateway key stays on
-the host. External tasks use Harbor's Terminus 2 agent with the chosen alias.
-For external tasks, `--models nop` runs only verification and `--models oracle`
-uses the task's reference solution. The model allowance covers gateway calls.
-Docker resources and third-party services have separate costs.
+The simulator grades portable tasks by default. Use `--judge-model ALIAS` to send only
+the final grading turn, including private history, reference and rubric, to another pinned
+chat model. Review its price and access before authorizing. The original task stays frozen.
+Changing judges requires a new comparison. The CLI, `plan.json` and `report.json` show both
+deployment pins. Only the host holds the gateway key. The verifier uses a private socket.
+Embedded executors can use `plan_harbor(..., judge_model=alias, gateway=settings)`, then
+`outcome = trial.run_episode(task, complete)` and `TrialGrade.from_episode(outcome)` to retain
+findings alongside `outcome.reward`. External tasks use Terminus 2, `--models nop` for verification alone
+or `--models oracle` for a reference solution. Docker and third-party costs are separate.
 
-The output contains `plan.json`, `rollouts.jsonl`, `report.json` and receipt
-state. Reuse the same directory with identical inputs to resume. A fresh
-directory starts a new operation. Without `--out`, the command uses a
-content-addressed directory under `ROOT/eval/`. Keep the entire directory
-private. A missing or interrupted dispatch receipt requires reconciliation
-before further spending. Only task and repeat pairs scored for all models
-contribute to mean reward and pass rate. Partial credit and a full pass are
-different metrics. Missing grades have no numeric score.
+Keep outputs private. `rollouts.jsonl` retains visible history at turn and action limits
+and marks missing evidence in `unavailable`. The report groups checks, critical failures
+and execution errors by category or code. Only pairs scored for all models count toward
+mean reward and pass rate. Full credit passes. Missing grades have no score.
+Trial errors allow independent trials to continue within budget. The command saves results
+and exits nonzero on execution errors. Reuse the same inputs and output directory (default
+under `ROOT/eval/`) to resume. Reconcile uncertain charges before retrying failed trials.
 
 ## Judge recorded attempts
 

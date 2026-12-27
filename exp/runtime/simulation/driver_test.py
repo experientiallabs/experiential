@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from exp.common.core.artifacts import sha256_json
 from exp.runtime.simulation import driver
 from exp.runtime.simulation.driver import Episode, Gateway, Record
 
@@ -255,10 +256,17 @@ def test_gateway_does_not_reuse_host_credentials_for_a_scoped_job(
         Gateway()
 
 
+@pytest.mark.parametrize(("timeout", "expected"), [(None, 300.0), ("487.5", 487.5)])
 def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
     monkeypatch: pytest.MonkeyPatch,
+    timeout: str | None,
+    expected: float,
 ) -> None:
     """Send a verifier request only to the gateway selected by the trial runner."""
+    if timeout is None:
+        monkeypatch.delenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", timeout)
     monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
     monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid:8443/v1")
     monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
@@ -270,6 +278,7 @@ def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
         ).encode()
         assert Gateway()({"model": "world"}) == _message("ok")
         assert connect.call_args.args == ("trial.invalid", 8443)
+        assert connect.call_args.kwargs["timeout"] == expected
         request = connect.return_value.request.call_args
         assert request.args == ("POST", "/v1/chat/completions")
         assert request.kwargs["headers"]["Authorization"] == "Bearer trial-key"
@@ -468,6 +477,17 @@ def test_task_assets_are_private_and_supplied_only_on_matching_calls(
     assert order == ["actor", "sim", "grade"]
 
 
+@pytest.mark.parametrize("value", ["0", "inf", "nan", "-2", "invalid"])
+def test_verifier_rejects_invalid_request_deadlines(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """Invalid deadlines must fail before any external call."""
+    monkeypatch.setenv("EXPLABS_API_KEY", "test-key")
+    monkeypatch.setenv("EXPLABS_EVALUATION_TIMEOUT_SECONDS", value)
+    with pytest.raises(ValueError, match="timeout"):
+        Gateway()
+
+
 def test_snapshot_lookup_tolerates_optional_view_arguments() -> None:
     """View options may change while the underlying lookup stays the same."""
     task = _task()
@@ -642,3 +662,52 @@ def test_opaque_cursor_is_part_of_the_lookup_identity() -> None:
     assert not episode._initial_reads("search", {"cursor": "team-b"})
     assert episode._initial_reads("search", {"cursor": "team-a"}) == {"E1": "restricted"}
     assert episode._initial_reads("search", {}) == {"E2": "unfiltered"}
+
+
+@pytest.mark.parametrize(("finding", "reward"), [(True, 1.0), (False, 0.0), (None, None)])
+def test_embedded_episode_returns_private_grade_once(
+    finding: bool | None, reward: float | None
+) -> None:
+    """Return raw findings for the authorized grader without another dispatch or public prose."""
+    task = _task()
+    task["rubric"] = {"checks": [{"check_id": "résultat", "role": "deciding"}]}
+    calls = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Inspect each role's actual wire payload and return the corresponding response."""
+        calls.append((body["model"], revision))
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        if body["model"] == "actor":
+            assert "private-" not in str(body) and "rubric" not in str(body)
+            if len(calls) == 1:
+                return {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": "{}"},
+                        }
+                    ],
+                }
+            return _message("Jordan")
+        if body["model"] == "world":
+            assert "private-reference" not in str(body) and "résultat" not in str(body)
+            return _message('{"observation":"Jordan","state_changes":{"seen":true}}')
+        assert "state_changes" in str(messages) and "private-reference" in str(messages)
+        last = messages[-1]
+        assert isinstance(last, dict)
+        event = json.loads(str(last["content"]))
+        assert event["operation"] == "grade" and event["rubric"] == task["rubric"]
+        return _message(json.dumps({"results": {"résultat": finding}, "reason": "private reason"}))
+
+    episode = Episode(task, complete, judge_model="review", judge_revision="judge-v2")
+    outcome = episode.run_with_grade(actor="actor")
+    assert outcome.reward == reward and outcome.results == {"résultat": finding}
+    assert outcome.overall is None and outcome.rubric_sha256 == sha256_json(task["rubric"])
+    assert outcome.judge_model == "review" and outcome.judge_revision == "judge-v2"
+    assert "private reason" not in repr(outcome)
+    with pytest.raises(ValueError, match="fresh"):
+        episode.run(actor="actor")
+    assert calls == [("actor", None), ("world", "pinned"), ("actor", None), ("review", "judge-v2")]

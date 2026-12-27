@@ -114,10 +114,11 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
 - Python callers can prepare traces through `exp.build.service` and load gateway selectors
   with `exp.load_project_router` and `exp.load_router`.
 - `exp eval run` runs single-step Linux Harbor tasks using a separate Harbor 0.25.0
-  executable and local Docker. It retains original rewards and available actor
-  evidence. Model quality and external task behavior require separate verification.
-  `exp eval judge` grades saved JSON or JSONL with local rules or an explicitly
-  selected gateway judge. Scalar receipts alone cannot support fresh text judgments.
+  executable and local Docker. It records simulator revisions, original rewards,
+  available actor evidence and per-check findings from portable simulations.
+  `exp eval judge` can replay matching findings from a simulation export and grade
+  saved JSON or JSONL with local rules or an explicit gateway judge. Scalar receipts
+  alone cannot support fresh text judgments. Model quality requires separate testing.
 - The Python package `exp.eval` also compares models on supplied tasks. The caller provides
   a versioned trial runtime and grader with per-operation cost bounds. Runs retain completed
   trials and grades for replay and export JSON evidence and JSONL rollouts. Comparisons

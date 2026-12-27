@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
@@ -398,33 +397,28 @@ def packaged_rubric(task: TaskSnapshot) -> tuple[Sha256, JudgeRubric]:
     and the typed policy for grading. The task coordinates scope its use to
     matching attempts but do not change the scoring policy's revision.
     """
-    if not task.identity.simulator:
-        raise ValueError("Supply an Experiential simulation export or a JSON rubric.")
-    for path, payload, _ in task.files:
-        if path == "tests/task.json":
-            data: JsonObject = json.loads(payload)
-            raw = data.get("rubric")
-            if not isinstance(raw, dict):
-                raise ValueError("Invalid simulation rubric. Restore the verified export.")
-            reference = data.get("reference")
-            if reference is not None and raw.get("reference") not in (None, reference):
-                raise ValueError("Conflicting grading references. Restore the verified export.")
-            policy = JudgeRubric.model_validate(
-                raw if reference is None else {**raw, "reference": reference}
-            )
-            if policy.task_id not in (None, task.identity.task_id) or policy.task_revision not in (
-                None,
-                task.identity.revision,
-            ):
-                raise ValueError("Rubric targets a different task. Restore the verified export.")
-            bound = policy.model_copy(
-                update={
-                    "task_id": task.identity.task_id,
-                    "task_revision": task.identity.revision,
-                }
-            )
-            return sha256_json(raw), bound
-    raise ValueError("Missing simulation rubric. Restore the verified task.")
+    data = task.definition()
+    raw = data.get("rubric")
+    if not isinstance(raw, dict):
+        raise ValueError("Invalid simulation rubric. Restore the verified export.")
+    reference = data.get("reference")
+    if reference is not None and raw.get("reference") not in (None, reference):
+        raise ValueError("Conflicting grading references. Restore the verified export.")
+    policy = JudgeRubric.model_validate(
+        raw if reference is None else {**raw, "reference": reference}
+    )
+    if policy.task_id not in (None, task.identity.task_id) or policy.task_revision not in (
+        None,
+        task.identity.revision,
+    ):
+        raise ValueError("Rubric targets a different task. Restore the verified export.")
+    bound = policy.model_copy(
+        update={
+            "task_id": task.identity.task_id,
+            "task_revision": task.identity.revision,
+        }
+    )
+    return sha256_json(raw), bound
 
 
 def _export_policies(source: Path, records: tuple[RecordedRollout, ...]) -> tuple[JudgeRubric, ...]:
