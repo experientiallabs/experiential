@@ -81,7 +81,13 @@ packages = ["exp"]
 # Test-only code is named for pytest discovery, and `exp/conftest.py` is a pytest fixture module.
 # The Rust crate's local build artifacts never enter the wheel; its sources do,
 # as ordinary tracked package files.
-exclude = ["**/*_test.py", "exp/conftest.py", "exp/runtime/gateway/native/target"]
+exclude = [
+    "**/*_test.py",
+    "exp/conftest.py",
+    "exp/runtime/gateway/native/target",
+    "exp/build/analyze/state/.state_questions.toml",
+    "exp/build/analyze/errors/.error_questions.toml",
+]
 
 [tool.hatch.build.targets.sdist]
 # One flagship distribution: everything importable lives under /exp.
@@ -98,7 +104,11 @@ include = [
     "/pyproject.toml",
     "/conftest.py",
 ]
-exclude = ["exp/runtime/gateway/native/target"]
+exclude = [
+    "exp/runtime/gateway/native/target",
+    "exp/build/analyze/state/.state_questions.toml",
+    "exp/build/analyze/errors/.error_questions.toml",
+]
 
 [tool.pytest.ini_options]
 # Tests live inline next to the modules they cover (foo.py -> foo_test.py), or in a package's tests
