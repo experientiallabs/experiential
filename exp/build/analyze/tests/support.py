@@ -72,6 +72,18 @@ def fixed_input() -> AnalyzeInput:
     )
 
 
+def tool(name: str = "lookup") -> JsonObject:
+    """Declare one public function without requiring recorded calls."""
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": f"Order {name}.",
+            "parameters": {"type": "object"},
+        },
+    }
+
+
 def prepared_project(path: Path) -> tuple[ProjectStore, ArtifactInput]:
     """Retain an answered request and an unanswered follow-up in a fresh store."""
     store = ProjectStore(path / "root", "demo")
