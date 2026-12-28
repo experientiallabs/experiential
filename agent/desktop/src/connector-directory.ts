@@ -27,6 +27,7 @@ const entry = (id: string, name: string, url: string, category: ConnectorCategor
 export const connectorDirectory: readonly DirectoryConnector[] = [
   entry("airtable", "Airtable", "https://mcp.airtable.com/mcp", "productivity", "Read and edit Airtable bases, tables, and records."),
   entry("atlassian", "Atlassian", "https://mcp.atlassian.com/v2/mcp", "productivity", "Search and update Jira issues and Confluence pages."),
+  entry("atomicmail", "Atomic Mail", "https://mcp.atomicmail.ai/mcp", "productivity", "Search your inbox, read email, and reply to messages."),
   entry("attio", "Attio", "https://mcp.attio.com/mcp", "business", "Search and update Attio CRM records and lists."),
   entry("aws-knowledge", "AWS Knowledge", "https://knowledge-mcp.global.api.aws", "research", "Search AWS documentation, guidance, and regional availability."),
   entry("canva", "Canva", "https://mcp.canva.com/mcp", "productivity", "Create, search, and export Canva designs."),

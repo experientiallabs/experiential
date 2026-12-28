@@ -1,6 +1,7 @@
 /** Bundled vendor logos for the connector directory, from each vendor's brand kit or official site. */
 import airtable from "./airtable.svg";
 import atlassian from "./atlassian.svg";
+import atomicmail from "./atomicmail.png";
 import attio from "./attio.svg";
 import awsKnowledge from "./aws-knowledge.svg";
 import canva from "./canva.svg";
@@ -46,6 +47,7 @@ import zapier from "./zapier.svg";
 export const connectorLogos: Readonly<Record<string, string>> = {
   "airtable": airtable,
   "atlassian": atlassian,
+  "atomicmail": atomicmail,
   "attio": attio,
   "aws-knowledge": awsKnowledge,
   "canva": canva,
