@@ -272,7 +272,7 @@ def _plan(
         job = (
             None
             if skip_dispatch
-            else plan_compilation(compiler_records, binding, candidate, producer)
+            else plan_compilation(compiler_records, binding, candidate, producer, key)
         )
         jobs.append(job)
         preview_candidate = candidate
@@ -323,6 +323,7 @@ def _plan(
         raise ValueError("Unsettled grounding charges. Reconcile the ledger before resuming.")
     if not spend and (
         any(a.receipt and a.receipt.operation == key for _, batch in items for a in batch)
+        or any(job and job.repair for job in jobs)
         or any(r.operation == key for job in jobs if job for r in job.receipts)
     ):
         raise ValueError("Missing grounding spend ledger. Restore it before resuming.")

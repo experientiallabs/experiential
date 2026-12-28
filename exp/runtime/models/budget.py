@@ -12,7 +12,11 @@ from exp.common.core.artifacts import sha256_json
 from exp.common.models.client import RequestAdmissionRefused
 from exp.common.models.unknown_outcome import DispatchOutcomeUnknown
 from exp.common.project import ProjectStore
-from exp.common.project.request_budget import RequestBudgetStore, RequestReceipt
+from exp.common.project.request_budget import (
+    RequestBudgetStore,
+    RequestReceipt,
+    ResponseRetentionError,
+)
 from exp.runtime.transport.retry import known_unbilled_attempts, retain_request_attempt_evidence
 
 
@@ -128,6 +132,7 @@ class RequestBudget:
         charge: Callable[[ResultT], float | None],
         cost_is_upper_bound: bool = True,
         retain_bound_on_unknown: bool = False,
+        on_rejection: Callable[[ResultT], ResultT] | None = None,
     ) -> ResultT:
         """Reserve an exact request, replay a saved answer, or pause before dispatch.
 
@@ -146,6 +151,9 @@ class RequestBudget:
                 completed replay remains available under a subsequently supplied cap.
             retain_bound_on_unknown: An unknown charge still falls under the original
                 hard upper bound. Never use this for unknown pricing.
+            on_rejection: Optional conversion to a content-free rejection receipt for a
+                priced response refused by validation. The replacement must itself validate,
+                replays as rejected, and never changes the charge. Storage faults propagate.
 
         Returns:
             A new or exactly replayed response. Replays spend no additional allowance.
@@ -186,9 +194,15 @@ class RequestBudget:
                 raise ValueError("provider charge exceeds the admitted request reservation")
             payload = encode(result)
             with self._condition:
-                self._store.complete(
-                    key, cost, payload, retain_bound_on_unknown=retain_bound_on_unknown
-                )
+                try:
+                    self._store.complete(
+                        key, cost, payload, retain_bound_on_unknown=retain_bound_on_unknown
+                    )
+                except ResponseRetentionError:
+                    if on_rejection is None or cost is None:
+                        raise
+                    result = on_rejection(result)
+                    self._store.complete(key, cost, encode(result))
             return result
         except BaseException as error:
             with self._store.transaction():

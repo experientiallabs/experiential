@@ -216,7 +216,6 @@ def test_transient_revision_refusal_does_not_redraft(
     store, ref = analyzed_project(tmp_path)
     options = GroundInput(gateway=settings())
     monkeypatch.setenv(KEY_ENV, "test")
-    monkeypatch.setattr("exp.build.base.parallel.sleep", lambda _seconds: None)
     http = ScriptedJsonTransport(
         [
             response(),
@@ -386,3 +385,26 @@ def test_exhausted_reasoning_budget_does_not_double_spend(
         execute_ground(store, ref, options, plan, transport=transport)
     assert len(transport.requests) == 1
     assert plan_ground(store, ref, options).accounted_usd == pytest.approx(0.65546)
+
+
+def test_refused_repair_resumes_without_buying_another_draft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Save the paid rejection across a long cooldown and resume at the repair prompt."""
+    store, ref = analyzed_project(tmp_path)
+    options = GroundInput(gateway=settings())
+    monkeypatch.setenv(KEY_ENV, "test")
+    unsafe = response()
+    unsafe.body["api_key"] = "rejection-canary"
+    refused = JsonHttpResponse(429, {}, known_unbilled=True, retry_after_seconds=3600)
+    http = ScriptedJsonTransport([unsafe, refused])
+    with pytest.raises(GatewayCallError, match="429"):
+        execute_ground(store, ref, options, plan_ground(store, ref, options), transport=http)
+    assert len(http.requests) == 2
+    resume = plan_ground(store, ref, options)
+    assert resume.accounted_usd == pytest.approx(0.00055)
+    resumed = ScriptedJsonTransport([response(), response(revised=True)])
+    result = execute_ground(store, ref, options, resume, transport=resumed)
+    assert resumed.requests[0].payload == http.requests[1].payload
+    assert len(resumed.requests) == 2
+    assert load_grounding(store, result).report.spent_usd == pytest.approx(0.00165)

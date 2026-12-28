@@ -187,6 +187,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         self._priced_alias: str | None = None
         self._recorded_gateway_input = recorded_gateway_input
         self._settled_usd: float | None = None
+        self.last_attempt_id: str | None = None
 
     @property
     def settled_usd(self) -> float | None:
@@ -314,6 +315,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
             reservation = ceiling.reserve(alias=alias, url=url, payload=payload)
         try:
             sequence, attempt = self._ledger.claim(now.isoformat())
+            self.last_attempt_id = attempt
             base = "provider-attempt-" + attempt
             canonical = current_call_intent()
             intent = self._record(
@@ -385,10 +387,16 @@ class AdmittedJsonTransport(JsonHttpTransport):
             retry_after_seconds=response.retry_after_seconds,
             error_code=public_error_code(response.body),
         )
-        encoded = json.dumps(response.body, ensure_ascii=False, allow_nan=False)
-        try:
-            validate_provider_response(encoded)
-        except ArtifactStoreError:
+        validation_error = None
+        rejected = response.rejected_body_sha256
+        if rejected is None:
+            encoded = json.dumps(response.body, ensure_ascii=False, allow_nan=False)
+            try:
+                validate_provider_response(encoded)
+            except ArtifactStoreError as exc:
+                validation_error = exc
+                rejected = sha256_json(response.body)
+        if rejected is not None:
             settled = reservation is not None and self._settled_usd is not None
             self._record(
                 base + "-rejected",
@@ -396,7 +404,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
                     "sequence": sequence,
                     "http_status": response.status_code,
                     "outcome": "response_not_retained_credential_boundary",
-                    "response_sha256": sha256_json(response.body),
+                    "response_sha256": rejected,
                     "billing": "settled" if settled else "unknown",
                 },
                 (intent,),
@@ -405,8 +413,10 @@ class AdmittedJsonTransport(JsonHttpTransport):
                 raise RejectedProviderResponse(
                     "The paid response failed validation and was discarded. "
                     "Request a response without credential material."
-                ) from None
-            raise
+                )
+            if validation_error is not None:
+                raise validation_error
+            raise ArtifactStoreError("Cannot retain the rejected provider response.")
         self._record(
             base + "-response",
             {

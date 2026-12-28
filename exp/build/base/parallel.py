@@ -6,23 +6,10 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from itertools import islice
-from time import sleep
 
-from exp.runtime.models.gateway import GatewayCallError
+from exp.runtime.models.gateway import GatewayAdmissionRefused, GatewayOutcomeUnknown
 
 MAX_MODEL_WORKERS = 64
-
-
-def _call_with_retries[T, R](item: T, call: Callable[[T], R]) -> R:
-    """Retry only definitive rate and service refusals under the operation cap."""
-    for attempt in range(7):
-        try:
-            return call(item)
-        except GatewayCallError as exc:
-            if not any(f"HTTP {status}" in str(exc) for status in (429, 503)) or attempt == 6:
-                raise
-            sleep(2**attempt)
-    raise AssertionError("retry loop did not return or raise")
 
 
 def ordered_map[T, R](
@@ -39,15 +26,11 @@ def ordered_map[T, R](
     initial = tuple(islice(source, max_workers))
     if len(initial) < 2:
         for item in initial:
-            yield _call_with_retries(item, call)
+            yield call(item)
         return
 
-    def invoke(item: T) -> R:
-        """Apply the same known-refusal handling to one submitted worker."""
-        return _call_with_retries(item, call)
-
     with ThreadPoolExecutor(max_workers=len(initial), thread_name_prefix="exp-build-model") as pool:
-        pending: deque[Future[R]] = deque(pool.submit(invoke, item) for item in initial)
+        pending: deque[Future[R]] = deque(pool.submit(call, item) for item in initial)
         try:
             while pending:
                 result = pending.popleft().result()
@@ -56,9 +39,16 @@ def ordered_map[T, R](
                 except StopIteration:
                     pass
                 else:
-                    pending.append(pool.submit(invoke, next_item))
+                    pending.append(pool.submit(call, next_item))
                 yield result
-        except BaseException:
+        except BaseException as error:
             for future in pending:
                 future.cancel()
+            if isinstance(error, GatewayAdmissionRefused):
+                # A safe pause cannot hide an uncertain charge in a concurrent call.
+                for future in pending:
+                    if not future.cancelled() and isinstance(
+                        other := future.exception(), GatewayOutcomeUnknown
+                    ):
+                        raise other from None
             raise

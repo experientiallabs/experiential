@@ -30,6 +30,10 @@ from exp.common.project.store import ProjectStore
 from exp.common.release_revision import installed_release_revision
 
 
+class ResponseRetentionError(ArtifactStoreError):
+    """A decoded response failed content validation before its receipt was written."""
+
+
 class _Response(ContractModel):
     """Exact encoded provider output retained as data rather than credential configuration.
 
@@ -349,7 +353,10 @@ class RequestBudgetStore:
             previous = self.read(key)
             if previous is None or previous.state != "pending":
                 raise ValueError("provider request does not have a pending reservation")
-            validate_provider_response(payload)
+            try:
+                validate_provider_response(payload)
+            except ArtifactStoreError as exc:
+                raise ResponseRetentionError(str(exc)) from None
             manifest = self._project.artifacts.write(
                 artifact_id=stable_id("request-response", {"budget": self._identity, "key": key}),
                 artifact_type="provider-response",

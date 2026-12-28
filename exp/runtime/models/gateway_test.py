@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.runtime.models.gateway import (
+    GatewayAdmissionRefused,
     GatewayCallError,
     GatewayCompletionLimit,
     GatewayModel,
@@ -22,6 +23,7 @@ from exp.runtime.models.gateway import (
     GatewaySession,
     GatewaySettings,
     read_gateway_spend,
+    rejected_gateway_response,
 )
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
@@ -424,23 +426,45 @@ def test_missing_receipts_cannot_settle_a_paid_call(
 def test_certified_unbilled_refusal_can_resume(
     project: ProjectStore, settings: GatewaySettings, tmp_path: Path
 ) -> None:
-    """A certified admission refusal releases its spend without any local retry."""
-    transport = ScriptedJsonTransport(
-        [
-            JsonHttpResponse(status_code=429, body={}, known_unbilled=True),
-            _chat(),
-        ]
+    """A certified refusal retries the same request and settles only the completion."""
+    refusal = JsonHttpResponse(
+        status_code=429, body={"api_key": "refusal-canary"}, known_unbilled=True
     )
-    path = tmp_path / "spend.db"
+    transport = ScriptedJsonTransport([refusal, _chat()])
     with GatewaySession(
-        settings, ledger=path, max_usd=1, artifacts=project.artifacts, transport=transport
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
     ) as session:
-        with pytest.raises(GatewayCallError, match="429") as exc:
-            session.chat("general", "Answer", {})
-        assert not isinstance(exc.value, GatewayOutcomeUnknown)
-        assert session.summary().accounted_usd == 0
-        assert len(transport.requests) == 1
         assert session.chat("general", "Answer", {}) == '{"result":"ok"}'
+        assert len(transport.requests) == 2
+        assert transport.requests[0] == transport.requests[1]
+        assert transport.timeouts[1] < transport.timeouts[0]
+        assert session.summary().accounted_usd == pytest.approx(0.000120)
+        assert session.summary().roles[0].attempts == 2
+
+
+def test_unaffordable_wait_defers_without_dispatch(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """An alias on cooldown respects the original deadline across callers."""
+    refusal = JsonHttpResponse(429, {}, retry_after_seconds=30, known_unbilled=True)
+    transport = ScriptedJsonTransport([refusal, _chat()])
+    with GatewaySession(
+        settings.model_copy(update={"timeout_seconds": 1}),
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        for _ in range(2):
+            with pytest.raises(GatewayAdmissionRefused, match="429") as caught:
+                session.chat("general", "Answer", {})
+            assert not isinstance(caught.value, GatewayOutcomeUnknown)
+        assert len(transport.requests) == 1
+        assert session.summary().accounted_usd == 0
 
 
 @pytest.mark.parametrize(
@@ -485,7 +509,7 @@ def test_gateway_admission_receipts_on_the_http_wire(
     with GatewaySession(gateway, ledger=ledger, max_usd=1, artifacts=project.artifacts) as session:
         with pytest.raises(GatewayCallError) as error:
             session.chat("general", "Answer", {})
-    assert len(requests) == 1
+    assert len(requests) == (3 if certified else 1)
     summary = read_gateway_spend(ledger)
     assert summary is not None and summary.settled_usd == 0
     if certified:
@@ -702,3 +726,65 @@ def test_settled_non_chat_rejection_preserves_the_charge(
         if k.endswith("-rejected")
     )
     assert sha256_json(response.body).encode() in receipt and b"reject-this-field" not in receipt
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_host_rejection_requires_matching_usage(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path, *, valid: bool
+) -> None:
+    """A host can discard content and still account for one verified paid response."""
+    response = _chat()
+    response.body["api_key"] = "rejection-canary"
+    if not valid:
+        del response.body["usage"]
+        with pytest.raises(GatewayOutcomeUnknown):
+            rejected_gateway_response(response, alias="general", embedding=False)
+        return
+    with pytest.raises(GatewayOutcomeUnknown):
+        rejected_gateway_response(response, alias="decision", embedding=False)
+    safe = rejected_gateway_response(response, alias="general", embedding=False)
+    assert safe.body == {
+        "model": "general",
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+    }
+    assert safe.rejected_body_sha256 == sha256_json(response.body)
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([safe]),
+    ) as session:
+        with pytest.raises(GatewayResponseRejected):
+            session.chat("general", "Answer", {})
+        assert session.summary().settled_usd == pytest.approx(0.000120)
+        assert session.summary().unknown_usd == 0
+    receipts = [
+        project.artifacts.read_bytes(i, "receipt.json") for i in project.artifacts.list_ids()
+    ]
+    assert all(b"rejection-canary" not in row for row in receipts)
+    assert any(sha256_json(response.body).encode() in row for row in receipts)
+
+
+@pytest.mark.parametrize("status", [429, 502, 503, 504])
+def test_uncertain_http_failure_preserves_attempt(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path, status: int
+) -> None:
+    """An ambiguous failure keeps its reservation and exposes only safe metadata."""
+    wire = ScriptedJsonTransport(
+        [JsonHttpResponse(status, {"error": {"message": "private"}}), _chat()]
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=wire,
+    ) as session:
+        with pytest.raises(GatewayOutcomeUnknown) as error:
+            session.chat("general", "Answer", {})
+        assert len(wire.requests) == 1
+        assert session.summary().unknown_usd > 0
+        assert error.value.failure_kind == f"http_{status}"
+        assert f"provider-attempt-{error.value.attempt_id}-failure" in project.artifacts.list_ids()
+        assert "private" not in str(error.value)

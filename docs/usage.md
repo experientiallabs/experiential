@@ -28,10 +28,9 @@ The root surface is deliberately small:
 
 ## Staged environment build
 
-`exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
-Preparation is deterministic and provider-free. Export runs locally. Analyze, Ground and
-Sample use the Experiential gateway by default. Preview costs with `--dry-run` and set a
-per-family Sample limit to bound task generation. Harbor trials incur separate charges.
+Preparation is deterministic and provider-free. Export runs locally. Preview costs with `--dry-run` and set a per-family Sample limit. Harbor trials incur separate charges.
+Analyze, Ground and Sample retry only certified unbilled rate limits, up to three attempts within the original deadline. Each attempt respects Retry-After and the spending limit.
+Resume later if admission stays blocked. Reconcile uncertain charges before retrying. If a verified reply fails content validation, the meter can keep its digest and usage without the content. Any repair still consumes its own allowance.
 
 | Command | Purpose and saved output |
 | --- | --- |

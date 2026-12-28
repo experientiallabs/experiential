@@ -11,12 +11,14 @@ import ipaddress
 import json
 import math
 import os
+import random
 import sqlite3
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import local
+from threading import Lock, local
 from types import TracebackType
 from typing import Literal, Self
 from urllib.parse import urlsplit
@@ -45,7 +47,10 @@ from exp.runtime.models.providers.admitted_transport import (
     AdmittedJsonTransport,
     RejectedProviderResponse,
 )
-from exp.runtime.models.providers.backpressure import HostProviderAdmission
+from exp.runtime.models.providers.backpressure import (
+    HostProviderAdmission,
+    ProviderAdmissionRefused,
+)
 from exp.runtime.models.providers.openai_compatible import (
     OpenAICompatibleResponseError,
     openai_embedding_request,
@@ -69,8 +74,10 @@ from exp.runtime.transport.contracts import (
     public_error_code,
 )
 from exp.runtime.transport.httpx_transport import HttpxJsonTransport, provider_ssl_context
+from exp.runtime.transport.retry import RetryPolicy, retry_delay_seconds
 
 __all__ = [
+    "GatewayAdmissionRefused",
     "GatewayCallError",
     "GatewayCompletionLimit",
     "GatewayInvalidCompletion",
@@ -80,6 +87,7 @@ __all__ = [
     "GatewaySession",
     "GatewaySettings",
     "read_gateway_spend",
+    "rejected_gateway_response",
 ]
 
 type ModelKind = Literal["chat", "decision", "embedding"]
@@ -96,6 +104,10 @@ def _loopback(host: str) -> bool:
 
 class GatewayCallError(ValueError):
     """Report a local refusal or a completed response that cannot be used."""
+
+
+class GatewayAdmissionRefused(GatewayCallError):
+    """A temporary refusal before billable dispatch. Resume the saved operation later."""
 
 
 class GatewayCompletionLimit(GatewayCallError):
@@ -126,6 +138,8 @@ class GatewayOutcomeUnknown(GatewayCallError):
     def __init__(self, message: str, *, timed_out: bool = False) -> None:
         """Keep explicit deadline evidence separate from uncertain billing."""
         self.timed_out = timed_out
+        self.attempt_id: str | None = None
+        self.failure_kind = "timeout" if timed_out else "unconfirmed_response"
         super().__init__(message)
 
 
@@ -301,6 +315,37 @@ def _probabilities(body: JsonObject, questions: dict[str, str]) -> dict[str, flo
     return results
 
 
+def rejected_gateway_response(
+    response: JsonHttpResponse, *, alias: str, embedding: bool
+) -> JsonHttpResponse:
+    """Reduce a rejected gateway reply to verified usage and an opaque digest for host meters.
+
+    Args:
+        response: Decoded reply refused by the host receipt validator.
+        alias: Authorized alias from the original request.
+        embedding: Whether the request used the input-only embedding endpoint.
+
+    Returns:
+        A rejection marker for the admitted transport to settle without retaining content.
+
+    Raises:
+        GatewayOutcomeUnknown: The gateway did not confirm the model and usage.
+    """
+    usage = observed_token_usage(response.body, embedding=embedding)
+    if (
+        response.status_code != 200
+        or response.body.get("model") != alias
+        or not usage
+        or usage == (0, 0)
+    ):
+        raise GatewayOutcomeUnknown("Unverified rejected response. Reconcile gateway usage.")
+    return JsonHttpResponse(
+        status_code=200,
+        body={"model": alias, "usage": {"prompt_tokens": usage[0], "completion_tokens": usage[1]}},
+        rejected_body_sha256=sha256_json(response.body),
+    )
+
+
 class _VerifiedResponses(JsonHttpTransport):
     """Check the gateway's billing evidence inside an admitted transport attempt.
 
@@ -350,14 +395,21 @@ class _VerifiedResponses(JsonHttpTransport):
                 known_unbilled=True,
                 retry_after_seconds=exc.retry_after_seconds,
             )
+        if response.known_unbilled:
+            # Retain only the trusted refusal. Error text is unnecessary for a retry.
+            return JsonHttpResponse(
+                429, {}, known_unbilled=True, retry_after_seconds=response.retry_after_seconds
+            )
         if response.status_code != 200:
-            if response.known_unbilled or response.status_code in (400, 401, 403, 404, 422):
+            if response.status_code in (400, 401, 403, 404, 422):
                 return response
-            raise GatewayOutcomeUnknown(
+            unknown = GatewayOutcomeUnknown(
                 "Gateway call did not succeed. Reconcile usage before retrying.",
                 timed_out=response.status_code in (408, 504)
                 or public_error_code(response.body) == "deadline_exceeded",
             )
+            unknown.failure_kind = f"http_{response.status_code}"
+            raise unknown
         usage = observed_token_usage(response.body, embedding=is_embedding_endpoint(url))
         if response.body.get("model") != payload["model"] or usage is None or usage == (0, 0):
             raise GatewayOutcomeUnknown(
@@ -387,6 +439,8 @@ class GatewaySession:
         """Bind immutable settings, credentials, spend authority and attempt receipts."""
         self._settings = settings.model_copy(deep=True)
         self._last_charge = local()
+        self._cooldown_lock = Lock()
+        self._not_before: dict[str, float] = {}
         self._key = os.environ.get(settings.key_env, "").strip()
         if (
             not self._key
@@ -474,20 +528,66 @@ class GatewaySession:
     def _post(
         self, alias: str, path: str, body: JsonObject, *, question_count: int = 1
     ) -> JsonObject:
-        """Claim and settle one physical gateway POST before interpreting its content."""
+        """Retry only certified non-dispatches within one deadline and one retry budget."""
         if self._closed:
             raise GatewayCallError("Gateway session closed. Start an authorized session.")
+        deadline = datetime.now(UTC) + timedelta(seconds=self._settings.timeout_seconds)
+        policy = RetryPolicy()
+        for attempt in range(policy.maximum_attempts):
+            self._last_charge.value = None
+            self._wait_for_admission(alias, deadline)
+            response = self._attempt(alias, path, body, question_count, deadline)
+            if not response.known_unbilled:
+                return response.body
+            refusal = ProviderTransportError(
+                "Certified admission refusal",
+                status_code=429,
+                known_unbilled=True,
+                retry_after_seconds=response.retry_after_seconds,
+            )
+            delay = retry_delay_seconds(
+                refusal,
+                delay=min(policy.initial_delay_seconds * 2**attempt, policy.maximum_delay_seconds),
+                policy=policy,
+                random_sample=random.random,
+                server_wait_ceiling_seconds=(deadline - datetime.now(UTC)).total_seconds(),
+            )
+            with self._cooldown_lock:
+                until = time.monotonic() + (
+                    delay if delay is not None else response.retry_after_seconds or 0
+                )
+                self._not_before[alias] = max(self._not_before.get(alias, 0), until)
+            if delay is None:
+                break
+        raise GatewayAdmissionRefused("Gateway rate limit (HTTP 429). Resume the operation later.")
+
+    def _wait_for_admission(self, alias: str, deadline: datetime) -> None:
+        """Share the latest server minimum across calls without holding a provider slot."""
+        while True:
+            with self._cooldown_lock:
+                wait = self._not_before.get(alias, 0) - time.monotonic()
+            if max(0.0, wait) >= (deadline - datetime.now(UTC)).total_seconds():
+                raise GatewayAdmissionRefused(
+                    "Gateway rate limit (HTTP 429). Resume the operation later."
+                )
+            if wait <= 0:
+                return
+            time.sleep(wait)
+
+    def _attempt(
+        self, alias: str, path: str, body: JsonObject, question_count: int, deadline: datetime
+    ) -> JsonHttpResponse:
+        """Re-enter both admission and the spend ledger for every physical attempt."""
         call = AdmittedJsonTransport(
             self._transport,
             ledger=self._ledger,
             artifacts=self._artifacts,
             code_revision=self.fingerprint,
-            deadline=datetime.now(UTC) + timedelta(seconds=self._settings.timeout_seconds),
+            deadline=deadline,
             spend_ceiling=self._ceiling,
             admission=self._admission,
             recorded_gateway_input=path != "embeddings",
         ).priced_as(_tariff_id(alias, question_count))
-        self._last_charge.value = None
         try:
             response = call.post(
                 f"{self._settings.base_url}/{path}",
@@ -495,6 +595,13 @@ class GatewaySession:
                 payload=body,
                 timeout_seconds=self._settings.timeout_seconds,
             )
+        except GatewayOutcomeUnknown as exc:
+            exc.attempt_id = call.last_attempt_id
+            raise
+        except ProviderAdmissionRefused:
+            raise GatewayAdmissionRefused(
+                "Local provider capacity unavailable. Resume later."
+            ) from None
         except RejectedProviderResponse as exc:
             if call.settled_usd is None:
                 raise GatewayOutcomeUnknown(
@@ -505,26 +612,33 @@ class GatewaySession:
         except RequestAdmissionRefused as exc:
             raise GatewayCallError(f"Gateway request stopped before dispatch. {exc}") from None
         except TimeoutError:
-            raise GatewayOutcomeUnknown(
+            timed_out = GatewayOutcomeUnknown(
                 "Gateway request timed out. Reconcile usage before retrying.", timed_out=True
-            ) from None
+            )
+            timed_out.attempt_id = call.last_attempt_id
+            raise timed_out from None
         except (
             ProviderTransportError,
             ArtifactStoreError,
             OSError,
             sqlite3.Error,
-        ):
-            raise GatewayOutcomeUnknown(
+        ) as exc:
+            unknown = GatewayOutcomeUnknown(
                 "Gateway call outcome unknown. Check the gateway and reconcile "
                 "the operation before retrying."
-            ) from None
+            )
+            unknown.attempt_id = call.last_attempt_id
+            unknown.failure_kind = (
+                "transport" if isinstance(exc, ProviderTransportError) else "storage"
+            )
+            raise unknown from None
         self._last_charge.value = call.settled_usd
-        if response.status_code != 200:
+        if response.status_code != 200 and not response.known_unbilled:
             raise GatewayCallError(
                 f"Gateway refused the request (HTTP {response.status_code}). "
                 "Check the key, model grant and request."
             )
-        return response.body
+        return response
 
     def embed(self, alias: str, texts: tuple[str, ...]) -> tuple[Embedding, ...]:
         """Return ordered unit vectors through the same verified, metered gateway."""

@@ -251,7 +251,11 @@ def test_observed_calls_do_not_grant_missing_functions(tmp_path: Path, missing: 
     assert not candidate.probes and not candidate.uncovered
     assert (
         plan_compilation(
-            ProjectRecords(store.paths.root, "support", "checks"), binding, candidate, "test"
+            ProjectRecords(store.paths.root, "support", "checks"),
+            binding,
+            candidate,
+            "test",
+            "operation",
         )
         is None
     )

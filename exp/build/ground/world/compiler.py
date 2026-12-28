@@ -59,6 +59,25 @@ class PassReceipt(ContractModel):
     charged_usd: float = Field(ge=0, allow_inf_nan=False)
 
 
+class _Repair(ContractModel):
+    """A paid draft or revision whose next allowed generation is a repair.
+
+    Attributes:
+        key: Identity of this operation and draft or revision.
+        feedback: Compiler-generated guidance without provider content.
+        charged_usd: Settled cost of the discarded generation.
+    """
+
+    key: Sha256
+    feedback: str
+    charged_usd: float = Field(ge=0, allow_inf_nan=False)
+
+
+def _repair_key(operation: str, key: str) -> str:
+    """Scope an incomplete pass to its own spend ledger."""
+    return sha256_json(["repair", operation, key])
+
+
 @dataclass(frozen=True)
 class Job:
     """One pinned family compilation and any previously completed work.
@@ -69,6 +88,7 @@ class Job:
         evidence: Bounded, training-only input.
         seed: Shared deterministic sampling seed.
         receipts: Verified draft followed by the verified revision when available.
+        repair: Saved progress for the first incomplete pass, if any.
     """
 
     key: str
@@ -76,6 +96,7 @@ class Job:
     evidence: Evidence
     seed: int
     receipts: tuple[PassReceipt, ...]
+    repair: _Repair | None
 
     @property
     def remaining(self) -> int:
@@ -95,7 +116,8 @@ class Job:
     @property
     def bound_usd(self) -> float:
         """Allow at most one format or citation repair per missing pass."""
-        return 2 * self.remaining * self.compiler.model.bound_usd(max_tokens=self.completion_limit)
+        calls = 2 * self.remaining - int(self.repair is not None)
+        return calls * self.compiler.model.bound_usd(max_tokens=self.completion_limit)
 
     @property
     def expected_usd(self) -> float:
@@ -137,7 +159,11 @@ def _receipt(records: ProjectRecords, key: str, evidence: Evidence) -> PassRecei
 
 
 def plan_compilation(
-    records: ProjectRecords, binding: GroundBinding, candidate: Candidate, producer: str
+    records: ProjectRecords,
+    binding: GroundBinding,
+    candidate: Candidate,
+    producer: str,
+    operation: str,
 ) -> Job | None:
     """Check the complete cache prefix before credentials or client construction."""
     compiler = binding.compiler
@@ -157,22 +183,37 @@ def plan_compilation(
         ]
     )
     found = []
+    repair = None
     for index in range(2):
         current = key if not index else _revision_key(key, found[0].result)
         receipt = _receipt(records, current, evidence if index else evidence.for_draft())
         if receipt is None:
+            progress_key = _repair_key(operation, current)
+            saved = records.read(progress_key)
+            if saved is not None:
+                repair = _Repair.model_validate_json(saved)
+                if repair.key != progress_key:
+                    raise ValueError("Compiler repair changed. Restore the original project.")
             break
         found.append(receipt)
-    return Job(key, compiler, evidence, binding.seed, tuple(found))
+    return Job(key, compiler, evidence, binding.seed, tuple(found), repair)
 
 
 def _generate(
-    job: Job, draft: WorldModel | None, session: GatewaySession
+    job: Job,
+    draft: WorldModel | None,
+    session: GatewaySession,
+    records: ProjectRecords,
+    progress_key: str,
 ) -> tuple[WorldModel, float]:
     """Enforce bounded JSON and citation checks without resending rejected model text."""
-    cost = 0.0
-    feedback = ""
-    for repair in (False, True):
+    prior = job.repair if job.repair and job.repair.key == progress_key else None
+    cost = prior.charged_usd if prior else 0.0
+    feedback = prior.feedback if prior else ""
+    for repair in (True,) if prior else (False, True):
+        if repair and not prior:
+            progress = _Repair(key=progress_key, feedback=feedback, charged_usd=cost)
+            records.write(progress_key, canonical_json_bytes(progress), exclusive=True)
         try:
             raw = session.chat(
                 job.compiler.alias,
@@ -258,7 +299,7 @@ def compile_family(
             continue
         records.write(key, b"pending", exclusive=True)
         try:
-            result, cost = _generate(job, draft, session)
+            result, cost = _generate(job, draft, session, records, _repair_key(operation, key))
         except GatewayOutcomeUnknown:
             raise
         except ValueError:
