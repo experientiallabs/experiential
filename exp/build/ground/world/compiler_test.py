@@ -206,7 +206,11 @@ def test_compiler_rejects_invalid_outputs_without_publishing(
         artifact_type="build-ground-result"
     )
     resume = plan_ground(store, ref, options)
-    assert resume.accounted_usd > 0 and resume.selection[0].compiler_calls == 2
+    assert resume.accounted_usd > 0 and resume.blockers
+    with pytest.raises(ValueError, match="repair exhausted"):
+        execute_ground(store, ref, options, resume, transport=http)
+    assert len(http.requests) == 2
+    assert not plan_ground(store, ref, options.model_copy(update={"seed": 42})).blockers
 
 
 def test_transient_revision_refusal_does_not_redraft(
@@ -352,6 +356,7 @@ def test_paid_discard_repairs_once_without_replaying_sensitive_content(
     with pytest.raises(GatewayCallError, match="discarded"):
         execute_ground(store, ref, later, plan_ground(store, ref, later), transport=twice)
     assert len(twice.requests) == 2
+    assert plan_ground(store, ref, later).blockers
 
 
 def test_exhausted_reasoning_budget_does_not_double_spend(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -788,3 +789,42 @@ def test_uncertain_http_failure_preserves_attempt(
         assert error.value.failure_kind == f"http_{status}"
         assert f"provider-attempt-{error.value.attempt_id}-failure" in project.artifacts.list_ids()
         assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize("expire_at", [1, 2, 4], ids=["before-slot", "after-slot", "after-intent"])
+def test_expired_retry_before_dispatch_is_resumable(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    expire_at: int,
+) -> None:
+    """Expire before admission, after the slot or after intent without buying a retry."""
+    transport = ScriptedJsonTransport([JsonHttpResponse(429, {}, known_unbilled=True), _chat()])
+    calls = 0
+
+    def clock() -> datetime:
+        """Expire the second attempt only, after the certified refusal has settled."""
+        nonlocal calls
+        calls += 1
+        return datetime.now(UTC) + timedelta(days=int(calls == expire_at))
+
+    def start_retry(*args: object, **kwargs: object) -> float:
+        """Start the test clock when the original response has settled."""
+        monkeypatch.setattr("exp.runtime.models.providers.admitted_transport._utc_now", clock)
+        return 0.0
+
+    monkeypatch.setattr("exp.runtime.models.gateway.retry_delay_seconds", start_retry)
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "budget",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        with pytest.raises(GatewayAdmissionRefused):
+            session.chat("general", "Answer", {})
+        assert len(transport.requests) == 1
+        assert session.summary().unknown_usd == session.summary().accounted_usd == 0
+        assert session.chat("general", "Answer", {}) == '{"result":"ok"}'
+        assert len(transport.requests) == 2

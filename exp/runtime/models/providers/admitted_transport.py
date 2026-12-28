@@ -131,6 +131,10 @@ def _recorded_input(payload: JsonObject) -> JsonObject:
     return {**payload, "response_format": {**output, "json_schema": view}}
 
 
+class DispatchDeadlineExpired(TimeoutError):
+    """The deadline elapsed before the transport could send the request."""
+
+
 class RejectedProviderResponse(ArtifactStoreError):
     """A billed, completed response was discarded with a durable hash-only receipt."""
 
@@ -277,7 +281,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         now = self._clock()
         remaining = (self._deadline - now).total_seconds()
         if remaining <= 0:
-            raise TimeoutError("transport deadline reached before physical dispatch")
+            raise DispatchDeadlineExpired("transport deadline reached before physical dispatch")
         if self._before_claim is not None:
             self._before_claim()
         route = self._route_for(url)
@@ -307,7 +311,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         now = self._clock()
         remaining = (self._deadline - now).total_seconds()
         if remaining <= 0 or timeout_seconds <= 0:
-            raise TimeoutError("transport deadline reached before physical dispatch")
+            raise DispatchDeadlineExpired("transport deadline reached before physical dispatch")
         ceiling = self._ceiling
         reservation: Reservation | None = None
         if ceiling is not None and payload is not None:
@@ -349,7 +353,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
                     },
                     (intent,),
                 )
-                raise TimeoutError("transport deadline reached while persisting intent")
+                raise DispatchDeadlineExpired("transport deadline reached while persisting intent")
             if reservation is not None and ceiling is not None:
                 ceiling.mark_dispatched(reservation, attempt)
         except BaseException:

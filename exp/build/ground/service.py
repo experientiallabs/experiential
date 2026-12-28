@@ -327,8 +327,12 @@ def _plan(
         or any(r.operation == key for job in jobs if job for r in job.receipts)
     ):
         raise ValueError("Missing grounding spend ledger. Restore it before resuming.")
+    if any(job and job.repair and job.repair.exhausted for job in jobs):
+        blockers = (
+            "Compiler repair exhausted. Preview a new operation with a different seed or model.",
+        )
     accounted = spend.accounted_usd if spend else 0.0
-    remaining = math.fsum(e.bound_usd for e in estimates)
+    remaining = 0.0 if blockers else math.fsum(e.bound_usd for e in estimates)
     allowance = inputs.max_usd
     if allowance is None:
         allowance = spend.ceiling_usd if spend else remaining

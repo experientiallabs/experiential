@@ -37,6 +37,7 @@ from exp.common.project.records import ProjectRecords
 from exp.common.project.request_budget import has_duplicate_recorded_json_keys
 from exp.runtime.models.gateway import (
     GatewayCompletionLimit,
+    GatewayInvalidCompletion,
     GatewayOutcomeUnknown,
     GatewayResponseRejected,
     GatewaySession,
@@ -66,11 +67,13 @@ class _Repair(ContractModel):
         key: Identity of this operation and draft or revision.
         feedback: Compiler-generated guidance without provider content.
         charged_usd: Settled cost of the discarded generation.
+        exhausted: A paid repair also failed and cannot be bought again.
     """
 
     key: Sha256
     feedback: str
     charged_usd: float = Field(ge=0, allow_inf_nan=False)
+    exhausted: bool = False
 
 
 def _repair_key(operation: str, key: str) -> str:
@@ -271,10 +274,28 @@ def _generate(
                 elif not field:
                     feedback = "\nCite evidence in a core component and a transition."
             if repair:
-                raise ValueError(
-                    "Invalid world model after repair. Check the compiler's JSON support and retry."
+                raise GatewayInvalidCompletion(
+                    "Invalid world model after repair. Check the compiler's JSON support."
                 ) from None
     raise AssertionError("Missing compiler result")
+
+
+def _close_failed_pass(
+    records: ProjectRecords, key: str, progress_key: str, error: ValueError
+) -> None:
+    """Consume a paid failed repair atomically with clearing the dispatch claim."""
+    with records.transaction():
+        if isinstance(
+            error, (GatewayCompletionLimit, GatewayInvalidCompletion, GatewayResponseRejected)
+        ):
+            saved = records.read(progress_key)
+            if saved is not None:
+                repair = _Repair.model_validate_json(saved)
+                exhausted = repair.model_copy(update={"exhausted": True})
+                records.replace(
+                    progress_key, expected=saved, replacement=canonical_json_bytes(exhausted)
+                )
+        records.replace(key, expected=b"pending", replacement=None)
 
 
 def compile_family(
@@ -298,12 +319,13 @@ def compile_family(
             receipts.append(saved)
             continue
         records.write(key, b"pending", exclusive=True)
+        progress_key = _repair_key(operation, key)
         try:
-            result, cost = _generate(job, draft, session, records, _repair_key(operation, key))
+            result, cost = _generate(job, draft, session, records, progress_key)
         except GatewayOutcomeUnknown:
             raise
-        except ValueError:
-            records.replace(key, expected=b"pending", replacement=None)
+        except ValueError as error:
+            _close_failed_pass(records, key, progress_key, error)
             raise
         receipt = PassReceipt(key=key, operation=operation, result=result, charged_usd=cost)
         records.replace(key, expected=b"pending", replacement=canonical_json_bytes(receipt))

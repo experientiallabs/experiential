@@ -45,6 +45,7 @@ from exp.runtime.gateway.decisions_contracts import (
 from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.admitted_transport import (
     AdmittedJsonTransport,
+    DispatchDeadlineExpired,
     RejectedProviderResponse,
 )
 from exp.runtime.models.providers.backpressure import (
@@ -598,6 +599,10 @@ class GatewaySession:
         except GatewayOutcomeUnknown as exc:
             exc.attempt_id = call.last_attempt_id
             raise
+        except DispatchDeadlineExpired:
+            raise GatewayAdmissionRefused(
+                "Gateway deadline expired before dispatch. Resume later."
+            ) from None
         except ProviderAdmissionRefused:
             raise GatewayAdmissionRefused(
                 "Local provider capacity unavailable. Resume later."
