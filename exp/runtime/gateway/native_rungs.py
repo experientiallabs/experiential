@@ -125,6 +125,7 @@ SESSION_ID_BODY_DIALECTS = frozenset({"openai_compatible", "openai_responses"})
 """The JSON wires the ``session_id`` body field is added on; others get the header only."""
 
 _SESSION_FALLBACK_PREFIX = "xplr-"
+"""The prefix of a per-request session id (caching off, or no conversation opening)."""
 
 ZDR_CONSTRAINT_CAPABILITY = "zero_data_retention_constraint"
 """The capability a flagged rung's wire must express, named on the refusal."""
@@ -516,10 +517,11 @@ def upstream_session_id(rung_request: GatewayRequest, authorization: Authorizati
 
     Admission's ``provider_session_id`` when it derived one (the caller's
     ``prompt_cache_key``, else the conversation's opening, both namespaced by
-    organization and identity). An organization with prompt caching off gets
-    no admission id, so the same derivation runs here: the id is a routing
-    hint that asks the upstream to cache nothing. A request with no user turn
-    to open on is its own conversation, keyed on its request id.
+    organization and identity), else the same derivation run here. An
+    organization with prompt caching off is promised no gateway-derived cache
+    affinity and no forwarded ``prompt_cache_key`` (``prompt_caching``), so
+    each of its requests is its own session, keyed on its request id, as is
+    a request with no user turn to open on.
 
     Args:
         rung_request: The request this rung dispatches.
@@ -527,14 +529,19 @@ def upstream_session_id(rung_request: GatewayRequest, authorization: Authorizati
 
     Returns:
         An ``xpls-`` digest stable across the conversation's turns, or an
-        ``xplr-`` digest of the request id when the conversation has no opening.
+        ``xplr-`` digest of the request id when caching is off or the
+        conversation has no opening.
     """
     if rung_request.provider_session_id is not None:
         return rung_request.provider_session_id
-    derived = provider_session_id(
-        rung_request,
-        organization_id=str(authorization.organization_id),
-        identity_id=str(authorization.identity_id),
+    derived = (
+        None
+        if authorization.prompt_caching_disabled
+        else provider_session_id(
+            rung_request,
+            organization_id=str(authorization.organization_id),
+            identity_id=str(authorization.identity_id),
+        )
     )
     if derived is not None:
         return derived

@@ -629,7 +629,7 @@ the public request, its digests, and replay identity never carry it. Novita pins
 server holding its prefix cache by an `x-session-id` header instead (enabled on the house account
 2026-10-21; before it, a long DeepSeek conversation crossing Novita's context-length pools or a
 failover reprocessed up to 520,000 prompt tokens cold), so rungs on `api.novita.ai` also carry a
-`provider_session_id` there (`exp/runtime/gateway/native_rungs.py::with_session_affinity`). A rung whose dispatch policy authors `upstream_session_id` carries the same id on any origin, as `x-session-id` and, on the OpenAI Chat Completions and Responses wires, a `session_id` body field; it always sends one, deriving it at dispatch for an organization with prompt caching off and keying a request with no user turn on its request id (`native_rungs.py::upstream_session_id`). Its
+`provider_session_id` there (`exp/runtime/gateway/native_rungs.py::with_session_affinity`). A rung whose dispatch policy authors `upstream_session_id` carries the same id on any origin, as `x-session-id` and, on the OpenAI Chat Completions and Responses wires, a `session_id` body field; it always sends one, keying each request of an organization with prompt caching off, and a request with no user turn, on its request id (`native_rungs.py::upstream_session_id`). Its
 material separates conversations, unlike the stem key, which every session of one agent shares
 and which would pin them all to one server: the caller's `prompt_cache_key` when present,
 otherwise the conversation's opening (every message through the first user turn), namespaced

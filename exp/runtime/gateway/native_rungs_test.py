@@ -1264,7 +1264,7 @@ def test_an_unauthored_flag_sends_nothing() -> None:
 
 
 def test_the_id_is_stable_across_turns_and_separates_conversations_and_tenants() -> None:
-    """Without an admission id (caching off) the opening keys it, per organization."""
+    """Without an admission id the opening keys it, per organization."""
     first = upstream_session_id(_turns("fix the bug"), _AUTHORIZATION)
     later = upstream_session_id(_turns("fix the bug", "looking", "thanks"), _AUTHORIZATION)
     other = upstream_session_id(_turns("write docs"), _AUTHORIZATION)
@@ -1287,6 +1287,17 @@ def test_a_request_without_an_opening_is_its_own_conversation() -> None:
     assert session_id == upstream_session_id(request, _AUTHORIZATION)
     assert session_id != upstream_session_id(
         request, _AUTHORIZATION.model_copy(update={"request_id": "request-two"})
+    )
+
+
+def test_caching_off_never_derives_conversation_affinity() -> None:
+    """Caching off: no cache key or opening reaches the upstream, only a per-request id."""
+    off = _AUTHORIZATION.model_copy(update={"prompt_caching_disabled": True})
+    request = _turns("fix the bug").model_copy(update={"prompt_cache_key": "caller-key"})
+    session_id = upstream_session_id(request, off)
+    assert session_id.startswith("xplr-")
+    assert session_id != upstream_session_id(
+        request, off.model_copy(update={"request_id": "request-two"})
     )
 
 
