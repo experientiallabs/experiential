@@ -1252,6 +1252,30 @@ def test_an_authored_rung_names_the_conversation_in_header_and_body() -> None:
     assert other["headers"] == {"Authorization": "Bearer k", "X-Title": "experiential"}
 
 
+def test_equal_authored_rungs_share_one_tagged_payload() -> None:
+    """Two rungs that differ only by credential keep sharing one payload object."""
+    first = _session_rung("pinned-a", authored=True)
+    second = _session_rung("pinned-b", authored=True)
+    route = _route((first, second))
+    request = _request().model_copy(update={"provider_session_id": "xpls-abc"})
+    memo = AdmissionMemo()
+
+    def payload(rung: ExactModelDeployment) -> object:
+        """The frozen payload one rung dispatches under the shared memo."""
+        return build_rung_dispatch(
+            route,
+            rung,
+            _profile(),
+            _NoSigningClient(),
+            provider_request=request,
+            public_request=request,
+            authorization=_AUTHORIZATION,
+            memo=memo,
+        ).wire_entry["upstream_payload"]
+
+    assert payload(first) is payload(second)
+
+
 def test_an_unauthored_flag_sends_nothing() -> None:
     """A policy that leaves the flag off dispatches no session id."""
     rung = _session_rung("off", authored=False)

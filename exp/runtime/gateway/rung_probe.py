@@ -154,6 +154,8 @@ class AdmissionMemo:
         labeled: Provider-specific copies, shared only for the same body, endpoint and ID.
         preflights: Inputs whose capability preflight passed.
         shaped: Per-rung shaped copies, each with the source request it was shaped from.
+        session_tagged: Payload copies carrying a ``session_id`` body field, each
+            with the source payload and the id it was tagged with.
     """
 
     payloads: list[tuple[_PayloadKey, JsonObject]] = field(default_factory=list)
@@ -162,6 +164,9 @@ class AdmissionMemo:
     )
     preflights: list[_PreflightKey] = field(default_factory=list)
     shaped: list[tuple[GatewayRequest, GatewayRequest]] = field(default_factory=list)
+    session_tagged: list[tuple[JsonObject, str, JsonObject]] = field(
+        default_factory=list, repr=False
+    )
 
     @property
     def builds(self) -> int:
@@ -223,6 +228,30 @@ class AdmissionMemo:
         payload = image_aware_stream_payload(profile, request, capabilities, provider)
         self.payloads.append((key, payload))
         return payload
+
+    def session_tagged_payload(
+        self, payload: JsonObject, field_name: str, session_id: str
+    ) -> JsonObject:
+        """Share one copy of ``payload`` carrying ``field_name: session_id`` across equal rungs.
+
+        Rungs that differ only by credential hold one payload object; tagging
+        each with its own copy would make the admission reply write the body
+        once per rung. The source is compared by identity and kept alive here.
+
+        Args:
+            payload: The rung's payload before the session field.
+            field_name: The body field that names the conversation.
+            session_id: The conversation id to set.
+
+        Returns:
+            The tagged copy an earlier equal call returned, else a new one.
+        """
+        for source, known, tagged in self.session_tagged:
+            if source is payload and known == session_id:
+                return tagged
+        tagged = {**payload, field_name: session_id}
+        self.session_tagged.append((payload, session_id, tagged))
+        return tagged
 
     def identified_payload(
         self,

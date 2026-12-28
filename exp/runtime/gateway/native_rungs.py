@@ -321,7 +321,9 @@ def build_rung_dispatch(
     if authored_session_id is not None and profile.dialect in SESSION_ID_BODY_DIALECTS:
         # Only a rung the host authored for it: a strict upstream may refuse
         # an unknown body field.
-        upstream_payload = {**upstream_payload, SESSION_ID_BODY_FIELD: authored_session_id}
+        upstream_payload = memo.session_tagged_payload(
+            upstream_payload, SESSION_ID_BODY_FIELD, authored_session_id
+        )
     if profile.dialect == "anthropic_messages" and profile.prepends_claude_code_billing_header:
         # A Claude plan serves only payloads led by Claude Code's billing-header
         # block; last, so every caller shaping above keeps its order after it.
