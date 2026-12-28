@@ -247,6 +247,16 @@ class GatewayRungDispatchPolicy(ContractModel):
             of the self-hosted levers (``upstream_priority``). Explicit
             evidence still wins (a reported standard tier settles standard).
             Default ``False`` keeps the evidence rule.
+        upstream_session_id: Name the conversation on every request this rung
+            dispatches, for an upstream that pins a conversation to the server
+            holding its prefix cache: the ``x-session-id`` header and, on the
+            OpenAI Chat Completions and Responses wires, a ``session_id`` body
+            field. The value is the tenant-namespaced conversation id admission
+            derives (``prompt_cache_affinity.provider_session_id``), stable
+            across the turns of one conversation and never the caller's raw
+            key. Author it only on a rung whose upstream accepts the body
+            field: a strict upstream may refuse an unknown one. Default
+            ``False`` sends neither.
         fleet: Rate, token and in-flight limits for this rung across the WHOLE
             gateway fleet (``GatewayFleetLanePolicy``), unlike the per-worker
             ``requests_per_minute`` / ``tokens_per_minute`` /
@@ -381,6 +391,7 @@ class GatewayRungDispatchPolicy(ContractModel):
     priority_overflow_pro: float | None = Field(default=None, ge=1, le=4, allow_inf_nan=False)
     upstream_priority: bool = False
     priority_tier_attested: bool = False
+    upstream_session_id: bool = False
     access_programs: dict[str, str] | None = None
     automatic_prompt_caching: bool | None = None
     max_prompt_tokens: int | None = Field(default=None, ge=1)
