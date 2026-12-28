@@ -144,6 +144,14 @@ def test_priority_tier_attested_is_off_by_default_and_independent_of_upstream_pr
     assert policy.upstream_priority is False
 
 
+def test_upstream_session_id_is_off_by_default_and_adds_no_identity_bytes() -> None:
+    """An unauthored rung keeps its digest; the opt-in stands alone."""
+    assert GatewayRungDispatchPolicy().upstream_session_id is False
+    assert GatewayRungDispatchPolicy(upstream_session_id=True).model_dump(
+        exclude_defaults=True
+    ) == {"upstream_session_id": True}
+
+
 @pytest.mark.parametrize(
     "fields",
     [

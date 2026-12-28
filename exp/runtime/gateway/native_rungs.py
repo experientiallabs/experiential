@@ -28,6 +28,12 @@ the Cloud Code Assist envelope last (``code_assist_envelope``).
 A rung whose authored dispatch policy sets ``upstream_priority`` (a self-hosted
 vLLM lane) carries the caller's admission level as vLLM's ``priority`` field.
 
+A rung whose authored dispatch policy sets ``upstream_session_id`` names the
+conversation on every request (``x-session-id``, plus a ``session_id`` body
+field on the OpenAI wires) so an upstream that pins sessions to cache-holding
+servers keeps each conversation on one. Novita's origin gets the header
+without authoring (``with_session_affinity``).
+
 OpenRouter's sampling extras (``repetition_penalty``, ``min_p``, ``top_a``) are
 set on each rung whose wire carries them and disclosed as dropped on the rest
 (``rung_sampling_extras``), so the same request is honored on an OpenRouter or
@@ -57,6 +63,7 @@ from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayApiSurfa
 from exp.runtime.gateway.native_admission import shape_parallel_tool_calls
 from exp.runtime.gateway.native_dispatch import frozen_dispatch
 from exp.runtime.gateway.native_execution import FrozenDispatchBinding, deployment_wire_entry
+from exp.runtime.gateway.prompt_cache_affinity import provider_session_id
 from exp.runtime.gateway.reasoning_carrier import (
     ReasoningCarrierAuthority,
     reasoning_carrier_authority,
@@ -108,8 +115,16 @@ from exp.runtime.models.providers.wire_messages import anthropic_request_headers
 NOVITA_HOST = "api.novita.ai"
 """Novita's origin host: its rungs pin a conversation by ``x-session-id``."""
 
-NOVITA_SESSION_HEADER = "x-session-id"
-"""The header Novita routes cache affinity by (configured on the house account)."""
+SESSION_ID_HEADER = "x-session-id"
+"""The header Novita, and any rung authored with ``upstream_session_id``, pins sessions by."""
+
+SESSION_ID_BODY_FIELD = "session_id"
+"""The body field an ``upstream_session_id`` rung names the conversation in."""
+
+SESSION_ID_BODY_DIALECTS = frozenset({"openai_compatible", "openai_responses"})
+"""The JSON wires the ``session_id`` body field is added on; others get the header only."""
+
+_SESSION_FALLBACK_PREFIX = "xplr-"
 
 ZDR_CONSTRAINT_CAPABILITY = "zero_data_retention_constraint"
 """The capability a flagged rung's wire must express, named on the refusal."""
@@ -297,6 +312,15 @@ def build_rung_dispatch(
             **upstream_payload,
             "access_programs": dict(dispatch_policy.access_programs),
         }
+    authored_session_id = (
+        upstream_session_id(rung_request, authorization)
+        if dispatch_policy is not None and dispatch_policy.upstream_session_id
+        else None
+    )
+    if authored_session_id is not None and profile.dialect in SESSION_ID_BODY_DIALECTS:
+        # Only a rung the host authored for it: a strict upstream may refuse
+        # an unknown body field.
+        upstream_payload = {**upstream_payload, SESSION_ID_BODY_FIELD: authored_session_id}
     if profile.dialect == "anthropic_messages" and profile.prepends_claude_code_billing_header:
         # A Claude plan serves only payloads led by Claude Code's billing-header
         # block; last, so every caller shaping above keeps its order after it.
@@ -318,7 +342,9 @@ def build_rung_dispatch(
         upstream_payload, request_headers = zdr_constrained_dispatch(
             deployment, profile, upstream_payload
         )
-    request_headers = with_session_affinity(profile, rung_request, request_headers)
+    request_headers = with_session_affinity(
+        profile, rung_request, request_headers, authored_session_id=authored_session_id
+    )
     upstream_payload = memo.identified_payload(
         profile,
         upstream_payload,
@@ -452,27 +478,69 @@ def with_session_affinity(
     profile: GatewayWireProfile,
     rung_request: GatewayRequest,
     request_headers: dict[str, str] | None,
+    *,
+    authored_session_id: str | None = None,
 ) -> dict[str, str] | None:
-    """Name the conversation in ``x-session-id`` on a rung served from Novita's origin.
+    """Name the conversation in ``x-session-id`` where the upstream pins by session.
 
-    Novita pins a session to the server holding its prefix cache when the
-    request carries this header; its value is the tenant-namespaced
-    ``provider_session_id`` admission derived, never the caller's raw key. A
-    request with no session id (prompt caching off, or no user turn) and every
-    other origin keep their headers unchanged.
+    A rung authored with ``upstream_session_id`` always gets the header, with
+    ``authored_session_id`` (:func:`upstream_session_id`). A rung served from
+    Novita's origin gets it unauthored whenever admission derived a
+    ``provider_session_id``. Either value is tenant-namespaced, never the
+    caller's raw key. Every other rung, and a Novita request with no session
+    id (prompt caching off, or no user turn), keeps its headers unchanged.
 
     Args:
         profile: The rung's resolved wire profile.
         rung_request: The request this rung dispatches.
         request_headers: Per-request headers already composed, or ``None`` for
             the profile's static headers.
+        authored_session_id: The id an ``upstream_session_id`` rung sends, or
+            ``None`` when the rung is not authored for it.
 
     Returns:
         The headers to dispatch with, the profile's static ones merged in when
         the session header is added.
     """
-    session_id = rung_request.provider_session_id
-    if session_id is None or (urlsplit(profile.url).hostname or "").lower() != NOVITA_HOST:
+    session_id = authored_session_id
+    if session_id is None and (urlsplit(profile.url).hostname or "").lower() == NOVITA_HOST:
+        session_id = rung_request.provider_session_id
+    if session_id is None:
         return request_headers
     base = dict(profile.headers) if request_headers is None else request_headers
-    return {**base, NOVITA_SESSION_HEADER: session_id}
+    return {**base, SESSION_ID_HEADER: session_id}
+
+
+def upstream_session_id(rung_request: GatewayRequest, authorization: AuthorizationSnapshot) -> str:
+    """Return the conversation id an ``upstream_session_id`` rung sends, always one.
+
+    Admission's ``provider_session_id`` when it derived one (the caller's
+    ``prompt_cache_key``, else the conversation's opening, both namespaced by
+    organization and identity). An organization with prompt caching off gets
+    no admission id, so the same derivation runs here: the id is a routing
+    hint that asks the upstream to cache nothing. A request with no user turn
+    to open on is its own conversation, keyed on its request id.
+
+    Args:
+        rung_request: The request this rung dispatches.
+        authorization: Frozen authority for the accepted request.
+
+    Returns:
+        An ``xpls-`` digest stable across the conversation's turns, or an
+        ``xplr-`` digest of the request id when the conversation has no opening.
+    """
+    if rung_request.provider_session_id is not None:
+        return rung_request.provider_session_id
+    derived = provider_session_id(
+        rung_request,
+        organization_id=str(authorization.organization_id),
+        identity_id=str(authorization.identity_id),
+    )
+    if derived is not None:
+        return derived
+    digest = sha256_bytes(
+        "\x1f".join(
+            (str(authorization.organization_id), "request", authorization.request_id)
+        ).encode()
+    )
+    return f"{_SESSION_FALLBACK_PREFIX}{digest[:48]}"
