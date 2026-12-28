@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from exp.runtime.simulation import driver
-from exp.runtime.simulation.driver import Episode, Gateway, Record
+from exp.runtime.simulation.driver import Episode, Gateway, Json, Record
 
 
 def _task() -> Record:
@@ -265,6 +265,99 @@ def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
         request = connect.return_value.request.call_args
         assert request.args == ("POST", "/v1/chat/completions")
         assert request.kwargs["headers"]["Authorization"] == "Bearer trial-key"
+
+
+def _grade_wire_reply(
+    monkeypatch: pytest.MonkeyPatch, message: Record, finish_reason: str = "stop"
+) -> tuple[float | None, Json]:
+    """Play one actor reply as gateway JSON and grade it with a failing verdict.
+
+    Args:
+        monkeypatch: Scopes the gateway settings to one test.
+        message: The actor message fields beside its role.
+        finish_reason: The reason reported for the actor turn.
+
+    Returns:
+        The score and the final answer shown to the grader.
+    """
+    monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
+    monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid/v1")
+    monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
+    verdicts = {"results": {"name": False, "lookup": False, "length": True}}
+    choices = [
+        {"message": {"role": "assistant", **message}, "finish_reason": finish_reason},
+        {"message": _message(json.dumps(verdicts)), "finish_reason": "stop"},
+    ]
+    with patch.object(driver, "HTTPSConnection", autospec=True) as connect:
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.getheader.side_effect = {
+            "x-gateway-alias-revision": "pinned",
+            "x-gateway-alias": "world",
+        }.get
+        response.read.side_effect = [
+            json.dumps({"choices": [choice]}).encode() for choice in choices
+        ]
+        score = Episode(_task(), Gateway()).run(actor="actor")
+        grading = json.loads(connect.return_value.request.call_args.kwargs["body"])
+    event = json.loads(grading["messages"][-1]["content"])
+    assert event["operation"] == "grade"
+    return score, event["final_answer"]
+
+
+@pytest.mark.parametrize(
+    ("message", "answer"),
+    [
+        ({"content": None, "refusal": "I can't help."}, "I can't help."),
+        ({"content": None, "refusal": None}, ""),
+        ({"content": None}, ""),
+        ({"content": None, "refusal": None, "tool_calls": []}, ""),
+        ({"content": None, "refusal": None, "reasoning": "Hidden"}, ""),
+        ({"content": "Jordan", "refusal": None}, "Jordan"),
+        ({"content": "Partly", "refusal": "I can't finish."}, "Partly"),
+    ],
+)
+def test_finished_reply_is_graded_even_without_text(
+    monkeypatch: pytest.MonkeyPatch, message: Record, answer: str
+) -> None:
+    """A refusal or empty answer has null content but is graded like any other answer."""
+    assert _grade_wire_reply(monkeypatch, message) == (0.0, answer)
+
+
+@pytest.mark.parametrize(
+    ("message", "finish_reason"),
+    [
+        ({}, "stop"),
+        ({"refusal": "I can't help."}, "stop"),
+        ({"content": 0}, "stop"),
+        ({"content": None, "refusal": 0}, "stop"),
+        ({"content": None, "refusal": None, "images": [{"type": "image_url"}]}, "stop"),
+        ({"content": None, "refusal": None}, "tool_calls"),
+        ({"content": None, "refusal": None}, "length"),
+        ({"content": None, "refusal": "Filtered"}, "content_filter"),
+    ],
+)
+def test_malformed_or_unfinished_reply_is_not_an_empty_answer(
+    monkeypatch: pytest.MonkeyPatch, message: Record, finish_reason: str
+) -> None:
+    """A reply without a gradable answer stays unscored instead of counting as silence."""
+    with pytest.raises(ValueError, match="Missing actor response text|Incomplete gateway"):
+        _grade_wire_reply(monkeypatch, message, finish_reason)
+
+
+def test_tool_call_without_text_keeps_its_null_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pending action is never given an empty statement, whatever its finish reason."""
+    monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
+    monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid/v1")
+    monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
+    message: Record = {"role": "assistant", "content": None, "tool_calls": [{"id": "call1"}]}
+    with patch.object(driver, "HTTPSConnection", autospec=True) as connect:
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = json.dumps(
+            {"choices": [{"message": message, "finish_reason": "stop"}]}
+        ).encode()
+        assert Gateway()({"model": "actor"}) == message
 
 
 @pytest.mark.skipif(os.name != "posix", reason="The packaged Harbor verifier runs on Linux")
