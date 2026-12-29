@@ -160,10 +160,10 @@ def test_the_pinned_identity_never_serializes() -> None:
     narrowed = narrow_normalized_catalog(
         full, pool_ids=("pool-a",), pinned_sha256=full.identity_sha256()
     )
-    dumped = NormalizedGatewayCatalog.model_validate(narrowed.model_dump(mode="json"))
-    # Re-derived from its own fields, a narrowed catalog is a different catalog.
-    assert dumped.identity_sha256() != full.identity_sha256()
-    assert "_pinned_identity" not in narrowed.model_dump(mode="json")
+    with pytest.raises(TypeError, match="never serialized"):
+        narrowed.model_dump(mode="json")
+    with pytest.raises(TypeError, match="never serialized"):
+        narrowed.model_dump_json()
 
 
 def test_the_authored_narrowing_matches_the_normalized_one() -> None:
@@ -184,3 +184,41 @@ def test_the_authored_narrowing_matches_the_normalized_one() -> None:
     assert renormalized.deployments == narrowed.deployments
     assert renormalized.pools == narrowed.pools
     assert renormalized.model_chains == narrowed.model_chains
+
+
+def test_narrowed_chains_are_the_full_catalogs_restricted_to_kept_models() -> None:
+    """Narrowing never invents a default chain the full catalog does not synthesize."""
+    authored = _authored()
+    full = normalize_gateway_catalog(authored)
+    narrowed = narrow_normalized_catalog(
+        full, pool_ids=("pool-a",), pinned_sha256=full.identity_sha256()
+    )
+    kept = {pool.exact_model_id for pool in narrowed.pools} | {
+        chain.model_id for chain in narrowed.model_chains
+    }
+    full_chains = full.chains_by_model()
+    assert narrowed.chains_by_model() == {m: full_chains[m] for m in kept if m in full_chains}
+
+
+def test_a_model_with_two_pools_stays_unrouted_when_one_is_requested() -> None:
+    """Two uncertified pools of one model have no default chain in full, nor narrowed."""
+    authored = ModelCatalog(
+        connections={"p": ConnectionConfig(provider="openai")},
+        models={
+            alias: ModelRecord(
+                connection="p",
+                model=f"provider-{alias}",
+                billing_source=BillingSource.CUSTOMER_MANAGED,
+                gateway=GatewayDeploymentMetadata(exact_model_id="twin"),
+            )
+            for alias in ("t1", "t2")
+        },
+    )
+    full = normalize_gateway_catalog(authored)
+    assert len(full.pools) == 2
+    assert "twin" not in full.chains_by_model()
+    narrowed = narrow_normalized_catalog(
+        full, pool_ids=("t1",), pinned_sha256=full.identity_sha256()
+    )
+    assert {pool.pool_id for pool in narrowed.pools} == {"t1", "t2"}
+    assert "twin" not in narrowed.chains_by_model()

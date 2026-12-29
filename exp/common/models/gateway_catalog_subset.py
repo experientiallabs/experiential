@@ -23,6 +23,7 @@ runtime dispatch catalog reads deployment records and connections from it).
 from __future__ import annotations
 
 from collections.abc import Collection
+from typing import NoReturn
 
 from pydantic import PrivateAttr
 
@@ -30,14 +31,16 @@ from exp.common.models.catalog import ModelCatalog
 from exp.common.models.catalog_roles import ModelRoles
 from exp.common.models.gateway_catalog import NormalizedGatewayCatalog, is_foreign_snapshot
 
+_NOT_A_SNAPSHOT = "a narrowed gateway catalog is never serialized or stored as a snapshot"
+
 
 class PinnedIdentityGatewayCatalog(NormalizedGatewayCatalog):
     """A narrowed catalog that answers with the verified identity of its full source.
 
     Built only by :func:`narrow_normalized_catalog`, which verifies the full
-    catalog before attaching the identity. Serialization is field-identical to
-    the base class (private attributes never serialize), so a narrowed catalog
-    must never be stored as a snapshot: its fields re-derive another digest.
+    catalog before attaching the identity. It refuses to serialize: its fields
+    re-derive another digest, so a stored narrowed catalog would be a different
+    snapshot published under this one's identity.
     """
 
     _pinned_identity: str = PrivateAttr()
@@ -46,11 +49,24 @@ class PinnedIdentityGatewayCatalog(NormalizedGatewayCatalog):
         """Return the verified identity of the full catalog this was narrowed from."""
         return self._pinned_identity
 
+    def model_dump(self, *args: object, **kwargs: object) -> NoReturn:
+        """Refuse: a narrowed catalog is never a snapshot document."""
+        raise TypeError(_NOT_A_SNAPSHOT)
+
+    def model_dump_json(self, *args: object, **kwargs: object) -> NoReturn:
+        """Refuse: a narrowed catalog is never a snapshot document."""
+        raise TypeError(_NOT_A_SNAPSHOT)
+
 
 def reachable_pools(
     catalog: NormalizedGatewayCatalog, pool_ids: Collection[str]
 ) -> tuple[frozenset[str], frozenset[str]]:
-    """The pools and chain models a route through ``pool_ids`` can reach.
+    """The pools and models a route through ``pool_ids`` can reach.
+
+    A kept model keeps EVERY one of its pools, not only the one a route names,
+    so ``chains_by_model`` over the narrowed catalog synthesizes exactly the
+    default chains the full catalog does (a model with two pools and no
+    authored chain stays unroutable rather than gaining a default).
 
     Args:
         catalog: The full normalized catalog.
@@ -67,6 +83,9 @@ def reachable_pools(
     if missing:
         raise ValueError(f"requested pools are absent from the catalog: {missing}")
     chains = catalog.chains_by_model()
+    pools_of: dict[str, list[str]] = {}
+    for pool in catalog.pools:
+        pools_of.setdefault(pool.exact_model_id, []).append(pool.pool_id)
     kept_pools = set(pool_ids)
     kept_models: set[str] = set()
     pending = [pools[pool_id].exact_model_id for pool_id in pool_ids]
@@ -75,6 +94,7 @@ def reachable_pools(
         if model_id in kept_models:
             continue
         kept_models.add(model_id)
+        kept_pools.update(pools_of.get(model_id, ()))
         chain = chains.get(model_id)
         if chain is None:
             continue
