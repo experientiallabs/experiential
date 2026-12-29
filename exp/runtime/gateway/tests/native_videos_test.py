@@ -95,7 +95,13 @@ _VIDEO_DRIVER_SOURCE = _DRIVER_SOURCE.replace(
 
 @dataclass
 class _Submit:
-    """What the gateway sent the mock for one job submit."""
+    """What the gateway sent the mock for one job submit.
+
+    Attributes:
+        path: Path used when submitting a video job.
+        api_key: Secret supplied for authentication, never for display.
+        body: Request or response payload in the selected wire format. Empty by default.
+    """
 
     path: str
     api_key: str | None
@@ -206,7 +212,13 @@ class _Veo(BaseHTTPRequestHandler):
 
 @dataclass(frozen=True)
 class _VideoEngine:
-    """The served engine plus a second identity's key and the database path."""
+    """The served engine plus a second identity's key and the database path.
+
+    Attributes:
+        serving: Running gateway fixture.
+        other_key: Key belonging to a separate caller.
+        database: Test database holding job state.
+    """
 
     serving: _ServingEngine
     other_key: str

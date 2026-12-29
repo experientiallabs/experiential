@@ -24,6 +24,13 @@ from exp.common.core.artifacts import ContractModel, JsonObject
 
 ImageMediaType = Literal["image/png", "image/jpeg", "image/gif", "image/webp"]
 
+ImageDetail = Literal["auto", "low", "high", "original"]
+"""OpenAI's image fidelity hint (``ImageDetail`` in the OpenAI SDK, both surfaces).
+
+``original`` (full resolution, no downscaling) is forwarded only where the
+rung serves it; every other wire carries ``high`` with disclosure
+(``exp.runtime.models.providers.image_detail``)."""
+
 IMAGE_MEDIA_TYPES: dict[str, ImageMediaType] = {
     "image/png": "image/png",
     "image/jpeg": "image/jpeg",
@@ -144,13 +151,22 @@ PDF is the one document format that every wire carries natively (OpenAI
 Bedrock ``document``); other office formats differ per provider and are not
 forwarded."""
 
-MAXIMUM_DOCUMENT_BASE64_BYTES = 6 * 1024 * 1024
-"""Largest encoded document this gateway forwards.
+MAXIMUM_DOCUMENT_BYTES = 32 * 1024 * 1024
+"""Largest decoded document this gateway admits.
 
-Bedrock Converse caps one document at 4.5 MB of raw bytes, the narrowest
-provider cap (OpenAI and Gemini accept 50 MB, Anthropic a 32 MB request);
-6 MiB of base64 is that many raw bytes, so every declared rung can carry
-every admitted document."""
+The Anthropic Messages API sets no per-document limit, only a request-wide
+one (32 MB on Anthropic's cloud-platform deployments, 128 MB first party),
+and OpenAI accepts 50 MB per file; 32 MiB is the widest single document that
+still fits inside the gateway's own 64 MiB request-body bound once encoded."""
+
+MAXIMUM_DOCUMENT_BASE64_BYTES = 4 * -(-MAXIMUM_DOCUMENT_BYTES // 3)
+"""Largest encoded document this gateway forwards: the base64 length of a 32 MiB PDF.
+
+The cap is the widest provider's, not the narrowest, for the same reason as
+the image cap: a PDF a coding agent read is baked into its transcript, so a
+gateway ceiling below what the Anthropic and OpenAI rungs accept wedges
+sessions those rungs would serve. Narrower per-document limits (Bedrock
+Converse's 4.5 MB) surface as provider errors on those rungs."""
 
 MAXIMUM_DOCUMENTS_PER_REQUEST = 5
 """Largest number of documents one request may carry across all its messages.
@@ -199,15 +215,17 @@ class MediaHandle(ContractModel):
     means nothing to Gemini, and an ``s3://`` object is readable only by the
     caller's Bedrock identity. The gateway forwards a handle verbatim to a
     route on the same provider and never uploads, fetches, or mints one.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials.
+        reference: The provider's own identifier: an OpenAI or Anthropic file id, a Gemini Files
+            API URI, a ``gs://bucket/object`` URI, or an ``s3://bucket/key`` URI.
+        bucket_owner: AWS account id that owns a cross-account S3 bucket (Bedrock only).
     """
 
     provider: MediaHandleProvider
     reference: str = Field(min_length=1, max_length=8_192)
-    """The provider's own identifier: an OpenAI or Anthropic file id, a Gemini
-    Files API URI, a ``gs://bucket/object`` URI, or an ``s3://bucket/key``
-    URI."""
     bucket_owner: str | None = None
-    """AWS account id that owns a cross-account S3 bucket (Bedrock only)."""
 
     @model_validator(mode="after")
     def _validate_shape(self) -> MediaHandle:
@@ -311,16 +329,48 @@ def _carrier_count(*carriers: str | MediaHandle | None) -> int:
 
 
 class TextContentPart(ContractModel):
-    """One text run of a message that also carries images or videos."""
+    """One text run of a message that also carries images or videos.
+
+    Attributes:
+        kind: Fixed discriminator 'text'.
+        text: Text carried by this part.
+        cache_control: Prompt-cache breakpoint the caller placed on this text block, re-emitted
+            verbatim when the block run itself re-emits (a tool_result's inner blocks on Anthropic
+            rungs) and dropped elsewhere: a cache hint changes cost, not semantics. Like the other
+            cache carriers it joins neither serialization nor replay identity.
+    """
 
     kind: Literal["text"] = "text"
     text: str
     cache_control: JsonObject | None = Field(default=None, exclude=True)
-    """Prompt-cache breakpoint the caller placed on this text block, re-emitted
-    verbatim when the block run itself re-emits (a tool_result's inner blocks
-    on Anthropic rungs) and dropped elsewhere: a cache hint changes cost, not
-    semantics. Like the other cache carriers it joins neither serialization
-    nor replay identity."""
+
+
+_BASE64_CHECKED = "_exp_base64_checked"
+"""Private instance key holding the exact payload string already proved base64."""
+
+
+def _require_base64_once(part: ContractModel, data: str, noun: str) -> None:
+    """Refuse non-strict base64 ``data``, decoding each payload object once.
+
+    Pydantic re-runs a model's ``after`` validators every time an existing part
+    is placed in another model's field (a message, then a request), which
+    decoded every inline image, video, audio clip and document again at each
+    level on the request path. The check stays in the model validator, so its
+    order, location and message are unchanged; a part remembers the very
+    payload object it proved, outside its fields (so equality, hashing and
+    serialization never see it), and a re-run on that same object is free. A
+    copy that swaps in another payload is checked again.
+
+    Raises:
+        ValueError: The payload is not strict base64.
+    """
+    if part.__dict__.get(_BASE64_CHECKED) is data:
+        return
+    try:
+        base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"inline {noun} data must be base64") from exc
+    part.__dict__[_BASE64_CHECKED] = data
 
 
 class ImageContentPart(ContractModel):
@@ -329,6 +379,19 @@ class ImageContentPart(ContractModel):
     Exactly one carrier is present. Inline images hold standard base64 of
     the image bytes with their declared media type; remote images hold the
     caller's URL and are forwarded only on wires that fetch it themselves.
+
+    Attributes:
+        kind: Fixed discriminator 'image'.
+        media_type: MIME type used to interpret the content.
+        data: Inline base64-encoded media bytes. Maximum length MAXIMUM_IMAGE_BASE64_BYTES.
+        url: Remote location of the media, when supplied by URL. Maximum length 8192.
+        handle: Reference to media stored by a provider.
+        detail: Requested image detail level.
+        cache_control: Prompt-cache breakpoint the caller placed on this image, re-emitted verbatim
+            on wires that cache a marked block natively and dropped elsewhere: a cache hint changes
+            cost, not semantics. Like the other cache carriers it joins neither serialization nor
+            replay identity, so two otherwise identical requests differing only here are one
+            request.
     """
 
     kind: Literal["image"] = "image"
@@ -336,13 +399,8 @@ class ImageContentPart(ContractModel):
     data: str | None = Field(default=None, max_length=MAXIMUM_IMAGE_BASE64_BYTES)
     url: str | None = Field(default=None, max_length=8_192)
     handle: MediaHandle | None = None
-    detail: Literal["auto", "low", "high"] | None = None
+    detail: ImageDetail | None = None
     cache_control: JsonObject | None = Field(default=None, exclude=True)
-    """Prompt-cache breakpoint the caller placed on this image, re-emitted
-    verbatim on wires that cache a marked block natively and dropped
-    elsewhere: a cache hint changes cost, not semantics. Like the other
-    cache carriers it joins neither serialization nor replay identity, so
-    two otherwise identical requests differing only here are one request."""
 
     @model_validator(mode="after")
     def _require_one_carrier(self) -> ImageContentPart:
@@ -361,10 +419,7 @@ class ImageContentPart(ContractModel):
         if self.data is not None:
             if self.media_type is None:
                 raise ValueError("inline image data needs its media type")
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline image data must be base64") from exc
+            _require_base64_once(self, self.data, "image")
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("an image URL must be an http(s) URL")
         elif self.handle is not None:
@@ -390,6 +445,13 @@ class VideoContentPart(ContractModel):
     caller's http(s) URL and are forwarded only on wires whose provider
     fetches it itself. Unlike images, no wire caches a video block, so the
     part carries no cache marker.
+
+    Attributes:
+        kind: Fixed discriminator 'video'.
+        media_type: MIME type used to interpret the content.
+        data: Inline base64-encoded media bytes. Maximum length MAXIMUM_VIDEO_BASE64_BYTES.
+        url: Remote location of the media, when supplied by URL. Maximum length 8192.
+        handle: Reference to media stored by a provider.
     """
 
     kind: Literal["video"] = "video"
@@ -415,10 +477,7 @@ class VideoContentPart(ContractModel):
         if self.data is not None:
             if self.media_type is None:
                 raise ValueError("inline video data needs its media type")
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline video data must be base64") from exc
+            _require_base64_once(self, self.data, "video")
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("a video URL must be an http(s) URL")
         elif self.handle is not None:
@@ -441,6 +500,12 @@ class AudioContentPart(ContractModel):
     always present because every audio wire requires the format alongside
     the bytes. No wire caches an audio block, so the part carries no cache
     marker.
+
+    Attributes:
+        kind: Fixed discriminator 'audio'.
+        media_type: MIME type used to interpret the content.
+        data: Inline base64-encoded media bytes. Minimum length 1, maximum length
+            MAXIMUM_AUDIO_BASE64_BYTES.
     """
 
     kind: Literal["audio"] = "audio"
@@ -457,10 +522,7 @@ class AudioContentPart(ContractModel):
         Raises:
             ValueError: The inline payload is not base64.
         """
-        try:
-            base64.b64decode(self.data, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("inline audio data must be base64") from exc
+        _require_base64_once(self, self.data, "audio")
         return self
 
     def audio_format(self) -> AudioFormat:
@@ -476,6 +538,17 @@ class DocumentContentPart(ContractModel):
     only on wires that fetch it themselves. The optional name is the
     caller's filename or title: providers show it to the model, so it is
     part of what the model sees and joins request identity.
+
+    Attributes:
+        kind: Fixed discriminator 'document'.
+        media_type: MIME type used to interpret the content. Defaults to 'application/pdf'.
+        data: Inline base64-encoded media bytes. Maximum length MAXIMUM_DOCUMENT_BASE64_BYTES.
+        url: Remote location of the media, when supplied by URL. Maximum length 8192.
+        handle: Reference to media stored by a provider.
+        name: Filename associated with the supplied document. Minimum length 1.
+        cache_control: Prompt-cache breakpoint the caller placed on this document, re-emitted
+            verbatim on wires that cache a marked block natively and dropped elsewhere. Cost, not
+            semantics: never in serialization or replay identity.
     """
 
     kind: Literal["document"] = "document"
@@ -487,10 +560,6 @@ class DocumentContentPart(ContractModel):
         default=None, min_length=1, max_length=MAXIMUM_DOCUMENT_NAME_CHARACTERS
     )
     cache_control: JsonObject | None = Field(default=None, exclude=True)
-    """Prompt-cache breakpoint the caller placed on this document, re-emitted
-    verbatim on wires that cache a marked block natively and dropped
-    elsewhere. Cost, not semantics: never in serialization or replay
-    identity."""
 
     @model_validator(mode="after")
     def _require_one_carrier(self) -> DocumentContentPart:
@@ -506,10 +575,7 @@ class DocumentContentPart(ContractModel):
         if _carrier_count(self.data, self.url, self.handle) != 1:
             raise ValueError("a document needs exactly one of inline data, a URL, or a handle")
         if self.data is not None:
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline document data must be base64") from exc
+            _require_base64_once(self, self.data, "document")
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("a document URL must be an http(s) URL")
         return self
@@ -551,7 +617,7 @@ def audio_part_from_input_audio(data: str, audio_format: str) -> AudioContentPar
 def image_part_from_url(
     url: str,
     *,
-    detail: Literal["auto", "low", "high"] | None = None,
+    detail: ImageDetail | None = None,
 ) -> ImageContentPart:
     """Build one image part from a caller URL, inlining a data URL's bytes.
 

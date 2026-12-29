@@ -1,4 +1,4 @@
-# Build from local gateway traffic
+# Local gateway traffic
 
 ## Shared engine contract
 
@@ -20,15 +20,11 @@ router project is required. Traffic using your own provider keys is included.
 exp run --root .exp
 # Send ordinary requests with an issued gateway key.
 # Stop the gateway; the bounded writer drains during graceful shutdown.
-exp build support --source gateway --identity default --root .exp
 ```
 
-Build reads and writes `.exp/gateway/traffic.db`, separate from content-free accounting.
-Use `--traces /absolute/path/traffic.db` to read another explicit capture file.
-The identity is mandatory; omitting it never means all identities. Build first preserves an
-immutable normalized snapshot and project association, then mines scenarios and prepares their
-world-model grounding. Source ingestion makes no provider calls; embedding work follows the
-normal build cost estimate and consent.
+The gateway stores local traffic in `.exp/gateway/traffic.db`. Python callers can import
+a specific identity's captures using [the gateway adapter](ingest.md#stored-evidence).
+The `exp build prepare` command takes an explicit JSON or JSONL export.
 
 Capture configuration, record contracts and the read-only store live under
 `exp/runtime/gateway/`; trace normalization remains in `exp/common/traces/ingest/`.
@@ -96,7 +92,7 @@ Missing context or unsupported output is excluded with a reason, not repaired.
 Unrelated chats are not joined by matching their prompt text. Ingestion reads the complete
 retained identity snapshot in pages, with no total-record cutoff.
 
-This collection path covers JSON and SSE on Chat Completions, Responses and Messages.
-WebSocket, batch, image and embedding traffic are not captured by this
+This collection path covers JSON and SSE on Chat Completions, Responses and Messages,
+plus Responses over WebSocket. Batch, image and embedding traffic are not captured by this
 local collector. An exchange is not a complete external-agent episode: tool
 implementations and effects absent from subsequent traffic cannot be reconstructed.

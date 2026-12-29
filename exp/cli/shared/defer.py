@@ -1,7 +1,7 @@
 """Deferred Typer sub-app loading so root CLI import stays light.
 
 Parent ``--help`` only needs the group's name and help string. Subcommand resolution
-(``exp optimize …``, ``exp optimize --help``) imports the real Typer app once via
+(``exp config gateway status …``, ``exp config gateway --help``) imports the real Typer app once via
 ``importlib`` and then delegates to it.
 """
 
@@ -19,29 +19,24 @@ if TYPE_CHECKING:
 
 
 class DeferredTyperGroup(TyperGroup):
-    """Click group that imports a Typer app only when a subcommand is resolved.
-
-    ``list_commands`` returns ``known_names`` without importing so a parent ``--help`` that
-    never descends into this group stays cheap. Resolving any child (including this group's
-    own ``--help``, which walks children for short help) loads the real app once.
-    """
+    """Load the registered Typer app when listing or resolving its commands."""
 
     def __init__(
         self,
         *args: object,
         import_path: str,
         attr: str,
-        known_names: tuple[str, ...],
         **kwargs: object,
     ) -> None:
+        """Bind the module and app name without importing the command tree."""
         # Typer/Click pass a wide kwargs bag; forwarding as typed kwargs is not practical here.
         super().__init__(*args, **kwargs)  # ty: ignore[invalid-argument-type]
         self._import_path = import_path
         self._attr = attr
-        self._known_names = known_names
         self._real: TyperGroup | None = None
 
     def _ensure(self) -> TyperGroup:
+        """Load and cache the real command group on first use."""
         if self._real is None:
             module = importlib.import_module(self._import_path)
             typer_app = getattr(module, self._attr)
@@ -51,11 +46,7 @@ class DeferredTyperGroup(TyperGroup):
         return self._real
 
     def list_commands(self, ctx: _click.Context) -> list[str]:
-        """Return known command names without loading the deferred application."""
-        if self._real is not None:
-            return self._ensure().list_commands(ctx)
-        if self._known_names:
-            return list(self._known_names)
+        """List commands from the same group that handles dispatch."""
         return self._ensure().list_commands(ctx)
 
     def get_command(self, ctx: _click.Context, cmd_name: str) -> _click.Command | None:
@@ -70,7 +61,6 @@ def add_deferred_typer(
     module: str,
     attr: str,
     help: str,
-    known_names: tuple[str, ...] = (),
     no_args_is_help: bool = True,
 ) -> None:
     """Register a named sub-app whose module loads only on first use.
@@ -83,12 +73,14 @@ def add_deferred_typer(
     placeholder = typer_mod.Typer(help=help, no_args_is_help=no_args_is_help)
 
     class _Deferred(DeferredTyperGroup):
+        """Deferred group bound to this registration's module and command names."""
+
         def __init__(self, *args: object, **kwargs: object) -> None:
+            """Forward Click's constructor arguments with the registered loading policy."""
             super().__init__(
                 *args,
                 import_path=module,
                 attr=attr,
-                known_names=known_names,
                 **kwargs,
             )
 

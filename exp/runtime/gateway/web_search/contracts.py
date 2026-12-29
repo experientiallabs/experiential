@@ -49,7 +49,14 @@ def results_for_context_size(size: str | None) -> int:
 
 
 class GatewayWebSearchResult(ContractModel):
-    """One ranked search hit the gateway injects and may cite."""
+    """One ranked search hit the gateway injects and may cite.
+
+    Attributes:
+        url: Address of the retrieved source. Minimum length 1, maximum length 2048.
+        title: Title of the search result. Maximum length 512. Empty by default.
+        snippet: Excerpt returned by the search provider. Maximum length 4000. Empty by default.
+        published_at: Publication time reported by the source. Maximum length 64.
+    """
 
     url: str = Field(min_length=1, max_length=2048)
     title: str = Field(default="", max_length=512)
@@ -65,6 +72,18 @@ class GatewayWebSearch(ContractModel):
     :func:`exp.runtime.gateway.replay_identity.canonical_request_sha256`
     (a reused operation key with a different search object is a conflict).
     The fetched results never join identity: they are derived at admission.
+
+    Attributes:
+        declared_as: Wire form of the web search declaration.
+        max_results: Maximum results to return per search. At least 1, at most
+            MAXIMUM_WEB_SEARCH_RESULTS. Defaults to DEFAULT_WEB_SEARCH_RESULTS.
+        search_context_size: Requested size of the search context.
+        allowed_domains: Domains eligible for search results. Maximum length 100. Empty by default.
+        blocked_domains: Domains excluded from search results. Maximum length 100. Empty by
+            default.
+        user_location: Verbatim caller location hint; carried for parity, not used to filter.
+        search_prompt: OpenRouter's override for the instruction that frames the results.
+        max_uses: Anthropic's per-turn search cap; the gateway runs at most one search.
     """
 
     declared_as: WebSearchDeclaredAs
@@ -75,11 +94,8 @@ class GatewayWebSearch(ContractModel):
     allowed_domains: tuple[str, ...] = Field(default=(), max_length=100)
     blocked_domains: tuple[str, ...] = Field(default=(), max_length=100)
     user_location: JsonObject | None = None
-    """Verbatim caller location hint; carried for parity, not used to filter."""
     search_prompt: str | None = Field(default=None, max_length=2000)
-    """OpenRouter's override for the instruction that frames the results."""
     max_uses: int | None = Field(default=None, ge=1)
-    """Anthropic's per-turn search cap; the gateway runs at most one search."""
 
     @model_validator(mode="after")
     def _require_one_domain_filter(self) -> GatewayWebSearch:

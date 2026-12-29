@@ -152,19 +152,23 @@ def _marked(parts: JsonValue, field: str) -> list[str]:
     return [str(part["text"]) for part in parts if isinstance(part, dict) and field in part]
 
 
+@pytest.mark.parametrize("model", ("gpt-5.6-sol", "gpt-6.2-sol"))
 @pytest.mark.parametrize("request_factory", (_chat, _responses))
 def test_openai_responses_rung_forwards_options_and_breakpoints_verbatim(
-    request_factory: Callable[[], GatewayRequest],
+    request_factory: Callable[[], GatewayRequest], model: str
 ) -> None:
     """Both surfaces reach OpenAI's Responses wire with mode and per-block breakpoints.
 
     A marked instruction rides an input item: OpenAI's guide says top-level
     ``instructions`` cannot contain an explicit breakpoint.
     """
-    payload = dialect_stream_payload(_openai(), request_factory())
+    profile = OpenAIClient(model=_snapshot("openai", model), api_key="k").gateway_wire_profile()
+    payload = dialect_stream_payload(profile, request_factory())
     assert payload["prompt_cache_options"] == {"mode": "explicit"}
     assert "instructions" not in payload
     system, user = _objects(payload["input"])
+    if model == "gpt-6.2-sol":
+        assert system["role"] == "developer"
     assert _marked(system["content"], "prompt_cache_breakpoint") == ["rules"]
     assert _marked(user["content"], "prompt_cache_breakpoint") == ["body"]
     assert "cache_control" not in str(payload)

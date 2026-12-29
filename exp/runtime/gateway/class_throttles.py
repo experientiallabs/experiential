@@ -175,7 +175,7 @@ def admission_priority_class(authorization: AuthorizationSnapshot) -> int | None
 def upstream_priority(
     authorization: AuthorizationSnapshot, deployment: ExactModelDeployment, by_level: dict[int, int]
 ) -> int:
-    """vLLM ``priority`` on a self-hosted rung: fast, else ``8 - class``, else the level map."""
+    """The vLLM ``priority`` on a self-hosted rung: fast, else ``8 - class``, else the level map."""
     if fast_on_rung(authorization, deployment):
         return FAST_UPSTREAM_PRIORITY
     if authorization.priority_class is not None:

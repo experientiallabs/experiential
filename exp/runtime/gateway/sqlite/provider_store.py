@@ -18,13 +18,13 @@ from exp.runtime.gateway.sqlite.provider_authority import (
     disable_provider_connection,
     upsert_provider_connection,
 )
+from exp.runtime.gateway.store_errors import GatewayStoreError
 
 
 class _ProviderStore(Protocol):
     """Structural view of store facilities used by the provider facade."""
 
     _clock: GatewayClock
-    _store_error: type[ValueError]
 
     def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
         """Open one configured SQLite connection."""
@@ -121,7 +121,7 @@ class ProviderConnectionStoreMixin:
                     for item in existing
                 )
                 if actual != expected:
-                    raise store._store_error(
+                    raise GatewayStoreError(
                         "legacy alias provider bindings differ from SQLite authority"
                     )
                 return False
@@ -133,7 +133,7 @@ class ProviderConnectionStoreMixin:
                 (organization_id, alias_id, alias_revision_id),
             ).fetchone()
             if revision is None:
-                raise store._store_error("legacy alias revision is not registered")
+                raise GatewayStoreError("legacy alias revision is not registered")
             bind_alias_provider_connections(
                 connection,
                 organization_id=organization_id,

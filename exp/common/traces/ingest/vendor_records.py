@@ -45,6 +45,11 @@ class VendorExport:
         source: Immutable identity of the exact source bytes.
         payloads: Decoded JSON documents in source order.
         issues: Retained parse exclusions for records that could not be decoded.
+
+    Attributes:
+        source: Provenance of the original input.
+        payloads: Source records ready for conversion.
+        issues: Diagnostics for excluded or malformed records.
     """
 
     source: SourceIdentity

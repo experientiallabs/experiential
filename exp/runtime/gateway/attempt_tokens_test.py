@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import tiktoken
 
+import exp.runtime.gateway.attempt_tokens as attempt_tokens_module
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes
 from exp.common.models.content import (
     AudioContentPart,
@@ -32,6 +33,7 @@ from exp.runtime.gateway.attempt_tokens import (
     TOOLS_PRESENT_TOKENS,
     VIDEO_BYTES_PER_TOKEN,
     VIDEO_TOKENS,
+    PromptTokenMemo,
     counted_input_tokens,
     worst_case_input_tokens,
 )
@@ -825,3 +827,79 @@ def test_audio_input_bounds_text_by_its_utf8_length() -> None:
     text = "中文 speech"  # 2 CJK characters (3 bytes each) and 7 ASCII bytes.
     request = SpeechRequest(input=text, voice="alloy", instructions="calm")
     assert counted_input_tokens(request) == 6 + 7 + 4 + AUDIO_INPUT_TOKEN_SLACK
+
+
+def test_a_prompt_token_memo_tokenizes_the_same_prompt_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The start-frame count and the reservation share one tokenizer pass, same results.
+
+    The public request and the streamed provider request differ in stream
+    flags only, so both walks join the same text: the second count reads the
+    memo. A different prompt is tokenized afresh, so the memo never changes a
+    count, it only skips a repeated pass.
+    """
+    public = decode_messages(_claude_code_messages_payload()).request
+    provider = public.model_copy(update={"stream": True, "include_usage": True})
+    expected_count = counted_input_tokens(public)
+    expected_reservation = worst_case_input_tokens(provider)
+    passes: list[int] = []
+    original = attempt_tokens_module.reservation_token_bound
+
+    def counted(text: str) -> int:
+        """Count every real tokenizer pass."""
+        passes.append(len(text))
+        return original(text)
+
+    monkeypatch.setattr(attempt_tokens_module, "reservation_token_bound", counted)
+    memo = PromptTokenMemo()
+    assert counted_input_tokens(public, memo) == expected_count
+    assert worst_case_input_tokens(provider, memo) == expected_reservation
+    assert len(passes) == 1
+    other = public.model_copy(
+        update={"messages": (*public.messages, GatewayMessage(role="user", content="More."))}
+    )
+    assert worst_case_input_tokens(other, memo) == worst_case_input_tokens(other)
+    assert len(passes) == 3  # the changed prompt with the memo, then once without it
+
+
+def test_the_reservation_releases_the_remembered_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first reservation reuses the admission's pass, then drops the prompt copy."""
+    public = decode_messages(_claude_code_messages_payload()).request
+    passes: list[int] = []
+    original = attempt_tokens_module.reservation_token_bound
+
+    def counted(text: str) -> int:
+        """Count every real tokenizer pass."""
+        passes.append(len(text))
+        return original(text)
+
+    monkeypatch.setattr(attempt_tokens_module, "reservation_token_bound", counted)
+    memo = PromptTokenMemo()
+    counted_input_tokens(public, memo)
+    assert memo.reservation(public) == worst_case_input_tokens(public)
+    assert len(passes) == 2  # the admission's pass, then the memo-free comparison
+    counted_input_tokens(public, memo)
+    assert len(passes) == 3  # nothing was kept after the reservation
+
+
+def test_the_memo_walks_an_equal_prompt_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Public and provider requests share one prompt walk; any walked input change walks again."""
+    public = decode_messages(_claude_code_messages_payload()).request
+    provider = public.model_copy(update={"stream": True, "include_usage": True})
+    walks: list[int] = []
+    original = attempt_tokens_module._prompt_counter
+
+    def counted(request: GatewayRequest) -> attempt_tokens_module._PromptCounter:
+        """Count every real prompt walk."""
+        walks.append(1)
+        return original(request)
+
+    monkeypatch.setattr(attempt_tokens_module, "_prompt_counter", counted)
+    memo = PromptTokenMemo()
+    counted_input_tokens(public, memo)
+    assert worst_case_input_tokens(provider, memo) == worst_case_input_tokens(provider)
+    assert len(walks) == 2  # the shared walk, then the memo-free comparison
+    tiered = provider.model_copy(update={"json_object_output": True})
+    assert worst_case_input_tokens(tiered, memo) == worst_case_input_tokens(tiered)
+    assert len(walks) == 4  # a walked input changed: walked again, never reused

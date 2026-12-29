@@ -79,15 +79,23 @@ class BilledUnits(ContractModel):
     the deployment's :class:`~exp.common.models.catalog_prices.GatewayUnitPrices`
     (``""`` for the flat rate).
 
+    ``input_quantity_milli`` is a second leg of the same kind for a provider
+    that bills what the request consumed beside what it produced (an xAI image
+    edit's source images), priced at the card's ``input_rates``; None on every
+    attempt without one.
+
     Attributes:
         kind: What one billed unit measures.
         variant: The priced SKU on the deployment's unit card.
         quantity_milli: Thousandths of a unit consumed or produced.
+        input_quantity_milli: Thousandths of a consumed unit billed at the
+            card's input rate, or None when the attempt bills none.
     """
 
     kind: BilledUnitKind
     variant: str = Field(default="", max_length=MAXIMUM_UNIT_VARIANT_CHARACTERS)
     quantity_milli: int = Field(ge=0)
+    input_quantity_milli: int | None = Field(default=None, ge=0)
 
 
 class GatewayUsage(ContractModel):
@@ -120,12 +128,19 @@ class GatewayUsage(ContractModel):
         reasoning_tokens: Reasoning subset of the output.
         image_output_tokens: Generated-image subset of the output (Gemini's IMAGE
             modality count, OpenRouter's ``image_tokens``), or None when unreported.
+        image_input_tokens: Image-modality subset of the input (OpenAI Images'
+            ``input_tokens_details.image_tokens``: an edit's source images), or
+            None when the provider reported no input breakdown; a reported 0 is 0.
         tool_names: Invoked tool names in first-use order.
         web_search_requests: Gateway-executed web searches billed to the attempt.
         web_search_results: Results those searches returned (each billed by the
             vendor as one contents page), or None when the settlement named none.
         web_search_cost_nano_usd: The search vendor's own reported cost for those
             searches in whole nano-USD, or None when it reported none.
+        provider_reported_cost_nano_usd: What the model provider itself reported
+            charging for this attempt in whole nano-USD, rounded up, or None when it
+            reported none. Only OpenRouter reports one (its ``usage.cost`` on a
+            non-BYOK answer); every other provider leaves it None.
         tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
         billed_units: Media units priced by the deployment's unit card (characters,
             audio or video seconds, images), beside or instead of tokens; None on
@@ -136,34 +151,17 @@ class GatewayUsage(ContractModel):
     output_tokens: int | None = Field(default=None, ge=0)
     cached_input_tokens: int | None = Field(default=None, ge=0)
     cache_creation_input_tokens: int | None = Field(default=None, ge=0)
-    """Cache-write tokens inside the input total (Anthropic and Bedrock),
-    disjoint from the cache-read leg; present only when the provider reported
-    a nonzero count."""
     cache_creation_1h_input_tokens: int | None = Field(default=None, ge=0)
-    """Observed 1-hour subset of cache writes; zero proves all writes use 5m.
-    None means no complete TTL breakdown was reported, so write cost is unknown."""
     cache_creation_12h_input_tokens: int | None = Field(default=None, ge=0)
     reasoning_tokens: int | None = Field(default=None, ge=0)
     image_output_tokens: int | None = Field(default=None, ge=0)
+    image_input_tokens: int | None = Field(default=None, ge=0)
     tool_names: tuple[str, ...] = ()
-    """Invoked tool names in first-use order, names only and never arguments."""
     web_search_requests: int = Field(default=0, ge=0)
-    """Gateway-executed web searches billed to this attempt; never a provider
-    meter and not a subset of any token total. Zero on every attempt that ran
-    no search, including every attempt settled by an engine predating it."""
     web_search_results: int | None = Field(default=None, ge=0)
-    """Results the gateway's web searches returned (each one a vendor contents
-    page); None whenever ``web_search_requests`` is zero or the engine that
-    settled predates the field, so a host prices the search as before."""
     web_search_cost_nano_usd: int | None = Field(default=None, ge=0)
-    """The search vendor's own reported cost for this attempt's web searches
-    (Exa ``costDollars.total``) in whole nano-USD; None when the vendor
-    reported none. A host billing the true pass-through prefers it."""
+    provider_reported_cost_nano_usd: int | None = Field(default=None, ge=0)
     tool_search_requests: int = Field(default=0, ge=0)
-    """Gateway-executed tool-search rounds billed to this attempt; never a
-    provider meter and not a subset of any token total. Zero on every attempt
-    that ran no tool search, including every attempt settled by an engine
-    predating it."""
     billed_units: BilledUnits | None = None
 
     @model_validator(mode="after")
@@ -195,6 +193,10 @@ class GatewayUsage(ContractModel):
             self.output_tokens is None or self.image_output_tokens > self.output_tokens
         ):
             raise ValueError("image output tokens require a covering output total")
+        if self.image_input_tokens is not None and (
+            self.input_tokens is None or self.image_input_tokens > self.input_tokens
+        ):
+            raise ValueError("image input tokens require a covering input total")
         return self
 
     @property
@@ -234,6 +236,46 @@ class GatewayEvent(ContractModel):
         responses_content_index: Optional nonnegative index within one output item.
         responses_logprobs_phase: Optional delta or completion phase for native probability records.
         responses_logprobs_records: Optional ordered native probability objects, preserving content.
+        kind: Stream event type that determines which payload fields are valid.
+        sequence_number: Order of this event in the stream. At least 0.
+        text_delta: Text added by this event.
+        reasoning_summary_output_index: Position of the reasoning item in the output. At least 0.
+        reasoning_summary_index: Position of the summary part within the reasoning item. At least
+            0.
+        reasoning_item_id: Identifier of the provider reasoning item. Minimum length 1, maximum
+            length 256.
+        reasoning_block_index: Provider content-block (or output-item) index grouping reasoning
+            events.
+        thinking_signature: Signature to retain with the thinking block.
+        redacted_thinking_data: Opaque data carried by a redacted thinking block.
+        encrypted_content: Encrypted reasoning data returned by the provider.
+        tool_call_index: Position of the tool call in the assistant turn. At least 0.
+        tool_call_id: Identifier joining a tool call to its result. Minimum length 1.
+        tool_name: Name of the invoked tool. Minimum length 1, maximum length 256.
+        raw_arguments_delta: Incremental tool argument text before JSON parsing.
+        tool_call: Completed tool invocation carried by the event.
+        usage: Token usage reported for the operation.
+        failure: Failure evidence for an unsuccessful operation.
+        usage_incomplete_due_to_disconnect: Trusted evidence of caller loss after dispatch but
+            before an observed provider terminal. Observed usage remains evidence, not a claim that
+            the provider's bill is complete. Hosted ledgers retain unresolved exposure for later
+            resolution; the local monthly budget uses the full reserved bound as an unknown-cost
+            estimate. Neither policy treats the partial meter as a final provider bill. This marker
+            never joins public serialized events or replay identity.
+        usage_unreported_truncation: Trusted evidence that a capped request's budget truncation
+            arrived without a usage meter. The provider generated the whole output budget yet sent
+            no usage report (a usage-less ``stop`` the data plane read as ``length``), so the meter
+            is estimated at no less than that budget rather than settled as unknown. This marker
+            never joins public serialized events or replay identity.
+        usage_estimated: The usage is the gateway's own tokenizer estimate of an unreported meter.
+            Set only by the accounting registry, after a dispatched, opened attempt lost its caller
+            before the provider's final meter, or truncated at its output budget without one: the
+            prompt count and the generated text observed replace the legs the provider never
+            reported, so the work the provider billed settles at its estimated cost instead of an
+            unknown one. Observed legs are kept; never a public field.
+        decision_provider_rejected: Internal decision settlement evidence that an HTTP rejection
+            preceded execution. False leaves unmetered decision work financially unresolved. This
+            is not provider token usage and never joins serialized events or replay identity.
     """
 
     kind: GatewayEventKind
@@ -247,7 +289,6 @@ class GatewayEvent(ContractModel):
     reasoning_summary_index: int | None = Field(default=None, ge=0)
     reasoning_item_id: str | None = Field(default=None, min_length=1, max_length=256)
     reasoning_block_index: int | None = Field(default=None, ge=0)
-    """Provider content-block (or output-item) index grouping reasoning events."""
     thinking_signature: str | None = None
     redacted_thinking_data: str | None = None
     encrypted_content: str | None = None
@@ -262,38 +303,9 @@ class GatewayEvent(ContractModel):
     failure: GatewayFailure | None = None
     choice_logprobs_delta: ChoiceLogprobsDelta | None = None
     usage_incomplete_due_to_disconnect: bool = Field(default=False, exclude=True, strict=True)
-    """Trusted evidence of caller loss after dispatch but before an observed provider terminal.
-
-    Observed usage remains evidence, not a claim that the provider's bill is
-    complete. Hosted ledgers retain unresolved exposure for later resolution;
-    the local monthly budget uses the full reserved bound as an unknown-cost
-    estimate. Neither policy treats the partial meter as a final provider bill.
-    This marker never joins public serialized events or replay identity.
-    """
     usage_unreported_truncation: bool = Field(default=False, exclude=True, strict=True)
-    """Trusted evidence that a capped request's budget truncation arrived without a usage meter.
-
-    The provider generated the whole output budget yet sent no usage report
-    (a usage-less ``stop`` the data plane read as ``length``), so the meter is
-    estimated at no less than that budget rather than settled as unknown.
-    This marker never joins public serialized events or replay identity.
-    """
     usage_estimated: bool = Field(default=False, exclude=True, strict=True)
-    """The usage is the gateway's own tokenizer estimate of an unreported meter.
-
-    Set only by the accounting registry, after a dispatched, opened attempt
-    lost its caller before the provider's final meter, or truncated at its
-    output budget without one: the prompt count and the generated text observed replace the legs
-    the provider never reported, so the work the provider billed settles at
-    its estimated cost instead of an unknown one. Observed legs are kept;
-    never a public field.
-    """
     decision_provider_rejected: bool = Field(default=False, exclude=True, strict=True)
-    """Internal decision settlement evidence that an HTTP rejection preceded execution.
-
-    False leaves unmetered decision work financially unresolved. This is not
-    provider token usage and never joins serialized events or replay identity.
-    """
 
     responses_output_index: int | None = Field(default=None, ge=0, alias="output_index")
     responses_item_id: str | None = Field(
@@ -478,8 +490,7 @@ class GatewayFailureClass(StrEnum):
 
 
 class GatewayRefusalReason(StrEnum):
-    """The bounded category of a provider refusal, mirroring the native
-    ``RefusalReason``.
+    """The bounded category of a provider refusal, mirroring the native ``RefusalReason``.
 
     A refusal answer names WHICH policy declined the content as a closed
     vocabulary, so a client can branch on it and the control plane can count
@@ -495,8 +506,30 @@ class GatewayRefusalReason(StrEnum):
     UNSPECIFIED = "unspecified"
 
 
+class GatewayCapacityReason(StrEnum):
+    """Which limit refused a ``lane_saturated`` 429, as a closed vocabulary.
+
+    The caller's answer is the same "at capacity" sentence whatever bound
+    refused it; this category rides the failure to the host ledger so an
+    operator reads which limit was hit (a fleet-wide lane cap, a worker bound,
+    a rate window) without reconstructing it from counters. Never public.
+    """
+
+    FLEET_CONCURRENCY = "fleet_concurrency"
+    FLEET_RATE = "fleet_rate"
+    LANE_SHARE = "lane_share"
+    PRIORITY_CEILING = "priority_ceiling"
+    DEFAULT_BOUND = "default_bound"
+    WORKER_BOUND = "worker_bound"
+    RATE_WINDOW = "rate_window"
+    FAIR_SHARE = "fair_share"
+    UNSPECIFIED = "unspecified"
+
+
 class GatewayHeaderTimeout(StrEnum):
-    """Which bound ended a dial waiting for response headers, mirroring the
+    """Deadline responsible for ending the response header wait.
+
+    Which bound ended a dial waiting for response headers, mirroring the
     native ``HeaderTimeout``.
 
     ``allowance``: the rung's own first-byte allowance expired, a hung-lane
@@ -509,7 +542,58 @@ class GatewayHeaderTimeout(StrEnum):
 
 
 class GatewayFailure(ContractModel):
-    """Sanitized failure with retry and failover eligibility already classified."""
+    """Sanitized failure with retry and failover eligibility already classified.
+
+    Attributes:
+        tenant_origin: The failure came from a customer-addressed origin. Its
+            class and message settle as they are; the caller-facing answer
+            collapses to the data plane's opaque custom-endpoint error, so the
+            gateway never replays it as a specific provider failure.
+        context_window_rejected: The provider refused the request as longer
+            than its own context window. The class stays the caller's
+            ``INVALID_REQUEST``, but a lane may serve less than the window the
+            model advertises, so the ladder may advance once, only to a rung
+            whose advertised window is larger (``native_context_window``).
+        context_window_limit_tokens: The window the rejecting provider's
+            sentence states, when it names one.
+        provider_content_filter: A ``REFUSAL`` the provider's own content
+            filter raised (Azure's content management system), not the model
+            declining in its own words and never the gateway's guardrail
+            class. The data plane makes it failover-eligible once per request,
+            and only an untried rung of another provider may take it
+            (``native_content_filter``).
+        malformed_tool_call: A ``MALFORMED_RESPONSE`` for a streamed client
+            tool call whose arguments never became one valid JSON object. The
+            data plane reports it only while nothing reached the caller and
+            makes the first one per request both failover-eligible and
+            redialable; like ``TRANSPORT``, an untried sibling is preferred
+            over the redial (``native_retry.next_route_candidate``).
+        provider_account_suspended: A ``PROVIDER_AUTHENTICATION`` failure on which the
+            provider said it SUSPENDED the account behind the rung (Google's
+            ``TOS_VIOLATION``): never redialed, and the host pulls the account instead of
+            waiting for it to recover.
+        provider_appeal_url: Where the suspended account's owner appeals, when the
+            provider said (an https URL of at most 200 characters).
+        failure_class: Failure category used to determine retry behavior.
+        safe_message: Diagnostic safe to return to the caller. Minimum length 1, maximum length
+            2048.
+        retryable_same_deployment: Whether the same deployment may be retried safely. Defaults to
+            False.
+        failover_eligible: Whether another deployment may handle the request. Defaults to False.
+        safe_details: Sanitized context for the public error. Empty by default.
+        rejected_parameter: Validated provider-named parameter path; never provider prose.
+        provider_detail: Provider explanation of a client error, relayed only for that class.
+        retry_after_seconds: Known wait before a retry, returned as ``Retry-After`` on throttling.
+        customer_owned: The caller's provider credential was rejected or its account exhausted.
+            The gateway preserves failover behavior and reports a terminal failure as a 400.
+        refusal_reason: The bounded refusal category, present only on a ``REFUSAL`` failure. Set
+            from the provider's own code and sentence and carried on the public error and the
+            settlement argument, so the caller reads the category and the control plane counts
+            refusals by reason without parsing detail.
+        capacity_reason: Limit behind a ``lane_saturated`` 429, recorded only in the host ledger.
+        header_timeout: Set only on a header-phase timeout: which bound expired (lane ejection
+            counts only ``allowance``).
+    """
 
     failure_class: GatewayFailureClass
     safe_message: str = Field(min_length=1, max_length=2_048)
@@ -517,30 +601,19 @@ class GatewayFailure(ContractModel):
     failover_eligible: bool = False
     safe_details: JsonObject = Field(default_factory=dict)
     rejected_parameter: str | None = Field(default=None, min_length=1, max_length=128)
-    """Validated provider-named parameter path; never provider prose."""
     provider_detail: str | None = Field(default=None, min_length=1, max_length=240)
-    """Provider explanation of a client error, relayed only for that class."""
     retry_after_seconds: int | None = Field(default=None, ge=1)
-    """The failure is the caller's own provider configuration: a rejected
-    credential or exhausted account on their customer-managed (BYOK) rung. The
-    class keeps its ladder semantics; the ledger files it as the caller's
-    invalid request and the terminal answer is their 400."""
     customer_owned: bool = False
-    """Known wait before a retry can dispatch (a throttle window's remainder).
-
-    When present on a throttled failure, the public mapping advertises this
-    value as ``Retry-After`` instead of its fixed default, so the header and
-    the message never tell the caller two different waits.
-    """
     refusal_reason: GatewayRefusalReason | None = None
-    """The bounded refusal category, present only on a ``REFUSAL`` failure.
-
-    Set from the provider's own code and sentence and carried on the public
-    error and the settlement argument, so the caller reads the category and
-    the control plane counts refusals by reason without parsing detail."""
+    capacity_reason: GatewayCapacityReason | None = None
     header_timeout: GatewayHeaderTimeout | None = None
-    """Set only on a header-phase timeout: which bound expired (lane ejection
-    counts only ``allowance``)."""
+    tenant_origin: bool = False
+    context_window_rejected: bool = False
+    context_window_limit_tokens: int | None = Field(default=None, ge=1)
+    provider_content_filter: bool = False
+    malformed_tool_call: bool = False
+    provider_account_suspended: bool = False
+    provider_appeal_url: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 def _validate_responses_probability_records(

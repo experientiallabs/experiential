@@ -25,7 +25,17 @@ class GatewayAuthError(ValueError):
 
 
 class IssuedVirtualKey(ContractModel):
-    """One newly issued virtual key whose raw value is revealed exactly once."""
+    """One newly issued virtual key whose raw value is revealed exactly once.
+
+    Attributes:
+        key_id: Identifier of the issued virtual key.
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        prefix: Non-secret key prefix for identifying the credential.
+        raw_key: One-time key material to deliver to the authorized caller.
+        expires_at: Time after which the credential is invalid, if limited.
+        created_at: Creation time recorded by the producer.
+    """
 
     key_id: VirtualKeyId
     organization_id: OrganizationId
@@ -37,7 +47,12 @@ class IssuedVirtualKey(ContractModel):
 
 
 class PepperKey(ContractModel):
-    """One decoded HMAC key selected by its stored fingerprint version."""
+    """One decoded HMAC key selected by its stored fingerprint version.
+
+    Attributes:
+        version: Version used to select the correct key material.
+        value: Secret bytes used to fingerprint virtual keys.
+    """
 
     version: int
     value: bytes

@@ -6,8 +6,7 @@ candidate, and a default covers everything else. It is a project activation like
 router policy, so an alias activates it the same way.
 
 Use it when the routing rule is something you can state, such as "cyber work goes to model A,
-other coding work to model B". Use a learned policy (`exp optimize router`) when the choice
-should come from measured quality and cost.
+other coding work to model B". Each rule names an explicit candidate and the policy freezes the selection logic.
 
 ## The rules file
 
@@ -84,5 +83,53 @@ and activates the alias.
 - Selection runs on the gateway's callback loop, not in the learned selection lane, and is
   bounded by the classifier timeout and the request deadline.
 
-Tag-rules policies are stored as their own artifact type, so the optimizer's commands never see
+Tag-rules policies are stored as their own artifact type. Gateway activation verifies
 them, and they serve through gateway aliases.
+
+## First-turn routing in an embedded gateway
+
+Use `FirstTurnRouter` when an embedded gateway needs to ask a question once and keep
+the answer's destination for later turns. The host resolves a routing alias to a policy
+and verifies that its destinations are direct models. Create one router per worker.
+
+```python
+from exp.runtime.gateway.first_turn.contracts import RoutingPolicy, RoutingRule
+from exp.runtime.gateway.first_turn.pins import MemoryRoutingPins
+from exp.runtime.gateway.first_turn.router import FirstTurnRouter
+
+router = FirstTurnRouter(pins=MemoryRoutingPins())
+policy = RoutingPolicy(
+    default_model="general",
+    rules=(RoutingRule(question="Is the user asking for a proof?", model="reasoning"),),
+)
+```
+
+For each authenticated request, build a `RouteScope` from trusted caller identifiers,
+the alias and its immutable policy revision. Change that revision when a question or
+destination changes. Pass the canonical request before expanding history. The host
+must authorize sending the opening user text to the scorer. Its `score` callback
+receives a `DecisionRequest` and a `RequestDeadline` and returns the decision model's
+JSON response as bytes.
+
+```python
+choice = router.select(policy, request, scope=scope, score=score, deadline=deadline)
+snapshot = control_store.authorize_request(
+    raw_key=raw_key,
+    alias=choice.model,
+    request=request,
+    deadline_monotonic=deadline.expires_at_monotonic,
+)
+router.remember_response(scope, request, snapshot.request_id, choice)
+```
+
+Authorize the destination on every turn and apply the usual guardrails. The router
+asks all questions in one call and selects the first matching rule. A new opening
+outside the target audience (`targeted=False`) goes to the default without scoring.
+A scorer or storage outage returns a retryable error. If a stored conversation loses
+its pin, supply a configured model in `metadata.experiential_previous_model` or start
+a new conversation. A live pin always takes precedence over that hint.
+
+`MemoryRoutingPins` serves a single process. Multiple workers need a shared
+`RoutingPins` implementation with atomic claims. Disabling conversation storage
+still allows a retry with an `Idempotency-Key` to reuse its model. Call
+`router.close()` when the worker stops taking requests.

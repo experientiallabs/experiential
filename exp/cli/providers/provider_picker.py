@@ -52,10 +52,8 @@ from exp.common.models import (
     ModelCapabilities,
     PricingSource,
     ProviderConnection,
-    ProviderSetup,
     ReasoningEffort,
     ResolvedDiscoveredModel,
-    SetupRole,
     canonical_model_id,
     derive_connection_name,
     derive_model_alias,
@@ -106,35 +104,19 @@ class SetupCancelled(Exception):
 
 
 @dataclass(frozen=True)
-class SetupRoleInputs:
-    """Role values already chosen by command flags or present in the catalog."""
-
-    world_model: str | None = None
-    judge: str | None = None
-    embedder: str | None = None
-    candidates: tuple[str, ...] = ()
-    incumbent: str | None = None
-    world_model_reasoning_effort: ReasoningEffort | None = None
-    judge_reasoning_effort: ReasoningEffort | None = None
-    candidate_reasoning_efforts: dict[str, ReasoningEffort] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class ProviderSetupResult:
-    """One confirmed catalog update plus the router roles it also assigned."""
-
-    setup: ProviderSetup
-    candidates: tuple[str, ...] = ()
-    incumbent: str | None = None
-    candidate_reasoning_efforts: dict[str, ReasoningEffort] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class AvailableModel:
     """One model the user can configure, either already in the catalog or newly discovered.
 
     Attributes:
         supported_reasoning_efforts: Saved discovery choices, separate from capability identity.
+        alias: Public name used to select the configured model.
+        connection: Name of the provider connection.
+        provider: Provider identifier selecting the protocol and credentials.
+        model: Provider model identifier.
+        capabilities: Declared features and limits for this model.
+        pricing_source: Origin of the rates used to price the model.
+        configured: Whether this entry already exists in the catalog.
+        published: Provider discovery metadata, if available.
     """
 
     alias: str
@@ -144,7 +126,6 @@ class AvailableModel:
     capabilities: ModelCapabilities | None
     pricing_source: PricingSource
     configured: bool
-    retainable_roles: frozenset[SetupRole] = frozenset()
     published: DiscoveredModel | None = None
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None
 
@@ -153,18 +134,21 @@ class AvailableModel:
         return self.alias
 
     def detail(self) -> str:
-        """Annotate this model with its provider, marking unknown or retain-only rows."""
+        """Annotate this model with its provider, marking unknown rows."""
         if self.capabilities is None or not served_roles(self.capabilities):
-            roles = ", ".join(sorted(role.value for role in self.retainable_roles))
-            if roles:
-                return f"{self.provider}, retain only: {roles}"
             return f"{self.provider}, {UNKNOWN_METADATA_LABEL}"
         return self.provider
 
 
 @dataclass(frozen=True)
 class PreparedEndpoint:
-    """One provider connection paired with the credential resolved for this session."""
+    """One provider connection paired with the credential resolved for this session.
+
+    Attributes:
+        connection: Configured endpoint and credential location used for discovery.
+        api_key: Secret supplied for authentication, never for display.
+        configured: Whether this entry already exists in the catalog.
+    """
 
     connection: ProviderConnection
     api_key: str
@@ -173,7 +157,13 @@ class PreparedEndpoint:
 
 @dataclass(frozen=True)
 class _ProviderDiscoveryResult:
-    """One provider endpoint plus the models discovered through it."""
+    """One provider endpoint plus the models discovered through it.
+
+    Attributes:
+        endpoint: Connection used for model discovery.
+        models: Models offered by the selected endpoint.
+        skipped: Whether the operator skipped discovery for this endpoint. Defaults to False.
+    """
 
     endpoint: PreparedEndpoint
     models: tuple[AvailableModel, ...]
@@ -182,7 +172,16 @@ class _ProviderDiscoveryResult:
 
 @dataclass
 class SetupSession:
-    """Answers already given, kept across back navigation and provider retries."""
+    """Answers already given, kept across back navigation and provider retries.
+
+    Attributes:
+        providers: Provider identifiers in setup order. Empty by default.
+        advanced_models: Whether to include advanced model choices. Defaults to False.
+        endpoints: Connections prepared for discovery. Empty by default.
+        available: Models available for selection. Empty by default.
+        selected: Aliases selected in the picker. Empty by default.
+        manual: Additional models entered by the operator. Empty by default.
+    """
 
     providers: tuple[str, ...] = ()
     advanced_models: bool = False
@@ -272,7 +271,7 @@ def select_providers(
         console: Terminal used for the screen.
         environment: Process environment consulted later for credential resolution.
         configured: Whether the catalog already holds usable models, which makes provider
-            selection optional so roles can be edited offline.
+            selection optional to review configured models offline.
         read_key: Optional keyboard source used by tests instead of the controlling terminal.
         exclude: Provider keys omitted from this screen.
 
@@ -292,7 +291,7 @@ def select_providers(
             PickerOption(
                 value=_CONFIGURED_ONLY,
                 label="Keep the models already configured",
-                detail="choose models and roles",
+                detail="choose models",
             ),
         )
     preselected = list(session.providers) or ([_CONFIGURED_ONLY] if configured else [])
@@ -667,7 +666,6 @@ def _resolve_credential(
 
     def _prompt() -> str | None:
         """Read one hidden API key, or cancel setup on a closed input stream."""
-
         prompt = f"{label} API key (hidden, empty line skips this provider): "
         try:
             platform_key = hosted_platform_login(

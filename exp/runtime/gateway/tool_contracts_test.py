@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+
+import pydantic.types
 import pytest
 
 from exp.runtime.gateway import contracts, tool_contracts
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
+from exp.runtime.gateway.native_decode import decode_native_body
 from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
 
@@ -64,3 +68,89 @@ def test_reexported_tools_produce_the_same_replay_identity() -> None:
         update={"tools": (owned.model_copy(update={"input_examples": None}),)}
     )
     assert canonical_request_sha256(request) != canonical_request_sha256(without_example)
+
+
+def _schema(depth: int) -> dict[str, object]:
+    """Build a branching tool schema with a predictable number of JSON values."""
+    if depth == 0:
+        return {"type": "string", "enum": ["a", "b"], "maximum": 1.5, "nullable": None}
+    return {
+        "type": "object",
+        "properties": {f"p{index}": _schema(depth - 1) for index in range(3)},
+        "required": ["p0"],
+        "additionalProperties": False,
+    }
+
+
+def test_checked_parameters_build_equals_the_plain_constructor() -> None:
+    """The single-pass build is the same tool: fields, dump, and request identity."""
+    fields: dict[str, object] = {
+        "name": "lookup",
+        "description": "Find a row.",
+        "strict": True,
+        "cache_control": {"type": "ephemeral"},
+        "defer_loading": False,
+        "allowed_callers": ("direct",),
+        "input_examples": ({"id": "one"},),
+    }
+    parameters = _schema(3)
+    plain = tool_contracts.GatewayToolDefinition.model_validate(
+        {**fields, "parameters": parameters}
+    )
+    single = tool_contracts.GatewayToolDefinition.from_checked_parameters(
+        parameters=plain.parameters, **fields
+    )
+    assert single == plain
+    assert single.model_dump(mode="json", by_alias=True) == plain.model_dump(
+        mode="json", by_alias=True
+    )
+    requests = [
+        GatewayRequest(
+            surface=GatewayApiSurface.MESSAGES,
+            messages=(GatewayMessage(role="user", content="hi"),),
+            tools=(tool,),
+        )
+        for tool in (plain, single)
+    ]
+    assert canonical_request_sha256(requests[0]) == canonical_request_sha256(requests[1])
+
+
+def test_checked_parameters_build_still_validates_every_other_field() -> None:
+    """Only the already-checked schema skips its walk; a bad name is refused as before."""
+    with pytest.raises(ValueError, match="name"):
+        tool_contracts.GatewayToolDefinition.from_checked_parameters(parameters={}, name="")
+    with pytest.raises(ValueError, match="extra"):
+        tool_contracts.GatewayToolDefinition.from_checked_parameters(
+            parameters={}, name="a", bogus=1
+        )
+
+
+def test_decoding_a_tool_walks_its_schema_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Decode validates each schema node once (the wire model), not again canonically."""
+    parameters = _schema(3)
+
+    def nodes(value: object) -> int:
+        """Count containers and leaf values in a single schema traversal."""
+        if isinstance(value, dict):
+            return 1 + sum(nodes(item) for item in value.values())
+        if isinstance(value, list):
+            return 1 + sum(nodes(item) for item in value)
+        return 1
+
+    calls = 0
+    real = pydantic.types._get_type_name
+
+    def counting(value: object) -> str:
+        """Count each JSON type check while preserving Pydantic's result."""
+        nonlocal calls
+        calls += 1
+        return real(value)
+
+    body = {
+        "model": "m",
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [{"type": "function", "function": {"name": "f", "parameters": parameters}}],
+    }
+    monkeypatch.setattr(pydantic.types, "_get_type_name", counting)
+    decode_native_body(json.dumps(body))
+    assert calls < 2 * nodes(parameters)

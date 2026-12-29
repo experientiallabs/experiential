@@ -69,6 +69,21 @@ class RegexAdapterDocument(ContractModel):
 
     All overlapping matches are replaced by one literal replacement. Capture
     expansion is intentionally unavailable, so replacements cannot echo secrets.
+
+    Attributes:
+        adapter_id: Identifier of the classifier adapter.
+        kind: Fixed discriminator 'regex'.
+        patterns: Explicit detection patterns. Maximum length 32. Empty by default.
+        builtin_patterns: Names of the built-in patterns to enable. Empty by default.
+        replacement: Text substituted for each matched span. Minimum length 1, maximum length 128.
+            Defaults to '[REDACTED]'.
+        stream_window_characters: How far back a stream looks for the character that settles a
+            release. A built-in family holds its trailing run of candidate characters, and the
+            character before that run is what proves the rest settled. This is how far back that
+            character is looked for: a longer unbroken run holds the whole tail instead, so a long
+            match is buffered rather than released in pieces. It never bounds a match, and a rule
+            carrying an authored expression is not streamed at all, because an RE2 expression
+            declares neither the characters nor the length one of its matches can span.
     """
 
     adapter_id: ArtifactId
@@ -77,16 +92,6 @@ class RegexAdapterDocument(ContractModel):
     builtin_patterns: tuple[BuiltinPattern, ...] = ()
     replacement: str = Field(default="[REDACTED]", min_length=1, max_length=128)
     stream_window_characters: int = Field(default=512, ge=64, le=65_536)
-    """How far back a stream looks for the character that settles a release.
-
-    A built-in family holds its trailing run of candidate characters, and
-    the character before that run is what proves the rest settled. This is
-    how far back that character is looked for: a longer unbroken run holds
-    the whole tail instead, so a long match is buffered rather than released
-    in pieces. It never bounds a match, and a rule carrying an authored
-    expression is not streamed at all, because an RE2 expression declares
-    neither the characters nor the length one of its matches can span.
-    """
 
     @model_validator(mode="after")
     def _validate_patterns(self) -> RegexAdapterDocument:

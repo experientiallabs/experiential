@@ -57,6 +57,7 @@ def restrict_to_allowed_tools(request: GatewayRequest) -> GatewayRequest:
     origins = request.native_tool_translation or {}
 
     def allowed(name: str) -> bool:
+        """Check whether the selected tool is in the caller's allowed set."""
         if name in choice.names:
             return True
         origin = origins.get(name)

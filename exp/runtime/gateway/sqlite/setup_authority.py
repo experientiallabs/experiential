@@ -26,6 +26,7 @@ from exp.runtime.gateway.sqlite.provider_authority import (
     ProviderConnectionMutation,
     upsert_provider_connection,
 )
+from exp.runtime.gateway.store_errors import GatewayStoreError
 
 if TYPE_CHECKING:
     from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
@@ -104,7 +105,6 @@ def configure_direct_alias_with_identity(
                 identity_id=identity_id,
                 display_name=identity_display_name,
                 now=now,
-                store_error=store._store_error,
             )
             bindings = _stage_provider_connections(
                 connection,
@@ -119,7 +119,6 @@ def configure_direct_alias_with_identity(
                 snapshot_ref=snapshot_ref,
                 catalog_sha256=catalog_sha256,
                 now=now,
-                store_error=store._store_error,
                 maximum_bytes=store._serving_snapshot_max_bytes,
             )
             activate_alias_revision(
@@ -134,7 +133,6 @@ def configure_direct_alias_with_identity(
                 provider_connections=bindings,
                 refusal_failover=False,
                 now=now,
-                store_error=store._store_error,
                 maximum_bytes=store._serving_snapshot_max_bytes,
             )
             connection.execute(
@@ -147,7 +145,6 @@ def configure_direct_alias_with_identity(
             )
             _persist_key(
                 connection,
-                store=store,
                 issued=issued,
                 fingerprint_version=fingerprint_version,
                 fingerprint=fingerprint,
@@ -200,7 +197,6 @@ def _ensure_identity(
     identity_id: str,
     display_name: str,
     now: str,
-    store_error: type[ValueError],
 ) -> bool:
     """Create or validate the active identity inside the setup transaction."""
     row = connection.execute(
@@ -209,9 +205,9 @@ def _ensure_identity(
     ).fetchone()
     if row is not None:
         if str(row["organization_id"]) != organization_id:
-            raise store_error("identity ID belongs to another organization")
+            raise GatewayStoreError("identity ID belongs to another organization")
         if not bool(row["active"]):
-            raise store_error(f"identity {identity_id!r} is disabled")
+            raise GatewayStoreError(f"identity {identity_id!r} is disabled")
         return False
     connection.execute(
         """
@@ -254,7 +250,6 @@ def _prepare_key(
 def _persist_key(
     connection: sqlite3.Connection,
     *,
-    store: SQLiteGatewayStore,
     issued: IssuedVirtualKey,
     fingerprint_version: int,
     fingerprint: Sha256,
@@ -280,6 +275,6 @@ def _persist_key(
             ),
         )
     except sqlite3.IntegrityError:
-        raise store._store_error(
+        raise GatewayStoreError(
             "virtual key issuance conflicts with existing gateway authority"
         ) from None

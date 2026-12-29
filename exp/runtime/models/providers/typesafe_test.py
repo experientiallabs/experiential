@@ -16,8 +16,8 @@ from exp.common.models import (
 from exp.runtime.gateway.organization_tag import organization_tag_key
 from exp.runtime.models.providers.base import ProviderHttpClient
 from exp.runtime.models.providers.errors import ProviderCapabilityError
-from exp.runtime.models.providers.transport import ScriptedJsonTransport
 from exp.runtime.models.providers.typesafe import TYPESAFE_BASE_URL, TypeSafeClient
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def _model() -> ModelSnapshot:

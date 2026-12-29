@@ -82,6 +82,12 @@ pub(crate) struct Admission {
     /// reports nothing before its final chunk; display-only, never settled.
     #[serde(default)]
     pub input_token_estimate: Option<u64>,
+    /// The caller asked for thought summaries
+    /// (`generationConfig.thinkingConfig.includeThoughts`); generateContent
+    /// admissions carry it so the encoder renders `thought: true` parts
+    /// only when asked, as Google does. Absent everywhere else.
+    #[serde(default)]
+    pub include_thoughts: bool,
     /// The caller's own output cap (`max_tokens`, `max_completion_tokens`
     /// or `max_output_tokens`, normalized by the control plane), absent when
     /// the request is uncapped. The waterfall reads it to classify a `stop`
@@ -242,6 +248,19 @@ impl Admission {
             && !self.reasoning_exposed_at(depth)
     }
 
+    /// Per route depth, whether the surface assembles the whole answer before
+    /// the caller sees a byte (`WaterfallContext::buffered`): every
+    /// non-streaming request, and a stream an output guardrail buffers. The
+    /// routes branch on the same two facts once a rung commits; tool-search
+    /// rounds adopted later can only turn an incremental stream buffered,
+    /// never the reverse, so this view taken before the waterfall never
+    /// claims a depth the route then streams live.
+    pub(crate) fn buffered_depths(&self) -> Vec<bool> {
+        (0..self.route.len())
+            .map(|depth| !self.stream || (self.buffers_output() && !self.stream_incremental(depth)))
+            .collect()
+    }
+
     /// The per-chunk transport bound of the deployment serving `depth`.
     pub(crate) fn phase_timeout(&self, depth: usize) -> Duration {
         let seconds = self
@@ -278,8 +297,13 @@ pub(crate) fn commit_independent(
 pub(crate) fn commit_dependent(admission: &Admission, depth: usize) -> Vec<(String, String)> {
     let served = admission.route.get(depth);
     let (provider, deployment_id) = served
-        .map(|wire| (wire.provider.clone(), wire.deployment_id.clone()))
-        .unwrap_or_default();
+        .map(|wire| {
+            (
+                wire.header_provider().map(str::to_owned),
+                wire.deployment_id.clone(),
+            )
+        })
+        .unwrap_or((Some(String::new()), String::new()));
     let mut headers = vec![
         (
             "x-gateway-canonical-model".to_string(),
@@ -290,18 +314,58 @@ pub(crate) fn commit_dependent(admission: &Admission, depth: usize) -> Vec<(Stri
                 .map(|wire| wire.exact_model_id.clone())
                 .unwrap_or_else(|| admission.exact_model_id.clone()),
         ),
-        ("x-gateway-provider".to_string(), provider),
-        ("x-gateway-deployment".to_string(), deployment_id),
+        ("x-gateway-deployment".to_string(), deployment_id.clone()),
         ("x-gateway-route-depth".to_string(), depth.to_string()),
         (
             "x-gateway-route-reason".to_string(),
             admission.route_reason.clone(),
         ),
     ];
+    let zdr_constrained = served.is_some_and(|wire| wire.zdr_constrained);
+    // A host-pushed lane table (lane_table.rs) presents the served rung; none
+    // pushed leaves the engine's own provider header exactly as before.
+    let table = crate::lane_table::current();
+    let presentation = table
+        .as_ref()
+        .filter(|_| served.is_some())
+        .map(|table| (table.mode, table.present(&deployment_id, zdr_constrained)));
+    let provider = match &presentation {
+        Some((crate::lane_table::Mode::On, presented)) => presented.provider.clone(),
+        _ => provider,
+    };
+    // Beside the canonical model, where it has always been listed.
+    let at = headers.len() - 3;
+    let mut lane = Vec::new();
+    if let Some(provider) = provider {
+        lane.push(("x-gateway-provider".to_string(), provider));
+    }
+    match presentation {
+        Some((crate::lane_table::Mode::On, presented)) => {
+            if let Some(zdr) = presented.zdr {
+                lane.push((crate::lane_table::ZDR_HEADER.to_string(), zdr.to_string()));
+            }
+        }
+        Some((crate::lane_table::Mode::Shadow, presented)) => {
+            // Always present in shadow, so the host can tell "drop" (empty)
+            // from "not compared": its own answer is compared with these.
+            lane.push((
+                crate::lane_table::PROVIDER_NATIVE_HEADER.to_string(),
+                presented.provider.unwrap_or_default(),
+            ));
+            lane.push((
+                crate::lane_table::ZDR_NATIVE_HEADER.to_string(),
+                presented.zdr.map(|zdr| zdr.to_string()).unwrap_or_default(),
+            ));
+        }
+        None => {}
+    }
+    for (offset, header) in lane.into_iter().enumerate() {
+        headers.insert(at + offset, header);
+    }
     // A rung dispatched under OpenRouter's zero-data-retention constraint
     // says so, so the host can attest the answer as ZDR-served; absent on
     // every ordinary rung rather than a literal `false`.
-    if served.is_some_and(|wire| wire.zdr_constrained) {
+    if zdr_constrained {
         headers.push(("x-gateway-zdr-constrained".to_string(), "true".to_string()));
     }
     headers
@@ -387,6 +451,19 @@ pub(crate) async fn acquire_permit(
     deadline: Instant,
     priority_class: Option<u8>,
 ) -> Result<crate::dispatch_capacity::DispatchPermit, Box<Response>> {
+    acquire_permit_with(state, guard, deadline, priority_class, error_response).await
+}
+
+/// [`acquire_permit`] with the refusal rendered in the surface's own envelope
+/// (`render`: the OpenAI envelope on the OpenAI routes, Google's on the
+/// Gemini routes).
+pub(crate) async fn acquire_permit_with(
+    state: &AppState,
+    guard: &mut AttemptGuard,
+    deadline: Instant,
+    priority_class: Option<u8>,
+    render: fn(&PublicError) -> Response,
+) -> Result<crate::dispatch_capacity::DispatchPermit, Box<Response>> {
     let permit_wait_started = Instant::now();
     let acquire = state.dispatch_capacity.acquire(
         guard.bridge.execution.as_ref(),
@@ -396,7 +473,9 @@ pub(crate) async fn acquire_permit(
     );
     match tokio::time::timeout_at(deadline.into(), acquire).await {
         Ok(Ok(permit)) => {
-            METRICS.permit_wait_ms.record(permit_wait_started.elapsed());
+            let waited = permit_wait_started.elapsed();
+            METRICS.permit_wait_ms.record(waited);
+            guard.permit_wait_ms = u64::try_from(waited.as_millis()).ok();
             guard.hold_dispatch(permit.clone());
             Ok(permit)
         }
@@ -407,7 +486,7 @@ pub(crate) async fn acquire_permit(
                 _ => FailureClass::Internal,
             };
             guard.abandon(&Failure::new(class, &error.message)).await;
-            Err(Box::new(error_response(&error)))
+            Err(Box::new(render(&error)))
         }
         Err(_) => {
             let failure = Failure::new(
@@ -416,7 +495,7 @@ pub(crate) async fn acquire_permit(
             );
             let error = failure.public_error();
             guard.abandon(&failure).await;
-            Err(Box::new(error_response(&error)))
+            Err(Box::new(render(&error)))
         }
     }
 }
@@ -469,8 +548,95 @@ pub(crate) async fn apply_output_guardrail(
 mod tests {
     use super::*;
 
+    const LANE_TABLE: &str = r#"{"mode": "MODE", "lanes": {
+        "DEPLOYMENT": {"public": "experiential_cloud", "byok_public": "openrouter",
+                       "zero_data_retention": false, "zero_data_retention_on_request": true}}}"#;
+
+    fn with_lane_table(mode: &str, deployment: &str) {
+        crate::lane_table::set_for_test(Some(
+            &LANE_TABLE
+                .replace("MODE", mode)
+                .replace("DEPLOYMENT", deployment),
+        ));
+    }
+
+    fn header<'a>(headers: &'a [(String, String)], name: &str) -> Vec<&'a str> {
+        headers
+            .iter()
+            .filter(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn no_lane_table_leaves_the_headers_as_they_were() {
+        crate::lane_table::set_for_test(None);
+        let headers = commit_dependent(&admission(false), 0);
+        assert_eq!(header(&headers, "x-gateway-provider"), ["openrouter"]);
+        assert!(header(&headers, "x-gateway-provider-native").is_empty());
+        assert!(header(&headers, "x-gateway-zdr").is_empty());
+    }
+
+    #[test]
+    fn shadow_adds_the_table_answer_beside_the_unchanged_headers() {
+        let deployment = admission(true).route[0].deployment_id.clone();
+        with_lane_table("shadow", &deployment);
+        let headers = commit_dependent(&admission(true), 0);
+        crate::lane_table::set_for_test(None);
+        assert_eq!(header(&headers, "x-gateway-provider"), ["openrouter"]);
+        assert_eq!(
+            header(&headers, "x-gateway-provider-native"),
+            ["experiential_cloud"]
+        );
+        assert_eq!(header(&headers, "x-gateway-zdr-native"), ["true"]);
+        assert!(header(&headers, "x-gateway-zdr").is_empty());
+    }
+
+    #[test]
+    fn shadow_marks_an_unknown_rung_with_empty_values() {
+        with_lane_table("shadow", "some-other-deployment");
+        let headers = commit_dependent(&admission(false), 0);
+        crate::lane_table::set_for_test(None);
+        assert_eq!(header(&headers, "x-gateway-provider-native"), [""]);
+        assert_eq!(header(&headers, "x-gateway-zdr-native"), [""]);
+    }
+
+    #[test]
+    fn on_presents_the_public_provider_and_the_zdr_attestation() {
+        let deployment = admission(false).route[0].deployment_id.clone();
+        with_lane_table("on", &deployment);
+        let headers = commit_dependent(&admission(false), 0);
+        crate::lane_table::set_for_test(None);
+        assert_eq!(
+            header(&headers, "x-gateway-provider"),
+            ["experiential_cloud"]
+        );
+        assert_eq!(header(&headers, "x-gateway-zdr"), ["false"]);
+        let names: Vec<&str> = headers.iter().map(|(key, _)| key.as_str()).collect();
+        let provider = names
+            .iter()
+            .position(|name| *name == "x-gateway-provider")
+            .unwrap();
+        assert_eq!(names[provider + 1], "x-gateway-zdr");
+    }
+
+    #[test]
+    fn on_drops_the_provider_header_for_an_unknown_rung() {
+        with_lane_table("on", "some-other-deployment");
+        let headers = commit_dependent(&admission(false), 0);
+        crate::lane_table::set_for_test(None);
+        assert!(header(&headers, "x-gateway-provider").is_empty());
+        assert!(header(&headers, "x-gateway-zdr").is_empty());
+    }
+
     fn admission(zdr_constrained: bool) -> Admission {
-        serde_json::from_value(serde_json::json!({
+        let mut value = admission_json();
+        value["route"][0]["zdr_constrained"] = serde_json::json!(zdr_constrained);
+        serde_json::from_value(value).expect("admission decodes")
+    }
+
+    fn admission_json() -> serde_json::Value {
+        serde_json::json!({
             "request_id": "req",
             "alias": "public-model",
             "alias_revision_id": "rev",
@@ -480,6 +646,7 @@ mod tests {
             "route_reason": "direct",
             "route": [{
                 "provider": "openrouter",
+                "upstream": "openrouter",
                 "deployment_id": "or-rung",
                 "dialect": "openai_compatible",
                 "url": "https://openrouter.ai/api/v1/chat/completions",
@@ -490,12 +657,74 @@ mod tests {
                 "upstream_payload": {},
                 "upstream_body": null,
                 "idempotency_key": "op",
-                "zdr_constrained": zdr_constrained,
             }],
             "maximum_total_attempts": 1,
             "maximum_same_deployment_attempts": 1,
-        }))
-        .expect("admission decodes")
+        })
+    }
+
+    fn labelled(label: Option<&str>) -> Admission {
+        let mut admission = admission(false);
+        admission.route[0].public_provider = label.map(str::to_owned);
+        admission
+    }
+
+    fn provider_header(headers: &[(String, String)]) -> Vec<&str> {
+        headers
+            .iter()
+            .filter(|(name, _)| name == "x-gateway-provider")
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn an_unlabelled_rung_names_its_provider_beside_the_canonical_model() {
+        let headers = commit_dependent(&labelled(None), 0);
+        assert_eq!(provider_header(&headers), ["openrouter"]);
+        assert_eq!(headers[1].0, "x-gateway-provider");
+        assert_eq!(headers[0].0, "x-gateway-canonical-model");
+    }
+
+    #[test]
+    fn a_host_label_replaces_the_provider_id_and_keeps_the_deployment() {
+        let headers = commit_dependent(&labelled(Some("experiential_cloud")), 0);
+        assert_eq!(provider_header(&headers), ["experiential_cloud"]);
+        assert_eq!(headers[1].0, "x-gateway-provider");
+        assert!(headers.contains(&("x-gateway-deployment".to_string(), "or-rung".to_string())));
+    }
+
+    #[test]
+    fn an_empty_or_unsafe_label_omits_the_header_rather_than_name_the_provider() {
+        let long = "a".repeat(65);
+        for label in [
+            "",
+            "-leading",
+            "two words",
+            "line\r\nbreak",
+            "caf\u{e9}",
+            &long,
+        ] {
+            let headers = commit_dependent(&labelled(Some(label)), 0);
+            assert!(provider_header(&headers).is_empty(), "{label:?}");
+            assert!(headers.iter().all(|(_, value)| value != "openrouter"));
+        }
+        let longest = "a".repeat(64);
+        assert_eq!(
+            provider_header(&commit_dependent(&labelled(Some(&longest)), 0)),
+            [longest.as_str()]
+        );
+    }
+
+    #[test]
+    fn a_label_rides_the_admission_json() {
+        let mut value = admission_json();
+        value["route"][0]["public_provider"] = serde_json::json!("Example.Cloud-1");
+        let admission: Admission = serde_json::from_value(value).expect("admission decodes");
+        assert_eq!(
+            admission.route[0].header_provider(),
+            Some("Example.Cloud-1")
+        );
+        assert_eq!(admission.route[0].provider, "openrouter");
     }
 
     #[test]

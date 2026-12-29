@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TypedDict
+
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
 from exp.runtime.gateway.prompt_cache_affinity import (
     conversation_stem,
@@ -9,7 +11,15 @@ from exp.runtime.gateway.prompt_cache_affinity import (
     provider_session_id,
 )
 
-_TENANT = {"organization_id": "org-a", "identity_id": "identity-a"}
+
+class _Tenant(TypedDict):
+    """Frozen scope shared by the key and session derivations."""
+
+    organization_id: str
+    identity_id: str
+
+
+_TENANT = _Tenant(organization_id="org-a", identity_id="identity-a")
 _SYSTEM = GatewayMessage(role="system", content="You are Terminus. " * 40)
 
 

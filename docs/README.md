@@ -7,10 +7,14 @@ results, and plans do not live here.
 
 | File | Purpose |
 |---|---|
-| `usage.md` | CLI map for build, bounded optimize model, optimize router, run, config, login, and foreground macOS capture. |
-| `reference/providers.md` | Catalog providers, first-build `--provider` flags, environment variables, Azure endpoint and deployment rules, the Bedrock credential chain, and OpenAI-compatible listing metadata plus identity-only operator declaration. |
+| [Exp Desktop](reference/exp-code-desktop.md) | macOS and Linux downloads, installation, sign-in, local execution, updates, and release preparation. |
+| `usage.md` | CLI map for build, eval, run, config, login, code, and foreground macOS capture. |
+| `reference/gateway-capture-segments.md` | Gateway capture written to S3-compatible object storage: the segment format, the writer's budget and retry rules, and the upload settings. |
+| `reference/providers.md` | Catalog providers, provider setup `--provider` flags, environment variables, Azure endpoint and deployment rules, the Bedrock credential chain, OpenAI-compatible listing metadata plus identity-only operator declaration, and host-wide provider admission, backoff and idempotency keys. |
 | `reference/gateway-architecture.md` | Operational local gateway contracts, certified exact-model routing, ownership boundaries, and compatibility locks. |
+| `reference/gateway-responses-input-items.md` | Responses input items without a canonical message (agent messages, compaction, configuration updates, item references): validation and per-wire treatment. |
 | `reference/gateway-anthropic-protocol.md` | The Anthropic Messages surface: block decoding, thinking, cache markers, attachments, server tools, and stream usage. |
+| `reference/gateway-google-protocol.md` | The Gemini generateContent surface: part decoding, function calls and signatures, thinking controls, Google's SSE and error envelope, and the model listing. |
 | `reference/gateway-media-surfaces.md` | The embeddings, images, speech, and transcription surfaces, how each lane bills, and the per-unit price card. |
 | `reference/gateway-egress.md` | Public HTTPS provider destinations, connection-time address checks, standalone defaults, and transport coverage boundaries. |
 | `reference/model-chains.md` | Ordered cross-model stages, mandatory hosted authority, bounded recovery and unsupported local-chain serving. |
@@ -26,9 +30,6 @@ results, and plans do not live here.
 | `reference/gateway-latency.md` | Routine CI gateway-latency report against a local mock: schedule, artifact schema, and numeric latency badge. |
 | `reference/openai-compatible-recipes.md` | Verified Fireworks, Modal, and Experiential Cloud connection recipes through the openai-compatible provider family. |
 | `reference/ingest.md` | Current declared local trace source contract for every supported source. |
-| `reference/immutable-real-trace-rag.md` | Immutable real-trace retrieval provenance, leakage, persistence, and historical restoration contract. |
-| `reference/router_optimization_config.md` | Exact completed-evidence configuration recipe for router optimization. |
 | `release-scope.md` | Supported and explicitly excluded release claims. |
 | `gitlab-ci.md` | GitLab CI pipeline areas, triggers, runners, releases, and PyPI publishing. |
-| `research/w16-router-sandbox-evidence.md` | Deterministic W16 router and local sandbox evidence, limits, and replay commands. |
 | `research/rust-gateway-engine.md` | Native (Rust) gateway data-plane benchmarks: streaming concurrency, the shared SQLite durability ceiling, and horizontal-scaling guidance. |

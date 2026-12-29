@@ -151,6 +151,10 @@ class _OwnedGateway:
                 self.guardrails.close(timeout_seconds=max(0.0, deadline - time.monotonic()))
         finally:
             try:
+                if self.components.crash_follow_up is not None:
+                    self.components.crash_follow_up.close(
+                        timeout_seconds=max(0.0, deadline - time.monotonic())
+                    )
                 self.components.selection_workers.shutdown()
                 self.components.write_ledger.close()
             finally:
@@ -202,7 +206,7 @@ def load_project_router(
         environment: Optional credential mapping used only to construct runtime clients.
         runtime_catalog: Optional explicit runtime catalog for deterministic local tests.
         decision_sink: Optional aggregate-safe routing-decision recorder.
-        policy_verifier: Optimizer-owned verification for automatic policy inputs.
+        policy_verifier: Optional verification of additional frozen policy inputs.
 
     Returns:
         Activated immutable router runtime. No model request is issued during loading.
@@ -267,7 +271,7 @@ def load_router(
         environment: Optional credential mapping for runtime client construction.
         runtime_catalog: Optional explicit catalog for deterministic applications and tests.
         decision_sink: Optional aggregate-safe routing-decision recorder.
-        policy_verifier: Optimizer-owned verification for automatic policy inputs.
+        policy_verifier: Optional verification of additional frozen policy inputs.
         ghost: Compatibility flag that leaves project journals disabled. Gateway accounting,
             authentication, idempotency, and replay always remain enabled.
 
@@ -301,6 +305,7 @@ def load_router(
     key_id = f"python-{uuid4().hex}"
     issued = manager.issue_key(identity_id=alias.identity_id, key_id=key_id)
     gateway: _OwnedGateway | None = None
+    components: LocalGatewayComponents | None = None
     try:
         components = load_gateway_components(
             root,
@@ -323,6 +328,8 @@ def load_router(
         gateway.start()
     except BaseException:
         if gateway is None:
+            if components is not None and components.crash_follow_up is not None:
+                components.crash_follow_up.close()
             manager.revoke_key(key_id=key_id)
         raise
     return OpenAI(

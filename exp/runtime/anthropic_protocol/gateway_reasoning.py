@@ -35,8 +35,11 @@ EMPTY_GATEWAY_BLOCK = ExposedReasoningContentBlock(content="")
 
 
 class ThinkingShapedBlock(Protocol):
-    """The two wire block shapes this module classifies (duck-typed on purpose:
-    the decoder's private wire models stay private)."""
+    """Common shape of the two thinking block variants.
+
+    The two wire block shapes this module classifies (duck-typed on purpose:
+    the decoder's private wire models stay private).
+    """
 
     @property
     def type(self) -> str:

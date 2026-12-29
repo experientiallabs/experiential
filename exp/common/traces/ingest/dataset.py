@@ -47,6 +47,11 @@ class PersistedTraceDataset:
         dataset: Typed trace-dataset envelope persisted with the canonical trace evidence.
         manifest: Digest-verified immutable artifact manifest for the completed dataset.
         traces: Exact frozen canonical records whose bytes were stored in ``traces.jsonl``.
+
+    Attributes:
+        dataset: Metadata for the trace collection.
+        manifest: Manifest verifying the saved collection.
+        traces: Canonical traces in source order.
     """
 
     dataset: TraceDataset
@@ -55,14 +60,24 @@ class PersistedTraceDataset:
 
 
 class NormalizationIssueRecord(ContractModel):
-    """One exact persisted normalization exclusion."""
+    """One exact persisted normalization exclusion.
+
+    Attributes:
+        source_record: Source record associated with this diagnostic.
+        message: Diagnostic describing the failure.
+    """
 
     source_record: str
     message: str
 
 
 class NormalizationIssuesPayload(ContractModel):
-    """Complete exact normalization issue list and matching exclusion count."""
+    """Complete exact normalization issue list and matching exclusion count.
+
+    Attributes:
+        invalid_trace_count: Number of traces excluded during normalization. At least 0.
+        issues: Diagnostics for excluded or malformed records.
+    """
 
     invalid_trace_count: int = Field(ge=0)
     issues: tuple[NormalizationIssueRecord, ...]

@@ -7,7 +7,7 @@ import fcntl
 import os
 import pty
 import re
-import select
+import selectors
 import struct
 import subprocess
 import sys
@@ -21,6 +21,18 @@ import pytest
 
 _CONTROL = re.compile(r"\x1b\[([0-9;?]*)([A-Za-z])")
 _SETTLE_SECONDS = 0.3
+
+
+@pytest.fixture(autouse=True)
+def isolate_public_egress_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test its own one-way public-egress flag.
+
+    ``require_public_upstreams`` is never undone in a process by design, so a
+    test that serves public-only must not leave the flag on for the next one.
+    """
+    from exp.runtime.gateway import public_egress
+
+    monkeypatch.setattr(public_egress, "_POLICY", public_egress._ProcessPolicy())  # noqa: SLF001
 
 
 @pytest.fixture(autouse=True)
@@ -234,34 +246,38 @@ def _run_terminal_child(
     settle_at = 0.0
     deadline = time.monotonic() + timeout
     try:
-        while time.monotonic() < deadline:
-            readable, _, _ = select.select([master], [], [], 0.05)
-            if readable:
-                try:
-                    output.extend(os.read(master, 65_536))
-                except OSError as error:
-                    if error.errno != errno.EIO:
-                        raise
+        with selectors.DefaultSelector() as reader:
+            reader.register(master, selectors.EVENT_READ)
+            while time.monotonic() < deadline:
+                if reader.select(0.05):
+                    try:
+                        output.extend(os.read(master, 65_536))
+                    except OSError as error:
+                        if error.errno != errno.EIO:
+                            raise
+                        break
+                if pending:
+                    marker, keys = pending[0]
+                    ready = (
+                        time.monotonic() >= settle_at
+                        if marker is None
+                        else marker.encode() in output[searched:]
+                    )
+                    if ready:
+                        searched = len(output)
+                        settle_at = time.monotonic() + _SETTLE_SECONDS
+                        os.write(master, keys.encode())
+                        pending.pop(0)
+                        continue
+                if process.poll() is not None:
                     break
-            if pending:
-                marker, keys = pending[0]
-                ready = (
-                    time.monotonic() >= settle_at
-                    if marker is None
-                    else marker.encode() in output[searched:]
-                )
-                if ready:
-                    searched = len(output)
-                    settle_at = time.monotonic() + _SETTLE_SECONDS
-                    os.write(master, keys.encode())
-                    pending.pop(0)
-                    continue
-            if process.poll() is not None:
-                break
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=5)
     finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
         os.close(master)
     transcript = output.decode(errors="replace")
     waiting = pending[0][0] if pending else None

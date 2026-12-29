@@ -1,5 +1,8 @@
-"""Instruction-role emission per OpenAI-family wire; the rest of the builders
-are exercised in streaming_requests_test.py."""
+"""Tests for OpenAI instruction roles and output shaping.
+
+Instruction-role emission per OpenAI-family wire; the rest of the builders
+are exercised in streaming_requests_test.py.
+"""
 
 from __future__ import annotations
 
@@ -66,8 +69,11 @@ def test_chat_wire_emits_developer_instructions_as_system() -> None:
 
 
 def test_responses_wire_keeps_the_developer_role_it_defines() -> None:
-    """The native Responses wire owns the ``developer`` role: leading instructions
-    ride ``instructions`` and a later developer turn keeps its role verbatim."""
+    """Keep developer instructions on the Responses wire.
+
+    The native Responses wire owns the ``developer`` role: leading instructions
+    ride ``instructions`` and a later developer turn keeps its role verbatim.
+    """
     payload = openai_responses_stream_payload(
         "gpt-5.4", _developer_conversation(), supports_temperature=True
     )
@@ -77,10 +83,83 @@ def test_responses_wire_keeps_the_developer_role_it_defines() -> None:
     assert {"role": "developer", "content": "Now be terse."} in items
 
 
+@pytest.mark.parametrize(
+    "model",
+    ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra", "openai/gpt-6.2-sol-2026-12-01"),
+)
+def test_reusable_chat_instructions_stay_in_the_responses_cache_prefix(model: str) -> None:
+    """Moving a long prefix to top-level instructions leaves only a tiny input."""
+    prefix = "Apply these rules carefully. " * 1024
+    request = decode_chat(
+        {
+            "model": "alias",
+            "messages": [
+                {"role": "system", "content": prefix},
+                {"role": "developer", "content": "Use metric units."},
+                {"role": "user", "content": "How far?"},
+            ],
+        }
+    ).request
+    payload = openai_responses_stream_payload(
+        model, request, supports_temperature=False, forwards_prompt_cache_options=True
+    )
+    assert "instructions" not in payload
+    assert "prompt_cache_options" not in payload
+    assert payload["input"] == [
+        {"role": "developer", "content": prefix},
+        {"role": "developer", "content": "Use metric units."},
+        {"role": "user", "content": "How far?"},
+    ]
+
+
+def test_request_instructions_stay_separate_from_cacheable_responses_input() -> None:
+    """Only the caller's top-level guidance belongs after the input on GPT-6.2."""
+    request = decode_responses(
+        {
+            "model": "alias",
+            "instructions": "Summarize for this turn.",
+            "input": [
+                {"role": "developer", "content": "Follow the handbook."},
+                {"role": "user", "content": "Why?"},
+                {"role": "developer", "content": "Include references."},
+            ],
+        }
+    ).request
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol", request, supports_temperature=False, forwards_prompt_cache_options=True
+    )
+    assert payload["instructions"] == "Summarize for this turn."
+    assert payload["input"] == [
+        {"role": "developer", "content": "Follow the handbook."},
+        {"role": "user", "content": "Why?"},
+        {"role": "developer", "content": "Include references."},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("model", "documented_origin"),
+    (("gpt-6.1-sol", True), ("gpt-6.2-astra", False), ("custom/gpt-6.2-sol", True)),
+)
+def test_unaffected_responses_wires_keep_their_instruction_field(
+    model: str, documented_origin: bool
+) -> None:
+    """A different model or a custom Responses backend keeps its usual placement."""
+    payload = openai_responses_stream_payload(
+        model,
+        _developer_conversation(),
+        supports_temperature=False,
+        forwards_prompt_cache_options=documented_origin,
+    )
+    assert payload["instructions"] == "Follow policy."
+
+
 def test_replayed_responses_items_drop_the_output_only_status_field() -> None:
-    """A replayed input MESSAGE loses the output-only ``status`` a client copied
+    """Remove output-only status when replaying reasoning.
+
+    A replayed input MESSAGE loses the output-only ``status`` a client copied
     from a prior response (OpenAI: "Unknown parameter: 'input[N].status'");
-    every other item, hosted tool echoes included, re-emits verbatim."""
+    every other item, hosted tool echoes included, re-emits verbatim.
+    """
     replayed: JsonObject = {
         "type": "message",
         "role": "user",
@@ -113,9 +192,12 @@ def test_replayed_responses_items_drop_the_output_only_status_field() -> None:
 
 
 def test_replayed_items_with_foreign_ids_are_repaired_for_the_openai_wire() -> None:
-    """An ``item_``-prefixed id (another gateway's emulation) is dropped from a
+    """Repair item IDs originating on another provider.
+
+    An ``item_``-prefixed id (another gateway's emulation) is dropped from a
     replayed message and function call, a reasoning item carrying one is dropped
-    whole, and OpenAI's own ids pass untouched."""
+    whole, and OpenAI's own ids pass untouched.
+    """
     foreign_message: JsonObject = {
         "type": "message",
         "role": "assistant",
@@ -201,6 +283,7 @@ def _agent_loop(*, reasoning: tuple[str | None, ...]) -> GatewayRequest:
 
 
 def _assistant_turns(payload: JsonObject) -> list[JsonObject]:
+    """Extract the assistant messages from the generated payload."""
     messages = cast("list[JsonObject]", payload["messages"])
     return [message for message in messages if message["role"] == "assistant"]
 
@@ -370,6 +453,7 @@ def test_deepseek_rungs_fold_a_trailing_system_turn_into_the_user_turn() -> None
 
 
 def test_deepseek_origin_folds_too_and_other_rungs_keep_the_trailing_system_turn() -> None:
+    """Scope trailing system message folding to the applicable provider."""
     folded = openai_compatible_stream_payload(
         "deepseek-chat", _claude_code_shape(), deepseek_reasoning_history=True
     )
@@ -637,3 +721,49 @@ def test_client_minted_item_ids_never_reach_the_openai_wire() -> None:
     assert {"role": "assistant", "content": "first"} in items
     call = next(item for item in items if item.get("type") == "function_call")
     assert call["call_id"] == "call_1"
+
+
+def test_strict_schemas_close_only_in_the_responses_payload() -> None:
+    """Limit schema closure to the Responses payload.
+
+    OpenAI's strict Responses validator refuses open objects, so that payload
+    closes strict schemas; a compatible rung of the same route keeps the
+    caller's schema verbatim, a typed ``additionalProperties`` map included.
+    """
+    from exp.runtime.gateway.contracts import StructuredTextFormat
+
+    schema: JsonObject = {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
+        },
+        "required": ["summary", "counts"],
+    }
+    request = _developer_conversation().model_copy(
+        update={
+            "structured_text": StructuredTextFormat(name="answer", json_schema=schema),
+            "tools": (
+                GatewayToolDefinition(name="strict", parameters=schema, strict=True),
+                GatewayToolDefinition(name="loose", parameters=schema),
+            ),
+        }
+    )
+    responses = openai_responses_stream_payload("gpt-6-luna", request, supports_temperature=True)
+    text = cast("JsonObject", responses["text"])
+    sent = cast("JsonObject", cast("JsonObject", text["format"])["schema"])
+    assert sent["additionalProperties"] is False
+    counts = cast("JsonObject", cast("JsonObject", sent["properties"])["counts"])
+    assert counts["additionalProperties"] is False
+    tools = cast("list[JsonObject]", responses["tools"])
+    assert cast("JsonObject", tools[0]["parameters"])["additionalProperties"] is False
+    assert tools[1]["parameters"] == schema
+
+    compatible = openai_compatible_stream_payload("deepseek-v4-flash", request)
+    response_format = cast("JsonObject", compatible["response_format"])
+    assert cast("JsonObject", response_format["json_schema"])["schema"] == schema
+    compatible_tools = cast("list[JsonObject]", compatible["tools"])
+    function = cast("JsonObject", compatible_tools[0]["function"])
+    assert function["parameters"] == schema
+    # The caller's schema object is never mutated in place.
+    assert "additionalProperties" not in schema

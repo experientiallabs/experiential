@@ -42,13 +42,13 @@ from exp.runtime.gateway.native_admission import (
 from exp.runtime.gateway.native_components import NativeGatewayComponents, SyncWriteLedger
 from exp.runtime.gateway.native_dead_rungs import UNAVAILABLE_AT_ADMISSION
 from exp.runtime.gateway.native_execution import (
-    MAXIMUM_TOTAL_ATTEMPTS,
     InflightRequest,
     NativeDialectUnavailableError,
     deployment_wire_entry,
     dispatchable_route_profiles,
     select_route_deployments,
 )
+from exp.runtime.gateway.native_retry import MAXIMUM_TOTAL_ATTEMPTS
 from exp.runtime.gateway.native_settlement import gateway_updating_failure, optional_text
 from exp.runtime.gateway.organization_tag import tagged_headers
 from exp.runtime.gateway.routing import GatewayRoutingError
@@ -84,16 +84,23 @@ def not_a_decision_model_error(alias: str) -> OpenAIProtocolError:
     )
 
 
-def no_image_decisions_error(alias: str) -> OpenAIProtocolError:
-    """Return the refusal for image assets sent to a model with no image-capable rung."""
+def no_image_decisions_error(alias: str, param: str = "assets") -> OpenAIProtocolError:
+    """Return the refusal for images sent to a model with no image-capable rung.
+
+    Args:
+        alias: The model id the caller requested.
+        param: The request field carrying the images: SystemOne ``assets`` or
+            the OpenAI shape's ``input``.
+    """
     return OpenAIProtocolError(
         status_code=400,
         code="unsupported_capability",
         message=(
-            f"The model {alias!r} does not accept images in decision requests. Remove assets, "
-            "or choose a decision model with image input from GET /v1/models."
+            f"The model {alias!r} does not accept images in decision requests. Remove the "
+            f"images from {param}, or choose a decision model with image input from "
+            "GET /v1/models."
         ),
-        param="assets",
+        param=param,
     )
 
 
@@ -171,7 +178,7 @@ class NativeDecisionsMixin:
             )
             authorization = authorize_serving_model_chains(self._components, authorization)
             authorization = with_client_identity(authorization, data)  # reporting-only app facts
-            self._accounting.require_clear()
+            self._accounting.require_clear(authorization.organization_id)
         except Exception as exc:  # noqa: BLE001 - sanitize the authority boundary.
             raise authority_error(exc) from exc
         require_unguarded_surface(self._guardrails, authorization, "decisions")
@@ -180,7 +187,9 @@ class NativeDecisionsMixin:
         except Exception as exc:  # noqa: BLE001 - sanitize the authority boundary.
             raise authority_error(exc) from exc
         try:
-            return _admit_accepted(self, authorization, decoded.request, deadline)
+            return _admit_accepted(
+                self, authorization, decoded.request, deadline, decoded.ignored_parameters
+            )
         except NativeBridgeError:
             raise
         except Exception as exc:  # noqa: BLE001 - close every accepted failure.
@@ -199,8 +208,13 @@ def _admit_accepted(
     authorization: AuthorizationSnapshot,
     request: DecisionRequest,
     deadline: float,
+    ignored_parameters: tuple[str, ...] = (),
 ) -> str:
-    """Package only certified, available, explicitly priced decision deployments."""
+    """Package only certified, available, explicitly priced decision deployments.
+
+    ``ignored_parameters`` are the decoder's disclosed rewrites; the native
+    plane returns them on the answer as ``x-experiential-ignored-parameters``.
+    """
     if not isinstance(authorization.target, DirectTarget):
         _finish_unsupported(plane, authorization)
         raise NativeBridgeError(not_a_decision_model_error(authorization.alias))
@@ -310,6 +324,7 @@ def _admit_accepted(
         },
         "maximum_total_attempts": depth,
         "maximum_same_deployment_attempts": 1,
+        "ignored_parameters": list(ignored_parameters),
     }
     serialized = json.dumps(response, separators=(",", ":"))
     plane._accounting.register(  # noqa: SLF001

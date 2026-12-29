@@ -1,13 +1,47 @@
 # Release scope
 
-This release supports the current source and one wheel with either core dependencies or the
-optional `sft` dependency extra on their documented local paths. It claims only behavior exercised
-on the exact release checkout.
+The supported surfaces are the CLI, Python package, exp-code and the native gateway.
+
+## Upgrading from 0.7 to 0.8
+
+- Save your original traces before upgrading. Start a fresh project and
+  [prepare the traces](usage.md#staged-environment-build) with `exp build prepare`.
+  Previous simulation bundles cannot be resumed as build checkpoints.
+- Replace imports from `exp.simulation` with the relevant stages in `exp.build`.
+  Use [`exp eval run`](usage.md#evaluate-harbor-tasks) for Harbor tasks or
+  [`exp eval judge`](usage.md#judge-recorded-attempts) for recorded attempts.
+  Python callers can use `exp.eval` with their own trial runtime.
+- `exp optimize` and `exp.optimize` have been removed. Finish training or
+  router fitting in an isolated 0.7 installation before upgrading. The gateway
+  can still execute frozen policies whose inputs pass validation.
 
 ## Supported and verified
 
-- Root CLI commands are exactly `build`, `capture`, `config`, `login`, `optimize`, and `run`; an invocation with no subcommand
-  opens the default gateway home screen. Optimizer commands are exactly `router` and `model`.
+- Root CLI commands are exactly `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`. An invocation with no subcommand
+  opens the default gateway home screen.
+- `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
+  `prepare PROJECT --traces FILE --source FORMAT` deterministically normalizes and redacts
+  local canonical source exports without provider calls. Dry-run parses locally, quotes $0,
+  and creates no durable state. Labeled exports form one corpus containing source mappings,
+  requests including unanswered prompts, model inputs and outcomes, tool evidence,
+  leakage groups and quality reports. Personal identifier detection is heuristic.
+  A private bundle can transfer a verified checkpoint and its sanitized import.
+  Source declarations, content, policy and producer govern exact reuse across paths. Usable traces can
+  be published with explicit exclusions, but zero accepted traces create no project state.
+  Prepare preserves the project configuration and stops after publishing the trace evidence.
+  `analyze PROJECT --input PREPARE_CHECKPOINT` scores requests through pinned Experiential
+  gateway aliases, clusters environment features, reviews memberships and records actor
+  errors separately. It supports read-only cost previews, resumable work, selective
+  recomputation and private transfer. The loopback integration uses controlled model
+  responses. It checks execution and preservation of evidence. Model quality and
+  production pricing remain deployment-specific.
+  `ground` freezes simulator prompts with bounded family examples. Review is disabled
+  by default. Optional advisory and blocking probes measure replay of recorded examples.
+  `sample` selects recorded requests or accepts supplied cases with private task bindings.
+  Its default rubrics are deterministic templates. `export` produces a private Linux
+  Harbor collection with an optional ZIP. A packaged result records file verification.
+  Model quality, live connectivity, deployment availability and runtime costs require
+  separate checks. `run` starts from exports or continues after a saved checkpoint.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is
@@ -49,7 +83,9 @@ on the exact release checkout.
 - Native `POST /v1/decisions` serves OpenAI Decisions API requests (`predicate`, `choice`, and
   `score` questions over text or inline base64 images) on the same decisions surface, through
   direct OpenAI deployments that declare decisions support and price output at zero, billed on
-  reported input tokens.
+  reported input tokens. A Gemini deployment serving `gemini-decision-1` serves the same request
+  shape through Google's Decisions API: the body is translated, the answer translated back, and
+  what Google cannot express (choice values that are not Google option keys) is a typed 400 before dispatch.
   Real Rust HTTP and SQLite tests cover all answer types, authentication, unsupported inputs,
   missing or invalid usage, certified 401 fallback, cancellation, timeout, and content-free accounting.
 - The no-subcommand default gateway launch, the direct `exp run [PROJECT]` form, and the
@@ -72,16 +108,19 @@ on the exact release checkout.
   revision activation, and atomic rollback of a failed legacy SQLite migration.
 - One content and secret canary scanner covers the gateway database, live WAL, migration backups
   when present, catalog snapshots, stdout, stderr, logs, usage responses, and HTTP error bodies.
-- Public Python exposes provider-free build, explicit router composition, frozen selection-only
-  router load through the normal gateway application, structural text-versus-sandbox comparison,
-  and managed SFT composition. No separate router HTTP or SSE implementation is shipped.
-- W16 router evidence uses 100 normalized traces, 50 fit tasks, 20 held-out tasks, 140 planned
-  cells, 130 deterministic text simulations, and 140 deterministic judgments under one finite
-  simulation and judgment budget. Observed hosted-service spend is exactly $0.00.
-- W16 sandbox evidence compares two exact post-lock text and Darwin local-process pairs. It retains
-  one malformed sandbox failure in the denominator and claims structural terminal agreement only.
-- Exact-checkout CI supplies the full 40-hex Git revision, recursively verifies every evidence
-  artifact and manifest input, and publishes machine-readable JSON plus JUnit evidence.
+- Python callers can prepare traces through `exp.build.service` and load gateway selectors
+  with `exp.load_project_router` and `exp.load_router`.
+- `exp eval run` runs single-step Linux Harbor tasks using a separate Harbor 0.25.0
+  executable and local Docker. It retains original rewards and available actor
+  evidence. Model quality and external task behavior require separate verification.
+  `exp eval judge` grades saved JSON or JSONL with local rules or an explicitly
+  selected gateway judge. Scalar receipts alone cannot support fresh text judgments.
+- The Python package `exp.eval` also compares models on supplied tasks. The caller provides
+  a versioned trial runtime and grader with per-operation cost bounds. Runs retain completed
+  trials and grades for replay and export JSON evidence and JSONL rollouts. Comparisons
+  use only task and repeat pairs with a score and a known candidate cost for every model.
+- The installed-wheel checks validate the prepare checkpoint and its referenced artifact,
+  including the producer revision and input manifest digests.
 
 ## Gateway provider evidence matrix
 
@@ -117,16 +156,9 @@ reported usage, not account limits, price-invoice agreement, production availabi
 - There is no budgets dashboard. Monthly allocation management and remaining-allocation reporting
   are explicit interactive or non-interactive CLI operations.
 
-- No paid E2B or Harbor cloud smoke ran. The repository verifies the optional `bounded-close-v1`
-  Harbor lifecycle and ledger with injected fakes, but makes no cloud cleanup, provider-quality, or
-  environment-parity claim.
-- No real Tinker training ran. Managed SFT remains fail-closed unless its immutable configuration
-  has a finite positive ceiling and its backend supplies a conservative full-schedule estimate.
-- No trained-versus-base behavioral comparison ran because this release produced no paid training
-  artifact. It makes no trained-model quality-improvement claim.
-- The deterministic W16 evidence used no hosted model, judge, embedding, telemetry, environment,
-  credential, or `.env` path and reports exactly $0.00 observed service spend. The separately
-  authorized TypeSafe direct API smoke is not part of that provider-free evidence.
+- Model training and router fitting are not supported. Configure a direct alias or a tag-rules
+  policy. The gateway checks the immutable inputs of frozen project policies before serving.
+  Use a fresh project for configurations that this release rejects.
 - Deterministic gateway certification uses a real loopback upstream and local SQLite. The
   conversational provider matrix's live cells did not run. Neither these fixtures nor the one
   direct TypeSafe smoke establishes hosted-gateway availability, account limits, or invoice accuracy.

@@ -15,6 +15,7 @@ handle, never the prompt or the reference image.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
@@ -74,6 +75,24 @@ usage can still reconcile provider cost, preserving the customer waiver."""
 VIDEO_LEDGER_DEADLINE_SLACK_SECONDS = 10 * 60
 """Extra time on the ledger request deadline past the settlement bound, so the
 startup crash reconciler never claims an attempt the poller still owns."""
+
+
+@dataclass(frozen=True)
+class VideoContentFetch:
+    """How the data plane downloads one asset.
+
+    The data plane sends ``headers`` only to ``url`` itself and drops them on
+    any redirect, so a provider credential never reaches a storage host.
+
+    Attributes:
+        url: The asset URL.
+        headers: Request headers for that URL only.
+        content_type: The media type to answer with.
+    """
+
+    url: str
+    headers: dict[str, str] = field(default_factory=dict, repr=False)
+    content_type: str = "video/mp4"
 
 
 class VideoReferenceImage(ContractModel):

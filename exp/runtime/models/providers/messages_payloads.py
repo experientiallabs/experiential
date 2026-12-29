@@ -8,6 +8,7 @@ Gemini, and Bedrock builders live here; ``dialect_stream_payload`` in
 from __future__ import annotations
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.models import CachePointPosition
 from exp.runtime.gateway.contracts import (
     GatewayApiSurface,
     GatewayNamedToolChoice,
@@ -64,6 +65,12 @@ def anthropic_messages_stream_payload(
         request: Canonical gateway request.
         maximum_output_tokens: Declared ceiling for this exact model, required
             when the caller omits the cap. No default is guessed.
+        reasoning_effort: Requested reasoning level when supported by the model.
+        supports_logprobs: Whether token log probabilities may be requested.
+        supports_reasoning: Whether this model supports reasoning controls.
+        supports_temperature: Whether the upstream request accepts temperature.
+        supports_top_k: Whether the upstream model accepts top-k sampling.
+        supports_top_p: Whether the upstream model accepts nucleus sampling.
 
     Returns:
         Native Messages request with streaming enabled.
@@ -525,6 +532,8 @@ def gemini_generate_content_stream_payload(
     supports_logprobs: bool = False,
     supports_reasoning: bool = False,
     reasoning_effort: str | None = None,
+    supports_frequency_penalty: bool = False,
+    supports_presence_penalty: bool = False,
 ) -> JsonObject:
     """Translate one canonical request to the native streamGenerateContent JSON.
 
@@ -537,6 +546,14 @@ def gemini_generate_content_stream_payload(
     Args:
         model_id: Exact Gemini model identifier; travels in the route path.
         request: Canonical gateway request.
+        reasoning_effort: Requested reasoning level when supported by the model.
+        supports_frequency_penalty: Whether token frequency penalties can be forwarded.
+        supports_logprobs: Whether token log probabilities may be requested.
+        supports_presence_penalty: Whether token presence penalties can be forwarded.
+        supports_reasoning: Whether this model supports reasoning controls.
+        supports_temperature: Whether the upstream request accepts temperature.
+        supports_top_k: Whether the upstream model accepts top-k sampling.
+        supports_top_p: Whether the upstream model accepts nucleus sampling.
 
     Returns:
         Native generation request for the SSE streaming route.
@@ -557,6 +574,7 @@ def gemini_generate_content_stream_payload(
             "messages": fold_tool_result_attachments(request.messages, kinds=("image", "document"))
         }
     )
+    google_surface = request.surface is GatewayApiSurface.GENERATE_CONTENT
     try:
         return gemini_generate_request(
             model_id,
@@ -573,6 +591,12 @@ def gemini_generate_content_stream_payload(
             ),
             json_object_output=request.json_object_output,
             default_maximum_output_tokens=None,
+            # Only the Google surface carries Google's own thought selector and
+            # Google-issued call ids; other surfaces keep the shared defaults.
+            include_thoughts=request.include_thoughts if google_surface else None,
+            replay_call_ids=google_surface,
+            frequency_penalty=request.frequency_penalty if supports_frequency_penalty else None,
+            presence_penalty=request.presence_penalty if supports_presence_penalty else None,
         )
     except (ProviderParameterError, ProviderCapabilityError):
         raise
@@ -590,6 +614,7 @@ def bedrock_converse_stream_payload(
     supports_logprobs: bool = False,
     supports_reasoning: bool = False,
     reasoning_effort: str | None = None,
+    cache_point_positions: frozenset[CachePointPosition] | None = None,
 ) -> JsonObject:
     """Translate one canonical request to the native ConverseStream REST body.
 
@@ -605,6 +630,12 @@ def bedrock_converse_stream_payload(
         supports_reasoning: Whether this rung declares a reasoning control.
         reasoning_effort: The rung's required default effort, used only when
             the caller sent none.
+        cache_point_positions: Positions where this rung accepts a
+            ``cachePoint`` block; ``None`` keeps every checkpoint.
+        supports_logprobs: Whether token log probabilities may be requested.
+        supports_temperature: Whether the upstream request accepts temperature.
+        supports_top_k: Whether the upstream model accepts top-k sampling.
+        supports_top_p: Whether the upstream model accepts nucleus sampling.
 
     Returns:
         Native Converse request body for the streaming REST route.
@@ -645,6 +676,7 @@ def bedrock_converse_stream_payload(
             json_object_instruction=(
                 JSON_OBJECT_SYSTEM_INSTRUCTION if request.json_object_output else None
             ),
+            cache_point_positions=cache_point_positions,
         )
     except (ProviderParameterError, ProviderCapabilityError):
         raise

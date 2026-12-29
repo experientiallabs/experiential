@@ -91,6 +91,7 @@ _NANO_TWIN = GatewayTokenPrices(
 
 
 def _nano_normalized() -> NormalizedGatewayCatalog:
+    """Construct a normalized catalog with rates in nano-USD."""
     deployment = ExactModelDeployment(
         deployment_id="dep-1",
         source_alias="dep-1",
@@ -115,6 +116,7 @@ def _micro_snapshot_document(schema_version: int = 3) -> dict[str, Any]:
 
 
 def _nano_authored() -> ModelCatalog:
+    """Build an authored catalog at the current price precision."""
     return ModelCatalog(
         connections={"openai": ConnectionConfig(provider="openai")},
         models={
@@ -129,6 +131,7 @@ def _nano_authored() -> ModelCatalog:
 
 
 def _micro_authored_document(schema_version: int = 2) -> dict[str, Any]:
+    """Express the fixture prices using the earlier micro-USD representation."""
     raw = json.loads(_nano_authored().model_dump_json())
     raw["schema_version"] = schema_version
     raw["models"]["coding"]["gateway"]["prices"] = json.loads(json.dumps(_MICRO_PRICES))
@@ -149,10 +152,13 @@ def test_constants_pin_the_one_upgradable_schema_of_each_document() -> None:
 
 
 def test_schema_3_snapshot_hydrates_to_the_prices_of_its_x1000_schema_4_twin() -> None:
-    """The roll-safety contract: a new pod hydrating the PUBLISHED schema-3
+    """Compare upgraded and current snapshot prices.
+
+    The roll-safety contract: a new pod hydrating the PUBLISHED schema-3
     snapshot reads exactly the prices the nano-USD twin carries — every key
     renamed, every integer x1000, None kept, nested tiers included — and the
-    snapshot stays a cross-version (foreign) one served under its pinned digest."""
+    snapshot stays a cross-version (foreign) one served under its pinned digest.
+    """
     document = json.dumps(_micro_snapshot_document()).encode()
     hydrated, dropped = read_normalized_snapshot_document(document)
     assert dropped == ()
@@ -173,6 +179,7 @@ def test_schema_3_snapshot_hydrates_to_the_prices_of_its_x1000_schema_4_twin() -
 
 
 def test_snapshot_older_than_schema_3_is_refused_by_name() -> None:
+    """Identify unsupported snapshot versions in the failure."""
     for version in (1, 2):
         with pytest.raises(CatalogSnapshotUnitError, match="predates"):
             read_normalized_snapshot_document(
@@ -199,6 +206,7 @@ def test_schema_4_snapshot_carrying_any_micro_key_is_refused() -> None:
 
 
 def test_schema_3_snapshot_with_a_nano_key_or_non_integer_price_is_refused() -> None:
+    """Reject mixed units and invalid numeric types during conversion."""
     mixed = _micro_snapshot_document()
     mixed["deployments"][0]["gateway"]["prices"]["output_nano_usd_per_million_tokens"] = 1
     with pytest.raises(CatalogSnapshotUnitError, match="nano-USD price key"):
@@ -211,9 +219,12 @@ def test_schema_3_snapshot_with_a_nano_key_or_non_integer_price_is_refused() -> 
 
 
 def test_schema_2_authored_catalog_hydrates_to_its_x1000_schema_3_twin() -> None:
-    """The platform hydrates the PUBLISHED authored document at boot; the
+    """Compare the same authored rates in both supported units.
+
+    The platform hydrates the PUBLISHED authored document at boot; the
     previous build's schema-2 catalog upgrades to exactly the nano twin and is
-    restamped schema 3."""
+    restamped schema 3.
+    """
     upgraded, dropped = read_model_catalog_document(json.dumps(_micro_authored_document()))
     assert dropped == ()
     assert upgraded.schema_version == MODEL_CATALOG_SCHEMA_VERSION == 3
@@ -226,6 +237,7 @@ def test_schema_2_authored_catalog_hydrates_to_its_x1000_schema_3_twin() -> None
 
 
 def test_authored_catalog_unit_refusals() -> None:
+    """Reject inconsistent units in authored catalog data."""
     with pytest.raises(CatalogSnapshotUnitError, match="predates"):
         upgrade_model_catalog_document(_micro_authored_document(1))
     stray: dict[str, Any] = json.loads(_nano_authored().model_dump_json())

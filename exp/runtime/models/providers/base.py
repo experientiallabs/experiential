@@ -12,37 +12,53 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Literal
 from uuid import uuid4
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.models import (
+    CachePointPosition,
     ChatMaxTokensField,
     ModelRequest,
     ModelResponse,
     ModelSnapshot,
     ReasoningEffort,
 )
+from exp.runtime.models.call_evidence import intent_idempotency_key
 from exp.runtime.models.credentials import DispatchCredentialReceipt
-from exp.runtime.models.providers.async_transport import (
-    AsyncJsonHttpTransport,
-    ProviderDeadlineExceeded,
-    RequestDeadline,
-    as_async_transport,
-    post_json_async,
-    run_then_close_pooled_client,
-    run_with_retry_async,
+from exp.runtime.models.providers.attempt_timeouts import (
+    COMPLETION_SECONDS_PER_OUTPUT_TOKEN as COMPLETION_SECONDS_PER_OUTPUT_TOKEN,
 )
+from exp.runtime.models.providers.attempt_timeouts import (
+    MAXIMUM_COMPLETION_TIMEOUT_SECONDS as MAXIMUM_COMPLETION_TIMEOUT_SECONDS,
+)
+from exp.runtime.models.providers.attempt_timeouts import (
+    completion_deadline_seconds,
+    request_timeout_seconds,
+)
+from exp.runtime.models.providers.attempt_timeouts import (
+    completion_timeout_seconds as completion_timeout_seconds,
+)
+from exp.runtime.models.providers.code_assist_envelope import CodeAssistEnvelope
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderRetryableResponseError,
     ProviderTruncatedResponseError,
 )
-from exp.runtime.models.providers.transport import (
-    JsonHttpTransport,
+from exp.runtime.transport.contracts import (
+    ProviderDeadlineExceeded,
+    ProviderTransport,
     ProviderTransportError,
+    RequestDeadline,
+    public_error_code,
+)
+from exp.runtime.transport.factory import as_async_transport, run_then_close_pooled_client
+from exp.runtime.transport.requests import post_json_async
+from exp.runtime.transport.retry import (
     RetryClassification,
     RetryPolicy,
     classify_retry,
+    classify_unrepeatable_retry,
     is_unbilled_attempt,
     propagate_request_attempt_evidence,
+    run_with_retry_async,
 )
 
 if TYPE_CHECKING:
@@ -61,32 +77,6 @@ ReasoningWireFormat = Literal[
     "gemini_thinking",
 ]
 """Provider-wire representation for one normalized reasoning-effort control."""
-
-COMPLETION_SECONDS_PER_OUTPUT_TOKEN = 0.03
-"""Per-token completion allowance, a conservative approximately 33 tokens per second."""
-
-MAXIMUM_COMPLETION_TIMEOUT_SECONDS = 600.0
-"""Hard ceiling for a derived completion-attempt timeout."""
-
-
-def completion_timeout_seconds(
-    configured_timeout_seconds: float,
-    maximum_output_tokens: int | None,
-) -> float:
-    """Derive one bounded completion timeout from the requested output budget.
-
-    Args:
-        configured_timeout_seconds: Positive per-attempt floor configured on the client.
-        maximum_output_tokens: Requested output ceiling, or ``None`` for the provider default.
-
-    Returns:
-        A finite timeout between the configured floor and scaled ceiling.
-    """
-    if maximum_output_tokens is None:
-        return configured_timeout_seconds
-    scaled = maximum_output_tokens * COMPLETION_SECONDS_PER_OUTPUT_TOKEN
-    return max(configured_timeout_seconds, min(scaled, MAXIMUM_COMPLETION_TIMEOUT_SECONDS))
-
 
 SERVICE_TIER_DIALECTS = frozenset({"openai_responses", "openai_compatible"})
 """Wire dialects with a request field that preserves the caller's service tier.
@@ -127,84 +117,203 @@ class GatewayWireProfile:
             (``exp.runtime.gateway.organization_tag``); None sends no tag. Excluded
             from diagnostics. The tag is only ever attached on a host-funded,
             non-tenant rung, whatever this field holds.
+        serves_advisor_tool: Whether this endpoint offers Anthropic's advisor
+            server tool (``advisor_20260301``); read only on ``anthropic_messages``
+            rungs, default true. Anthropic offers the advisor on the Claude API,
+            Claude Platform on AWS and Anthropic-managed Google Cloud; Claude on
+            Vertex AI (Google managed) and on Azure AI Foundry speak the same
+            Messages wire without it, so their clients set this false and the
+            route drops or refuses the advisor instead of forwarding it.
+        dialect: Wire dialect: openai_responses, anthropic_messages, openai_compatible,
+            gemini_generate_content, or bedrock_converse_stream.
+        url: Full endpoint URL, including provider-specific query parameters.
+        headers: Authenticated request headers for every dispatch, excluded from diagnostics.
+        inference_geo: Operator constraint applied after caller payload shaping on each Anthropic
+            attempt.
+        model_id: Exact provider model identifier.
+        timeout_seconds: Per-attempt timeout floor; completion calls scale above it.
+        supports_temperature: Whether the exact model accepts explicit sampling temperature.
+        billing_customer_managed: True for caller-funded credentials. Host-funded requests
+            (the default) need a matching tier price card to forward a service tier.
+        tenant_origin: A customer-addressed origin: the data plane answers its failures opaquely
+            and holds its socket to the tenant destination policy (ports and platform
+            infrastructure).
+        service_tier_pricing_enabled: Whether this HOST-funded rung may still forward
+            ``service_tier``. Normally a host-funded rung strips the tier (the gateway bills
+            catalog rates while a tier changes provider pricing). A model whose catalog carries
+            per-tier PASS-THROUGH pricing sets this so the tier reaches the provider on the house
+            lane too, and settlement bills the REQUESTED tier at that card's cost. BYOK rungs
+            forward regardless (``billing_customer_managed``); this only widens the host-funded
+            case for opted-in models.
+        service_tier_cards: The named tiers this host-funded rung carries a pass-through card for.
+            Forwarding is PER-TIER, not lane-level: a mixed route may pair a rung carded for
+            ``flex`` with one that is not, and the tier is emitted only on the candidate that can
+            also BILL it. Populated from the deployment's per-tier price cards; BYOK ignores it (it
+            forwards every tier).
+        forwards_prompt_cache_key: Whether this rung's provider routes by ``prompt_cache_key``.
+            True where the field is documented (OpenAI) or verified live to pin a request to one
+            prefix-cache node (Tencent TokenHub, 2026-09-05: shared-stem hit rate 4/10 without the
+            key, 10/10 with it). Every other endpoint, BYOK included, stays untouched: an unknown
+            top-level field is a 400 on a strict OpenAI-compatible server, and the wire profile is
+            the only place that knows.
+        forwards_prompt_cache_ttl: Whether this rung's wire carries OpenAI's
+            ``prompt_cache_options.ttl``. True only on OpenAI's own Responses API. The catalog's
+            ``supports_prompt_cache_ttl_12h`` says the lane's model honours the 12-hour lifetime;
+            this says the wire can send it, so a ChatGPT plan rung or a relay inheriting the lane's
+            capabilities declines instead of guessing.
+        forwards_cache_control: Whether this Chat adapter accepts explicit Anthropic cache markers.
+        forwards_prompt_cache_options: Whether this rung's wire carries OpenAI's explicit
+            prompt-caching controls. ``prompt_cache_options.mode`` and the content-block
+            ``prompt_cache_breakpoint`` markers
+            (https://developers.openai.com/api/docs/guides/prompt-caching). True only on origins
+            that document or relay them: OpenAI's own API, Azure OpenAI and OpenRouter
+            (``prompt_cache_options.openai_prompt_cache_origin``). Every other OpenAI-shaped server
+            keeps the fields off its wire: a strict one answers an unknown field with a 400.
+        minimum_temperature: Smallest temperature value accepted by this provider wire.
+        maximum_temperature: Largest temperature value accepted by this provider wire.
+        supports_top_p: Whether the exact route accepts nucleus sampling; ``None`` follows
+            temperature support.
+        minimum_top_p: Smallest top-p value accepted by this provider wire.
+        maximum_top_p: Largest top-p value accepted by this provider wire.
+        supports_top_k: Whether the exact route accepts top-k sampling.
+        minimum_top_k: Smallest top-k value accepted by this provider wire.
+        maximum_top_k: Largest top-k value accepted by the provider wire, when known.
+        supports_frequency_penalty: Whether this exact route accepts the ``frequency_penalty``
+            sampling control. Defaults false so the control is dropped-with-disclosure until the
+            catalog stamps the rungs that honor it (per-rung capability truth, catalog side).
+        supports_presence_penalty: Whether this exact route accepts the ``presence_penalty``
+            sampling control. Defaults false; see ``supports_frequency_penalty``.
+        supports_reasoning: Whether this exact route accepts the reasoning parameter on its wire
+            dialect.
+        reasoning_wire_format: Exact provider field used to carry normalized reasoning effort.
+        reasoning_effort: The rung's catalog default depth (``reasoning_default_effort``). Emitted
+            when the wire requires an explicit effort, and the depth a budget-less caller
+            ``thinking`` config translates to on this rung.
+        supported_reasoning_efforts: Exact caller values declared by this deployment, in canonical
+            order.
+        reasoning_effort_required: Whether dispatch must put an explicit reasoning effort on this
+            wire.
+        sampling_requires_reasoning_none: Whether sampling controls require an exact ``none``
+            reasoning effort.
+        fireworks_reasoning_route_sha256: Exact Fireworks route identity that authorizes opaque
+            reasoning replay.
+        hunyuan_reasoning_route_sha256: Exact Hunyuan (Tencent) route identity that authorizes
+            gateway-sealed preserved-thinking replay, mirroring
+            ``fireworks_reasoning_route_sha256``: non-None marks this rung as a reasoning-carrier
+            rung whose native ``reasoning_content`` round-trips through a gateway-issued opaque
+            carrier.
+        reasoning_output_exposed: Whether this rung's plaintext reasoning is exposed to the caller
+            on output. Off by default so OpenAI-hidden reasoning (o-series: only opaque/summary
+            events exist) never leaks. Turned on per rung for the exposable-plaintext category
+            (Tencent/DeepSeek/Anthropic) so the caller sees the model's thinking it is already
+            billed for; the round-trip token stays the sealed carrier.
+        deepseek_reasoning_history: Whether this rung is DeepSeek's own API, whose thinking mode
+            enforces ``reasoning_content`` on every assistant tool-call turn in the history.
+            Origin-derived (``is_deepseek_base_url``), never a catalog stamp: the Chat wire builder
+            replays caller plaintext ``reasoning_content`` verbatim on this rung and backfills an
+            empty string on every assistant message that lacks it, the provider requires the field
+            on each assistant message of the current turn, text-only ones included, and accepts an
+            empty one anywhere (DeepSeek validates presence, not content; verified live
+            2026-09-10). Independent of ``reasoning_output_exposed``, which still decides alone
+            whether the caller SEES the reasoning deltas on output.
+        system_messages_leading_only: Whether this rung's chat template accepts a system message
+            ONLY as the very first message. The official Qwen3.6+ ``chat_template.jinja`` raises
+            ``System message must be at the beginning.`` for any system turn that is not
+            ``loop.first`` (a second leading system turn included), so a vLLM origin serving it
+            400s the whole request; coding agents put instruction turns mid-conversation on every
+            tool loop. A catalog stamp (``ModelCapabilities .system_messages_leading_only``), never
+            a hostname rule: the Chat wire builder folds every instruction turn past the first into
+            user text on a declared rung and leaves every other rung's messages untouched.
+        refuses_forced_tool_choice: Whether this rung answers a ``required`` or named
+            ``tool_choice`` with an error. A catalog stamp
+            (``ModelCapabilities.supports_forced_tool_choice = False``) on an OpenAI-compatible
+            rung, never a hostname rule: the rung declines a forced choice as
+            ``forced_tool_choice`` before dispatch, so admission prefers a rung that can force the
+            tool and otherwise discloses the relaxation to ``auto``.
+        cache_point_positions: Where this Bedrock rung accepts a Converse ``cachePoint`` block. A
+            catalog stamp (``ModelCapabilities.cache_point_positions``). ``None`` keeps every
+            checkpoint; a declared set makes the Converse builder drop a checkpoint at any other
+            position before dispatch, disclosed on the route.
+        token_limit_key: Wire field carrying the output-token ceiling on Chat Completions.
+        maximum_output_tokens: Largest caller output-token ceiling accepted by this exact model.
+        minimum_output_tokens: Smallest output-token ceiling this rung's provider accepts, when
+            declared. Catalog-declared (``GatewayDeploymentCapabilities.minimum_output_tokens``). A
+            smaller explicit caller ceiling is refused before dispatch, never raised. Route
+            selection may keep another rung that accepts the caller's ceiling.
+        signs_request_body: Whether dispatch headers are computed per request over the exact
+            serialized body bytes (SigV4). When true the admission response carries a
+            pre-serialized body the data plane must send verbatim, and the resolved client exposes
+            ``sign_gateway_dispatch``.
+        omits_output_token_limit: Whether this rung's payload must carry no output-token ceiling.
+            The ChatGPT plan backend rejects ``max_output_tokens`` outright (400 "Unsupported
+            parameter"). A ceiling is caller authority, so a request that carries one narrows the
+            plan rung out at admission (the route keeps any API-key rung that honors it) and the
+            payload never carries the field.
+        prepends_claude_code_billing_header: Whether this ``anthropic_messages`` rung's payload
+            must lead its system prompt with Claude Code's billing-header block
+            (``claude_plan_billing``). Set only by a Claude plan connection: Anthropic answers a
+            plan bearer 429 unless the first system block is that header, whatever the caller's
+            prompt. API-key and host rungs never set it, so their payloads are untouched.
+        code_assist_envelope: Set only by an Antigravity plan connection: this
+            ``gemini_generate_content`` rung's Gemini body is nested in the Cloud Code Assist
+            envelope carrying this project and plan model id (``code_assist_envelope``), and its
+            streamed answers arrive nested under ``response``. Requires ``signs_request_body``: the
+            per-dispatch bearer rides the frozen envelope.
+        embeddings_url: Full OpenAI-wire ``/embeddings`` endpoint for this connection, sharing
+            ``headers``; ``None`` when the connection speaks no embeddings wire, so the embeddings
+            surface excludes the rung instead of dispatching a chat URL.
+        decisions_url: Full TypeSafe SystemOne endpoint, absent on non-decision connections.
+        openai_decisions_url: Full OpenAI Decisions API ``/decisions`` endpoint, present only on
+            direct OpenAI connections and sharing ``headers``; ``None`` keeps the OpenAI-shaped
+            decisions surface off every other wire.
+        google_decisions_url: Full Google Decisions API ``/decisions`` endpoint, present only on
+            Gemini connections and sharing ``headers``. The OpenAI-shaped decisions surface
+            translates its body to this wire; ``None`` keeps the surface off it.
+        images_url: Full image-generation endpoint for this connection, sharing ``headers``: the
+            OpenAI-wire ``/images/generations`` URL, or a Bedrock Stability model's InvokeModel
+            URL; ``None`` when the connection speaks no images wire.
+        images_wire: The body and answer shape ``images_url`` speaks: the OpenAI Images API, or
+            Stability AI's Bedrock InvokeModel body (one image per call, signed per dispatch like
+            every Bedrock body).
+        videos_url: Full video-job creation endpoint for this connection, sharing ``headers``:
+            Veo's ``models/{model}:predictLongRunning`` on a Gemini connection, xAI's
+            ``/videos/generations`` on an xAI-origin OpenAI-compatible connection, and ``None`` on
+            every other connection, so the video surface excludes the rung.
+        anthropic_vertex_version: Set ONLY on an ``anthropic_messages`` rung served through Vertex
+            AI (Claude on Vertex). When present, the dispatch body builder drops the top-level
+            ``model`` field (the model is in the ``:rawPredict`` URL) and sets
+            ``anthropic_version`` to this value, which is how Vertex carries the version that
+            direct Anthropic sends in the ``anthropic-version`` HEADER. ``None`` on direct
+            Anthropic / Bedrock / Azure-Foundry Claude, whose bodies name the model and omit
+            ``anthropic_version``.
     """
 
     dialect: str
-    """Wire dialect: openai_responses, anthropic_messages, openai_compatible,
-    gemini_generate_content, or bedrock_converse_stream."""
 
     url: str
-    """Full endpoint URL, including provider-specific query parameters."""
 
     headers: Mapping[str, str] = field(default_factory=dict, repr=False)
-    """Authenticated request headers for every dispatch, excluded from diagnostics."""
 
     credential_receipt: DispatchCredentialReceipt | None = field(default=None, repr=False)
     recovery_binding: FrozenRecoveryBinding | None = field(default=None, repr=False)
     operational_region: str | None = None
 
     inference_geo: Literal["us"] | None = field(default=None, kw_only=True)
-    """Operator constraint applied after caller payload shaping on each Anthropic attempt."""
 
     model_id: str = ""
-    """Exact provider model identifier."""
 
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
-    """Per-attempt timeout floor; completion calls scale above it."""
 
     supports_temperature: bool = True
-    """Whether the exact model accepts explicit sampling temperature."""
 
     billing_customer_managed: bool = False
     tenant_origin: bool = False
-    """A customer-addressed origin: the data plane answers its failures opaquely and holds its
-    socket to the tenant destination policy (ports and platform infrastructure)."""
     service_tier_pricing_enabled: bool = False
-    """Whether this HOST-funded rung may still forward ``service_tier``.
-
-    Normally a host-funded rung strips the tier (the gateway bills catalog
-    rates while a tier changes provider pricing). A model whose catalog carries
-    per-tier PASS-THROUGH pricing sets this so the tier reaches the provider on
-    the house lane too, and settlement bills the REQUESTED tier at that card's
-    cost. BYOK rungs forward regardless (``billing_customer_managed``); this
-    only widens the host-funded case for opted-in models.
-    """
     service_tier_cards: frozenset[str] = frozenset()
-    """The named tiers this host-funded rung carries a pass-through card for.
-
-    Forwarding is PER-TIER, not lane-level: a mixed route may pair a rung
-    carded for ``flex`` with one that is not, and the tier is emitted only on
-    the candidate that can also BILL it. Populated from the deployment's
-    per-tier price cards; BYOK ignores it (it forwards every tier).
-    """
     forwards_prompt_cache_key: bool = False
-    """Whether this rung's provider routes by ``prompt_cache_key``.
-
-    True where the field is documented (OpenAI) or verified live to pin a
-    request to one prefix-cache node (Tencent TokenHub, 2026-09-05: shared-stem
-    hit rate 4/10 without the key, 10/10 with it). Every other endpoint,
-    BYOK included, stays untouched: an unknown top-level field is a 400 on a
-    strict OpenAI-compatible server, and the wire profile is the only place
-    that knows.
-    """
     forwards_prompt_cache_ttl: bool = False
-    """Whether this rung's wire carries OpenAI's ``prompt_cache_options.ttl``.
-
-    True only on OpenAI's own Responses API. The catalog's
-    ``supports_prompt_cache_ttl_12h`` says the lane's model honours the 12-hour
-    lifetime; this says the wire can send it, so a ChatGPT plan rung or a relay
-    inheriting the lane's capabilities declines instead of guessing.
-    """
-    """Whether this rung dispatches on tenant-owned (BYOK) credentials.
-
-    Tier selectors (``service_tier``) forward only where the caller pays the
-    provider directly: on host-funded rungs a tier changes what the provider
-    charges while the gateway bills catalog rates, so the field never
-    reaches the provider there.
-    """
 
     forwards_cache_control: bool = False
-    """Whether this Chat adapter accepts explicit Anthropic cache markers."""
 
     @property
     def preserves_cache_control(self) -> bool:
@@ -214,15 +323,6 @@ class GatewayWireProfile:
         )
 
     forwards_prompt_cache_options: bool = False
-    """Whether this rung's wire carries OpenAI's explicit prompt-caching controls.
-
-    ``prompt_cache_options.mode`` and the content-block ``prompt_cache_breakpoint``
-    markers (https://developers.openai.com/api/docs/guides/prompt-caching). True only
-    on origins that document or relay them: OpenAI's own API, Azure OpenAI and
-    OpenRouter (``prompt_cache_options.openai_prompt_cache_origin``). Every other
-    OpenAI-shaped server keeps the fields off its wire: a strict one answers an
-    unknown field with a 400.
-    """
 
     def honors_cache_markers(self, *, openai_breakpoints: bool) -> bool:
         """Whether this rung caches at the caller's explicit cache markers.
@@ -240,28 +340,20 @@ class GatewayWireProfile:
         )
 
     minimum_temperature: float = 0.0
-    """Smallest temperature value accepted by this provider wire."""
 
     maximum_temperature: float = 2.0
-    """Largest temperature value accepted by this provider wire."""
 
     supports_top_p: bool | None = None
-    """Whether the exact route accepts nucleus sampling; ``None`` follows temperature support."""
 
     minimum_top_p: float = 0.0
-    """Smallest top-p value accepted by this provider wire."""
 
     maximum_top_p: float = 1.0
-    """Largest top-p value accepted by this provider wire."""
 
     supports_top_k: bool = False
-    """Whether the exact route accepts top-k sampling."""
 
     minimum_top_k: int = 1
-    """Smallest top-k value accepted by this provider wire."""
 
     maximum_top_k: int | None = None
-    """Largest top-k value accepted by the provider wire, when known."""
 
     supports_logprobs: bool = False
 
@@ -270,152 +362,71 @@ class GatewayWireProfile:
     logprobs_reasoning_efforts: tuple[ReasoningEffort, ...] = ()
 
     supports_frequency_penalty: bool = False
-    """Whether this exact route accepts the ``frequency_penalty`` sampling control.
-
-    Defaults false so the control is dropped-with-disclosure until the catalog
-    stamps the rungs that honor it (per-rung capability truth, catalog side).
-    """
 
     supports_presence_penalty: bool = False
-    """Whether this exact route accepts the ``presence_penalty`` sampling control.
-
-    Defaults false; see ``supports_frequency_penalty``.
-    """
 
     supports_reasoning: bool = False
-    """Whether this exact route accepts the reasoning parameter on its wire dialect."""
 
     reasoning_wire_format: ReasoningWireFormat = "none"
-    """Exact provider field used to carry normalized reasoning effort."""
 
     reasoning_effort: str | None = None
-    """The rung's catalog default depth (``reasoning_default_effort``).
-
-    Emitted when the wire requires an explicit effort, and the depth a
-    budget-less caller ``thinking`` config translates to on this rung."""
 
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] = ()
-    """Exact caller values declared by this deployment, in canonical order."""
 
     reasoning_effort_required: bool = False
-    """Whether dispatch must put an explicit reasoning effort on this wire."""
 
     sampling_requires_reasoning_none: bool = False
-    """Whether sampling controls require an exact ``none`` reasoning effort."""
 
     fireworks_reasoning_route_sha256: str | None = None
-    """Exact Fireworks route identity that authorizes opaque reasoning replay."""
 
     hunyuan_reasoning_route_sha256: str | None = None
-    """Exact Hunyuan (Tencent) route identity that authorizes gateway-sealed
-    preserved-thinking replay, mirroring ``fireworks_reasoning_route_sha256``:
-    non-None marks this rung as a reasoning-carrier rung whose native
-    ``reasoning_content`` round-trips through a gateway-issued opaque carrier."""
 
     reasoning_output_exposed: bool = False
-    """Whether this rung's plaintext reasoning is exposed to the caller on output.
-
-    Off by default so OpenAI-hidden reasoning (o-series: only opaque/summary
-    events exist) never leaks. Turned on per rung for the exposable-plaintext
-    category (Tencent/DeepSeek/Anthropic) so the caller sees the model's thinking
-    it is already billed for; the round-trip token stays the sealed carrier."""
 
     deepseek_reasoning_history: bool = False
-    """Whether this rung is DeepSeek's own API, whose thinking mode enforces
-    ``reasoning_content`` on every assistant tool-call turn in the history.
-
-    Origin-derived (``is_deepseek_base_url``), never a catalog stamp: the Chat
-    wire builder replays caller plaintext ``reasoning_content`` verbatim on
-    this rung and backfills an empty string on every assistant message that
-    lacks it — the provider requires the field on each assistant message of
-    the current turn, text-only ones included, and accepts an empty one
-    anywhere (DeepSeek validates presence, not content; verified live
-    2026-09-10).
-    Independent of ``reasoning_output_exposed``, which still decides alone
-    whether the caller SEES the reasoning deltas on output."""
 
     system_messages_leading_only: bool = False
-    """Whether this rung's chat template accepts a system message ONLY as the
-    very first message.
 
-    The official Qwen3.6+ ``chat_template.jinja`` raises ``System message must
-    be at the beginning.`` for any system turn that is not ``loop.first`` (a
-    second leading system turn included), so a vLLM origin serving it 400s
-    the whole request; coding agents put instruction turns mid-conversation
-    on every tool loop. A catalog stamp (``ModelCapabilities
-    .system_messages_leading_only``), never a hostname rule: the Chat wire
-    builder folds every instruction turn past the first into user text on a
-    declared rung and leaves every other rung's messages untouched."""
+    refuses_forced_tool_choice: bool = False
+
+    cache_point_positions: frozenset[CachePointPosition] | None = None
 
     token_limit_key: ChatMaxTokensField = "max_tokens"
-    """Wire field carrying the output-token ceiling on Chat Completions."""
 
     maximum_output_tokens: int | None = None
-    """Largest caller output-token ceiling accepted by this exact model."""
 
     minimum_output_tokens: int | None = None
-    """Smallest output-token ceiling this rung's provider accepts, when declared.
-
-    Catalog-declared (``GatewayDeploymentCapabilities.minimum_output_tokens``).
-    A smaller explicit caller ceiling is refused before dispatch, never raised.
-    Route selection may keep another rung that accepts the caller's ceiling."""
 
     signs_request_body: bool = False
-    """Whether dispatch headers are computed per request over the exact
-    serialized body bytes (SigV4). When true the admission response carries a
-    pre-serialized body the data plane must send verbatim, and the resolved
-    client exposes ``sign_gateway_dispatch``."""
 
     omits_output_token_limit: bool = False
-    """Whether this rung's payload must carry no output-token ceiling.
 
-    The ChatGPT plan backend rejects ``max_output_tokens`` outright (400
-    "Unsupported parameter"). A ceiling is caller authority, so a request that
-    carries one narrows the plan rung out at admission (the route keeps any
-    API-key rung that honors it) and the payload never carries the field."""
+    prepends_claude_code_billing_header: bool = False
+
+    code_assist_envelope: CodeAssistEnvelope | None = None
 
     embeddings_url: str | None = None
-    """Full OpenAI-wire ``/embeddings`` endpoint for this connection, sharing
-    ``headers``; ``None`` when the connection speaks no embeddings wire, so the
-    embeddings surface excludes the rung instead of dispatching a chat URL."""
 
     decisions_url: str | None = None
-    """Full TypeSafe SystemOne endpoint, absent on non-decision connections."""
 
     organization_tag_key: bytes | None = field(default=None, repr=False)
 
     openai_decisions_url: str | None = None
-    """Full OpenAI Decisions API ``/decisions`` endpoint, present only on direct
-    OpenAI connections and sharing ``headers``; ``None`` keeps the OpenAI-shaped
-    decisions surface off every other wire."""
+
+    google_decisions_url: str | None = None
 
     images_url: str | None = None
-    """Full image-generation endpoint for this connection, sharing ``headers``:
-    the OpenAI-wire ``/images/generations`` URL, or a Bedrock Stability model's
-    InvokeModel URL; ``None`` when the connection speaks no images wire."""
 
     images_wire: Literal["openai", "bedrock_stability"] = "openai"
-    """The body and answer shape ``images_url`` speaks: the OpenAI Images API, or
-    Stability AI's Bedrock InvokeModel body (one image per call, signed per
-    dispatch like every Bedrock body)."""
 
     speech_url: str | None = None
     transcriptions_url: str | None = None
 
     videos_url: str | None = None
-    """Full video-job creation endpoint for this connection, sharing ``headers``:
-    Veo's ``models/{model}:predictLongRunning`` on a Gemini connection, xAI's
-    ``/videos/generations`` on an xAI-origin OpenAI-compatible connection, and
-    ``None`` on every other connection, so the video surface excludes the rung."""
+
+    serves_advisor_tool: bool = True
 
     anthropic_vertex_version: str | None = None
-    """Set ONLY on an ``anthropic_messages`` rung served through Vertex AI
-    (Claude on Vertex). When present, the dispatch body builder drops the
-    top-level ``model`` field (the model is in the ``:rawPredict`` URL) and sets
-    ``anthropic_version`` to this value, which is how Vertex carries the version
-    that direct Anthropic sends in the ``anthropic-version`` HEADER. ``None`` on
-    direct Anthropic / Bedrock / Azure-Foundry Claude, whose bodies name the
-    model and omit ``anthropic_version``."""
 
     @property
     def replays_plaintext_reasoning(self) -> bool:
@@ -437,8 +448,10 @@ class GatewayWireProfile:
             "gemini_generate_content",
             "bedrock_converse_stream",
             "typesafe_systemone",
-            # ElevenLabs' audio wire: admitted only on the audio surfaces.
+            # ElevenLabs' and Deepgram's audio wires: admitted only on the
+            # audio surfaces.
             "elevenlabs_audio",
+            "deepgram_audio",
         }:
             raise ValueError("gateway wire dialect is not implemented")
         if self.reasoning_wire_format not in {
@@ -450,6 +463,10 @@ class GatewayWireProfile:
             "gemini_thinking",
         }:
             raise ValueError("gateway reasoning wire format is not implemented")
+        if self.code_assist_envelope is not None and (
+            self.dialect != "gemini_generate_content" or not self.signs_request_body
+        ):
+            raise ValueError("a Code Assist envelope needs a body-signing Gemini wire")
         if self.supports_reasoning and self.reasoning_wire_format == "none":
             raise ValueError("reasoning support requires a concrete wire format")
         if self.reasoning_effort is not None and not self.supports_reasoning:
@@ -544,9 +561,22 @@ class GatewayWireProfile:
 
 
 class ProviderHttpClient(abc.ABC):
-    """One explicit provider connection sharing validation, headers, and the completion flow."""
+    """One explicit provider connection sharing validation, headers, and the completion flow.
+
+    The client's catalog-pinned reasoning effort, passed as ``reasoning_effort``, is the effort
+    a request sends when it names none. The same effective effort scales each completion
+    attempt's timeout, so a subclass never derives timeouts from a separately kept effort.
+    """
 
     default_headers: ClassVar[Mapping[str, str]] = {}
+    # Whether this wire defines ``Idempotency-Key``. True only on the OpenAI-family wire
+    # (OpenAI, Azure, OpenAI-compatible, OpenRouter), where the header is the protocol's
+    # convention and Experiential's own gateway replays by it: a request made under a recorded
+    # canonical intent there carries a key derived from that intent, so a resend after an
+    # ambiguous failure reuses it. The Anthropic Messages and Gemini protocols define no
+    # idempotency header; their per-call key is a fresh identity no endpoint deduplicates, and
+    # an ambiguous outcome there is resolved only by never redrawing it.
+    supports_idempotency_key: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -554,9 +584,10 @@ class ProviderHttpClient(abc.ABC):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        reasoning_effort: ReasoningEffort | None = None,
     ) -> None:
         """Create a client with a single explicit endpoint and credential.
 
@@ -567,7 +598,10 @@ class ProviderHttpClient(abc.ABC):
             transport: Optional deterministic transport used by tests.
             retry_policy: Bounded same-endpoint retry policy.
             timeout_seconds: Per-attempt timeout floor. Completion calls scale above it from the
-                requested maximum output tokens, while non-completion routes use it exactly.
+                request's size, output budget and reasoning effort, while non-completion routes
+                use it exactly.
+            reasoning_effort: Catalog-pinned effort sent when a request names none, or ``None``
+                to leave the provider default.
         """
         if not api_key:
             raise ValueError(f"{type(self).__name__} requires a non-empty API key")
@@ -579,6 +613,26 @@ class ProviderHttpClient(abc.ABC):
         self._transport = as_async_transport(transport)
         self._retry_policy = retry_policy
         self._timeout_seconds = timeout_seconds
+        self._reasoning_effort = reasoning_effort
+
+    def _completion_timeout_seconds(self, request: ModelRequest) -> float:
+        """Per-attempt completion timeout for ``request`` under this client's effective effort."""
+        return request_timeout_seconds(
+            self._timeout_seconds, request, default_reasoning_effort=self._reasoning_effort
+        )
+
+    def _completion_deadline_seconds(self, request: ModelRequest) -> float:
+        """Request-wide deadline that leaves every allowed attempt its whole completion timeout.
+
+        Args:
+            request: The complete typed request whose size, output budget and effort apply.
+
+        Returns:
+            The bounded deadline in seconds, retries and their waits included.
+        """
+        return completion_deadline_seconds(
+            self._completion_timeout_seconds(request), self._retry_policy
+        )
 
     def complete(self, request: ModelRequest) -> ModelResponse:
         """Complete one non-streaming request through the provider's completion route.
@@ -586,8 +640,8 @@ class ProviderHttpClient(abc.ABC):
         A completed response that decodes to no usable output, such as a reasoning model
         spending its whole output budget without visible text, is dispatched again under the
         client's bounded retry policy before the last error surfaces to the caller. The request's
-        output budget scales both the default request deadline and each transport-attempt ceiling,
-        while an injected request-wide deadline remains authoritative.
+        size, output budget and reasoning effort scale each transport-attempt ceiling, and the
+        default request deadline leaves every allowed attempt that whole ceiling.
 
         Args:
             request: Visible messages, tool schemas, and sampling controls to send.
@@ -595,11 +649,10 @@ class ProviderHttpClient(abc.ABC):
         Returns:
             The typed non-streaming model response with observed request economics.
         """
-        completion_timeout = completion_timeout_seconds(
-            self._timeout_seconds,
-            request.maximum_output_tokens,
+        return _run_sync(
+            self.complete_async(request),
+            timeout_seconds=self._completion_deadline_seconds(request),
         )
-        return _run_sync(self.complete_async(request), timeout_seconds=completion_timeout)
 
     async def complete_async(
         self,
@@ -612,6 +665,8 @@ class ProviderHttpClient(abc.ABC):
 
         Transport failures and completed empty-output responses share one retry policy instead of
         multiplying nested retry counts. The same idempotency identity is sent on every safe retry.
+        Without an injected deadline, every attempt the retry policy allows gets its whole
+        request-derived timeout instead of the remainder of a single attempt's allowance.
 
         Args:
             request: Visible messages, tool schemas, and sampling controls to send.
@@ -621,11 +676,10 @@ class ProviderHttpClient(abc.ABC):
         Returns:
             The typed completed response with observed request economics.
         """
-        completion_timeout = completion_timeout_seconds(
-            self._timeout_seconds,
-            request.maximum_output_tokens,
+        completion_timeout = self._completion_timeout_seconds(request)
+        request_deadline = deadline or RequestDeadline.after(
+            completion_deadline_seconds(completion_timeout, self._retry_policy)
         )
-        request_deadline = deadline or RequestDeadline.after(completion_timeout)
         payload = self._build_request(request)
         path = self._request_path(self._completion_path())
         url = f"{self._base_url}/{path}"
@@ -634,7 +688,9 @@ class ProviderHttpClient(abc.ABC):
             for name, value in self._headers().items()
             if name.lower() != "idempotency-key"
         }
-        request_headers["Idempotency-Key"] = idempotency_key or f"exp-{uuid4().hex}"
+        request_headers["Idempotency-Key"] = (
+            idempotency_key or self._intent_idempotency_key(url, payload) or f"exp-{uuid4().hex}"
+        )
 
         attempts = 0
         unbilled_attempts = 0
@@ -656,21 +712,13 @@ class ProviderHttpClient(abc.ABC):
                 raise
             if not 200 <= response.status_code < 300:
                 unbilled_attempts += int(response.known_unbilled)
-                error = response.body.get("error")
-                if (
-                    idempotency_key is None
-                    and response.status_code == 409
-                    and isinstance(error, dict)
-                    and error.get("code") == "idempotency_replay_unavailable"
-                ):
-                    # The gateway confirms this completed operation cannot be replayed. A new
-                    # client-owned attempt gets a new key and remains inside the retry allowance.
-                    request_headers["Idempotency-Key"] = f"exp-{uuid4().hex}"
                 raise ProviderTransportError(
                     f"provider returned HTTP {response.status_code}",
                     status_code=response.status_code,
                     retry_after_seconds=response.retry_after_seconds,
                     known_unbilled=response.known_unbilled,
+                    error_code=public_error_code(response.body),
+                    request_sha256=sha256_json(payload),
                 )
             try:
                 return self._parse_response(
@@ -683,8 +731,12 @@ class ProviderHttpClient(abc.ABC):
                 raise ProviderTruncatedResponseError(
                     str(error), response_body=deepcopy(response.body)
                 ) from error
-            except ProviderRetryableResponseError:
-                if idempotency_key is None:
+            except ProviderRetryableResponseError as error:
+                if error.hit_length_limit:
+                    # A definite allowance stop is one returned model outcome, not QoS.
+                    # Keep its body for durable rejection without inventing an assistant action.
+                    error.response_body = deepcopy(response.body)
+                elif idempotency_key is None:
                     # Replaying a cached, completed empty response cannot produce usable output.
                     request_headers["Idempotency-Key"] = f"exp-{uuid4().hex}"
                 raise
@@ -694,7 +746,9 @@ class ProviderHttpClient(abc.ABC):
             policy=self._retry_policy,
             deadline=request_deadline,
             attempt_timeout_seconds=completion_timeout,
-            classify=_classify_complete_retry,
+            classify=_classify_complete_retry
+            if self.supports_idempotency_key
+            else _classify_unrepeatable_complete_retry,
         )
         return result.model_copy(
             update={
@@ -715,6 +769,10 @@ class ProviderHttpClient(abc.ABC):
                 implementation, so the gateway cannot serve its routes.
         """
         raise ProviderCapabilityError(capability="native_data_plane")
+
+    def _intent_idempotency_key(self, url: str, payload: JsonObject) -> str | None:
+        """Return the current intent's stable key on a wire that defines the header, else None."""
+        return intent_idempotency_key(url, payload) if self.supports_idempotency_key else None
 
     def _headers(self) -> dict[str, str]:
         """Build the authenticated JSON headers sent with every request."""
@@ -751,15 +809,19 @@ class ProviderHttpClient(abc.ABC):
             The first successful decoded provider body.
         """
         request_deadline = deadline or RequestDeadline.after(self._timeout_seconds)
+        url = f"{self._base_url}/{self._request_path(path)}"
         return await post_json_async(
             self._transport,
-            f"{self._base_url}/{self._request_path(path)}",
+            url,
             headers=self._headers(),
             payload=payload,
             deadline=request_deadline,
             retry_policy=self._retry_policy,
-            idempotency_key=idempotency_key,
+            idempotency_key=idempotency_key or self._intent_idempotency_key(url, payload),
             attempt_timeout_seconds=self._timeout_seconds,
+            classify=classify_retry
+            if self.supports_idempotency_key
+            else classify_unrepeatable_retry,
         )
 
     def _request_path(self, path: str) -> str:
@@ -796,8 +858,30 @@ def _classify_complete_retry(exception: Exception) -> RetryClassification:
         A stable retry decision and concise reason.
     """
     if isinstance(exception, ProviderRetryableResponseError):
+        if exception.hit_length_limit:
+            return RetryClassification(retryable=False, reason="output_budget_exhausted")
         return RetryClassification(retryable=True, reason="empty_completed_output")
     return classify_retry(exception)
+
+
+def _classify_unrepeatable_complete_retry(exception: Exception) -> RetryClassification:
+    """Classify failures on a wire without an idempotency contract.
+
+    An empty output without a length stop may be retried. A known output-allowance stop is
+    terminal; any unproven transport or HTTP failure may have executed and is never resent
+    (see `classify_unrepeatable_retry`).
+
+    Args:
+        exception: Error raised by one post-and-parse attempt.
+
+    Returns:
+        A stable retry decision and concise reason.
+    """
+    if isinstance(exception, ProviderRetryableResponseError):
+        if exception.hit_length_limit:
+            return RetryClassification(retryable=False, reason="output_budget_exhausted")
+        return RetryClassification(retryable=True, reason="empty_completed_output")
+    return classify_unrepeatable_retry(exception)
 
 
 def _run_sync[ResultT](

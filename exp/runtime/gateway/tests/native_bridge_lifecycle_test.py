@@ -166,7 +166,13 @@ def test_provider_listen_queue_accepts_the_whole_client_burst() -> None:
 
 @dataclass(frozen=True)
 class _ServingEngine:
-    """One live native serving subprocess and its access facts."""
+    """One live native serving subprocess and its access facts.
+
+    Attributes:
+        port: Local listener port assigned to the fixture.
+        raw_key: One-time key material to deliver to the authorized caller.
+        pid: Process ID of the serving worker.
+    """
 
     port: int
     raw_key: str

@@ -42,6 +42,7 @@ pub(super) fn config() -> Configuration {
         capture_hidden_reasoning: true,
         capture_logprobs: false,
         spill: None,
+        checkpoint_failure: CheckpointFailure::Fail,
     }
 }
 
@@ -206,6 +207,54 @@ fn hosted_checkpoint_is_queued_before_terminal_and_shares_effective_input() {
 }
 
 #[test]
+fn checkpoint_failure_defaults_to_fail_and_parses_discard() {
+    let mut document = serde_json::to_value(json!({
+        "delivery": {"maximum_records": 8, "maximum_bytes": 65536, "maximum_record_bytes": 8192},
+        "maximum_pending_records": 4,
+        "maximum_pending_bytes": 65536,
+        "maximum_request_bytes": 4096,
+        "maximum_response_bytes": 4096,
+        "ttl_seconds": 30,
+        "settlement_required": true
+    }))
+    .unwrap();
+    let parsed: Configuration = serde_json::from_value(document.clone()).unwrap();
+    assert_eq!(parsed.checkpoint_failure, CheckpointFailure::Fail);
+    document["checkpoint_failure"] = json!("discard");
+    let parsed: Configuration = serde_json::from_value(document.clone()).unwrap();
+    assert_eq!(parsed.checkpoint_failure, CheckpointFailure::Discard);
+    document["checkpoint_failure"] = json!("retry");
+    assert!(serde_json::from_value::<Configuration>(document).is_err());
+}
+
+#[test]
+fn a_discarded_checkpoint_releases_its_entry_and_retains_nothing() {
+    let mut configuration = config();
+    configuration.checkpoint_failure = CheckpointFailure::Discard;
+    let (collector, receiver) = collector(configuration);
+    assert!(collector.begin(request("discarded")));
+    assert!(collector.begin(request("kept")));
+    collector.discard_checkpoint("discarded");
+    assert_eq!(collector.checkpoint_discarded(), 1);
+    {
+        let pending = collector.pending.lock().unwrap();
+        assert!(!pending.entries.contains_key("discarded"));
+        assert!(pending.entries.contains_key("kept"));
+    }
+    // Later output, settlement and a second checkpoint find nothing to retain.
+    assert!(!collector.finish("discarded", Some(response()), None));
+    collector.settle("discarded", true, true);
+    assert!(collector.checkpoint("discarded"));
+    // The admission slot is released: the pending budget admits new captures.
+    assert!(collector.begin(request("after-1")));
+    assert!(collector.begin(request("after-2")));
+    collector.settle("kept", false, false);
+    collector.settle("after-1", false, false);
+    collector.settle("after-2", false, false);
+    assert!(drain(&collector, receiver).is_empty());
+}
+
+#[test]
 fn unregistered_and_local_requests_do_not_pretend_to_checkpoint() {
     let (hosted, receiver) = collector(config());
     assert!(hosted.checkpoint("capture-off"));
@@ -302,14 +351,13 @@ fn structured_response_size_is_enforced_at_collector_boundary() {
 fn idle_maintenance_expires_pending_content_without_another_request() {
     let (collector, receiver) = collector(config());
     assert!(collector.begin(request("request")));
-    collector
-        .pending
-        .lock()
-        .unwrap()
-        .entries
-        .get_mut("request")
-        .unwrap()
-        .expires = Instant::now();
+    {
+        let mut pending = collector.pending.lock().unwrap();
+        let now = Instant::now();
+        pending.entries.get_mut("request").unwrap().expires = now;
+        // Expiry only ever moves later outside tests; an earlier one lowers the bound.
+        pending.lower_expiry(now);
+    }
     let until = Instant::now() + Duration::from_secs(3);
     while !collector.pending.lock().unwrap().entries.is_empty() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
@@ -801,3 +849,32 @@ fn stalled_handoffs_remain_inside_admission_count_and_byte_limits() {
 
 #[path = "checkpoint_test.rs"]
 mod checkpoints;
+
+#[path = "collector_rejection_test.rs"]
+mod rejections;
+
+#[test]
+fn an_entry_past_its_ttl_is_swept_by_the_next_begin_and_the_bound_follows() {
+    let mut configuration = config();
+    configuration.ttl_seconds = 1;
+    let (collector, _receiver) = collector(configuration);
+    assert!(collector.begin(request("old")));
+    let first_bound = collector.pending.lock().unwrap().next_expiry;
+    assert!(first_bound.is_some());
+    // Before the bound nothing is walked; the entry stays.
+    assert!(collector.begin(request("young")));
+    assert!(collector
+        .pending
+        .lock()
+        .unwrap()
+        .entries
+        .contains_key("old"));
+    std::thread::sleep(Duration::from_millis(1_100));
+    assert!(collector.begin(request("newest")));
+    let pending = collector.pending.lock().unwrap();
+    assert!(!pending.entries.contains_key("old"));
+    assert!(!pending.entries.contains_key("young"));
+    assert!(pending.entries.contains_key("newest"));
+    // The bound is recomputed from what is left, never later than its earliest expiry.
+    assert_eq!(pending.next_expiry, Some(pending.entries["newest"].expires));
+}

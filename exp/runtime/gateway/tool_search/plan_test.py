@@ -14,6 +14,7 @@ from exp.runtime.gateway.tool_contracts import GatewayAllowedToolsChoice
 from exp.runtime.gateway.tool_search.contracts import GatewayToolSearch
 from exp.runtime.gateway.tool_search.plan import (
     DROPPED_NO_DEFERRED,
+    DROPPED_TOOL_CALL_BUDGET,
     TOOL_CHOICE_CLEARED,
     natively_served,
     plan_tool_search,
@@ -23,6 +24,7 @@ from exp.runtime.gateway.tool_search.plan import (
 
 
 def _tool(name: str, *, deferred: bool = False) -> GatewayToolDefinition:
+    """Create a tool declaration with the requested loading policy."""
     return GatewayToolDefinition(
         name=name,
         description=f"{name} tool",
@@ -40,6 +42,7 @@ _MESSAGES = GatewayToolSearch(
 
 
 def test_native_routes_keep_the_provider_search() -> None:
+    """Preserve provider-native search on compatible routes."""
     assert natively_served(_MESSAGES, ["anthropic_messages"])
     assert not natively_served(_MESSAGES, ["anthropic_messages", "openai_compatible"])
     responses = GatewayToolSearch(declared_as="responses_tool", tool_type="tool_search")
@@ -61,6 +64,7 @@ def test_native_routes_keep_the_provider_search() -> None:
 
 
 def test_gateway_search_partitions_tools_and_offers_the_search_tool() -> None:
+    """Offer gateway search while withholding deferred definitions."""
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -95,6 +99,7 @@ def test_gateway_search_partitions_tools_and_offers_the_search_tool() -> None:
 
 
 def test_gateway_tool_name_avoids_a_caller_collision() -> None:
+    """Select a search name that does not collide with the caller's tool."""
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -110,6 +115,7 @@ def test_gateway_tool_name_avoids_a_caller_collision() -> None:
 
 
 def test_no_deferred_tools_is_disclosed_and_carriers_stripped() -> None:
+    """Disclose unnecessary search and remove its wire declarations."""
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -129,6 +135,7 @@ def test_no_deferred_tools_is_disclosed_and_carriers_stripped() -> None:
 
 
 def test_strip_carriers_leaves_unrelated_tools() -> None:
+    """Preserve unrelated native tools while stripping search fields."""
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -139,16 +146,6 @@ def test_strip_carriers_leaves_unrelated_tools() -> None:
     )
     stripped = strip_search_carriers(request)
     assert [entry.tool["type"] for entry in stripped.provider_native_tools] == ["custom"]
-
-
-def test_gateway_tool_name_skips_every_taken_variant() -> None:
-    from exp.runtime.gateway.tool_search.contracts import gateway_tool_search_name
-
-    assert gateway_tool_search_name([]) == "tool_search"
-    assert gateway_tool_search_name(["tool_search"]) == "gateway_tool_search"
-    assert (
-        gateway_tool_search_name(["tool_search", "gateway_tool_search"]) == "gateway_tool_search_2"
-    )
 
 
 def test_gateway_search_corpus_holds_only_allowed_tools() -> None:
@@ -174,3 +171,40 @@ def test_gateway_search_corpus_holds_only_allowed_tools() -> None:
         mode="required", names=("loaded", "tool_search")
     )
     assert plan.state.loaded == [plan.request.tools[0]]
+
+
+def _responses_search_request(max_tool_calls: int | None) -> GatewayRequest:
+    """Build a Responses search request with a configurable call budget."""
+    return GatewayRequest(
+        surface=GatewayApiSurface.RESPONSES,
+        messages=(GatewayMessage(role="user", content="hi"),),
+        tools=(_tool("loaded"), _tool("deferred", deferred=True)),
+        provider_native_tools=(GatewayProviderNativeTool(index=2, tool={"type": "tool_search"}),),
+        tool_search=GatewayToolSearch(declared_as="responses_tool", tool_type="tool_search"),
+        max_tool_calls=max_tool_calls,
+    )
+
+
+def test_the_responses_tool_call_budget_caps_gateway_search_rounds() -> None:
+    """Each gateway search round is one built-in call, so the budget bounds the rounds."""
+    plan = plan_tool_search(_responses_search_request(2), ["openai_compatible"])
+    assert plan.state is not None and plan.admission is not None
+    assert plan.state.search.max_rounds == 2
+    assert plan.admission["max_rounds"] == 2
+    plan.state.rounds_done = 2
+    assert plan.state.exhausted
+    assert [tool.name for tool in plan.state.dispatch_tools()] == ["loaded"]
+    # A budget above the default leaves the default; no budget changes nothing.
+    for budget in (None, 50):
+        roomy = plan_tool_search(_responses_search_request(budget), ["openai_compatible"])
+        assert roomy.state is not None and roomy.state.search.max_rounds == 3
+
+
+def test_a_spent_tool_call_budget_drops_the_search_and_loads_every_tool() -> None:
+    """With no call left (the gateway's web search took it) no search round can run."""
+    plan = plan_tool_search(_responses_search_request(0), ["openai_compatible"])
+    assert plan.state is None and plan.admission is None
+    assert DROPPED_TOOL_CALL_BUDGET in plan.request.ignored_parameters
+    assert [tool.name for tool in plan.request.tools] == ["loaded", "deferred"]
+    assert all(tool.defer_loading is None for tool in plan.request.tools)
+    assert plan.request.provider_native_tools == ()

@@ -13,10 +13,10 @@ from exp.common.models import (
     ModelRequest,
     ModelResponse,
     ModelSnapshot,
+    ReasoningEffort,
     ToolCall,
     Usage,
 )
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
@@ -37,9 +37,12 @@ from exp.runtime.models.providers.gemini_requests import (
     gemini_model_path,
 )
 from exp.runtime.models.providers.openai_compatible import normalize_embedding_vector
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_DECISIONS_PATH = "decisions"
+"""The Google Decisions API route below the Gemini API base URL (gemini-decision-1 only)."""
 
 
 def gemini_generate_response(
@@ -111,7 +114,7 @@ class GeminiClient(ProviderHttpClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str = GEMINI_BASE_URL,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,
@@ -121,7 +124,7 @@ class GeminiClient(ProviderHttpClient):
         supports_frequency_penalty: bool = False,
         supports_presence_penalty: bool = False,
         supports_reasoning: bool = False,
-        reasoning_effort: str | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
     ) -> None:
         """Create a Gemini client with explicit generation capability gates."""
         super().__init__(
@@ -131,6 +134,7 @@ class GeminiClient(ProviderHttpClient):
             transport=transport,
             retry_policy=retry_policy,
             timeout_seconds=timeout_seconds,
+            reasoning_effort=reasoning_effort,
         )
         self._supports_temperature = supports_temperature
         self._supports_top_p = supports_top_p
@@ -139,7 +143,6 @@ class GeminiClient(ProviderHttpClient):
         self._supports_frequency_penalty = supports_frequency_penalty
         self._supports_presence_penalty = supports_presence_penalty
         self._supports_reasoning = supports_reasoning
-        self._reasoning_effort = reasoning_effort
 
     def _headers(self) -> dict[str, str]:
         """Build native Gemini headers using the goog API key scheme."""
@@ -152,6 +155,7 @@ class GeminiClient(ProviderHttpClient):
             dialect="gemini_generate_content",
             url=f"{self._base_url}/models/{model_id}:streamGenerateContent?alt=sse",
             videos_url=f"{self._base_url}/models/{model_id}:predictLongRunning",
+            google_decisions_url=f"{self._base_url}/{GEMINI_DECISIONS_PATH}",
             headers=self._headers(),
             model_id=self._model.model_id,
             timeout_seconds=self._timeout_seconds,

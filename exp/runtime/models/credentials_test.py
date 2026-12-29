@@ -404,6 +404,7 @@ def test_bedrock_stored_credentials_never_cross_auth_modes(
     store = ProviderAuthStore(tmp_path / "auth.json")
 
     def connection(mode: str) -> ConnectionConfig:
+        """Create the requested Bedrock credential mode."""
         if mode == "api_key":
             return ConnectionConfig(
                 provider="bedrock",

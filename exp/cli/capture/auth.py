@@ -23,7 +23,13 @@ from exp.runtime.models.credentials import lookup_connection_credential
 
 @dataclass(frozen=True)
 class CaptureCredentials:
-    """Endpoint-bound login material, with the key excluded from representations."""
+    """Endpoint-bound login material, with the key excluded from representations.
+
+    Attributes:
+        api_url: API endpoint for capture uploads.
+        web_url: Web origin used to complete sign-in.
+        api_key: Secret supplied for authentication, never for display.
+    """
 
     api_url: str
     web_url: str

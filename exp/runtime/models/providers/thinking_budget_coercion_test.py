@@ -55,8 +55,11 @@ def _messages(budget: int) -> GatewayRequest:
 def test_a_numeric_budget_serves_at_the_nearest_route_tier(
     budget: int, tier: ReasoningEffort
 ) -> None:
-    """qwen3.8-flash-next-uncensored refused every budget by name (27 in two
-    hours, production 2026-10-19); the budget now snaps onto the ladder."""
+    """Choose the supported effort closest to the numeric budget.
+
+    qwen3.8-flash-next-uncensored refused every budget by name (27 in two
+    hours, production 2026-10-19); the budget now snaps onto the ladder.
+    """
     profiles = (_effort_lane(("low", "medium", "high")),)
     request = _messages(budget)
     assert not _serves(profiles, request)

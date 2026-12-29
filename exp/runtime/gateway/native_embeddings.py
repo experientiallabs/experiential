@@ -46,13 +46,15 @@ from exp.runtime.gateway.native_components import NativeGatewayComponents, SyncW
 from exp.runtime.gateway.native_dead_rungs import UNAVAILABLE_AT_ADMISSION
 from exp.runtime.gateway.native_decode import NativeDecodeError, decode_native_embeddings_body
 from exp.runtime.gateway.native_execution import (
-    MAXIMUM_SAME_DEPLOYMENT_ATTEMPTS,
-    MAXIMUM_TOTAL_ATTEMPTS,
     InflightRequest,
     NativeDialectUnavailableError,
     deployment_wire_entry,
     dispatchable_route_profiles,
     select_route_deployments,
+)
+from exp.runtime.gateway.native_retry import (
+    MAXIMUM_SAME_DEPLOYMENT_ATTEMPTS,
+    MAXIMUM_TOTAL_ATTEMPTS,
 )
 from exp.runtime.gateway.native_settlement import gateway_updating_failure
 from exp.runtime.gateway.routing import GatewayRoutingError
@@ -70,7 +72,9 @@ class _EmbeddingsPlane(Protocol):
     _request_timeout_seconds: float
     _guardrails: GuardrailEngine | None
 
-    def _escalate_accepted(self, authorization: AuthorizationSnapshot, reason: str) -> str: ...
+    def _escalate_accepted(self, authorization: AuthorizationSnapshot, reason: str) -> str:
+        """Escalate a request that was accepted but cannot be dispatched."""
+        ...
 
 
 def not_an_embeddings_model_error(alias: str) -> OpenAIProtocolError:
@@ -150,7 +154,7 @@ class NativeEmbeddingsMixin:
             )
             authorization = authorize_serving_model_chains(self._components, authorization)
             authorization = with_client_identity(authorization, data)  # reporting-only app facts
-            self._accounting.require_clear()
+            self._accounting.require_clear(authorization.organization_id)
         except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
             raise authority_error(exc) from exc
         require_unguarded_surface(self._guardrails, authorization, "embeddings")

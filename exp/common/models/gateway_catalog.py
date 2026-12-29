@@ -81,7 +81,25 @@ closed instead of being served unverified.
 
 
 class ExactModelDeployment(ContractModel):
-    """One callable catalog model with explicit provider and exact-model identity."""
+    """One callable catalog model with explicit provider and exact-model identity.
+
+    Attributes:
+        deployment_id: Identifier of a concrete serving deployment.
+        source_alias: Catalog alias from which this deployment was derived.
+        exact_model_id: Exact model identity shared by equivalent deployments.
+        connection: Name of the provider connection.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        provider_model: Model name sent to the upstream endpoint. Minimum length 1, maximum length
+            2048.
+        revision: Provider revision recorded for this model, if available. Maximum length 256.
+        billing_source: Party responsible for the provider charge. Defaults to
+            BillingSource.CUSTOMER_MANAGED.
+        connection_sha256: Digest of the connection configuration.
+        capabilities_sha256: Frozen identity of the model capability contract.
+        capabilities: Declared features and limits for this model.
+        gateway: Serving configuration for this model.
+    """
 
     deployment_id: DeploymentId
     source_alias: ModelAlias
@@ -109,7 +127,19 @@ class ExactModelDeployment(ContractModel):
 
 
 class ExactModelPool(ContractModel):
-    """An ordered set of deployments certified as one exact logical model."""
+    """An ordered set of deployments certified as one exact logical model.
+
+    Attributes:
+        pool_id: Identifier of the exact-model pool.
+        exact_model_id: Exact model identity shared by equivalent deployments.
+        deployment_ids: Deployment identifiers in dispatch order. Minimum length 1.
+        equivalence: Evidence certifying that the deployments are interchangeable.
+        failover_mode: Policy for advancing to another deployment after failure. Defaults to
+            'maximize_availability'.
+        throttle_cache_threshold: Cache-hit fraction at which a throttle preserves affinity. At
+            least 0, at most 1.
+        throttle_redial: Bounded schedule for retrying a throttled deployment.
+    """
 
     pool_id: ExactModelPoolId
     exact_model_id: ExactModelId
@@ -151,6 +181,10 @@ class NormalizedGatewayCatalog(ContractModel):
 
     Attributes:
         model_chains: Validated ordered canonical-model chains; empty for plain catalogs.
+        schema_version: Version of the serialized record format. At least 1. Defaults to
+            SNAPSHOT_SCHEMA_VERSION.
+        deployments: Serving deployments included in this snapshot. Empty by default.
+        pools: Groups of deployments serving the same exact model. Empty by default.
     """
 
     schema_version: int = Field(default=SNAPSHOT_SCHEMA_VERSION, ge=1)
@@ -267,7 +301,7 @@ def normalize_gateway_catalog(catalog: ModelCatalog) -> NormalizedGatewayCatalog
 
     Unclaimed eligible aliases remain singleton pools. Multi-deployment pools exist only when the
     authored catalog names their exact ordered aliases and carries operator equivalence evidence.
-    Tinker and SFT sampling handles remain excluded from gateway deployment normalization.
+    Unsupported upstreams are excluded from the serving catalog.
 
     Args:
         catalog: Validated authored provider and model catalog.
@@ -278,7 +312,7 @@ def normalize_gateway_catalog(catalog: ModelCatalog) -> NormalizedGatewayCatalog
     deployments: list[ExactModelDeployment] = []
     for alias, record in sorted(catalog.models.items()):
         connection = catalog.connections[record.connection]
-        if connection.provider in GATEWAY_EXCLUDED_PROVIDERS or record.sft_provenance is not None:
+        if connection.provider in GATEWAY_EXCLUDED_PROVIDERS:
             continue
         capabilities_sha256 = _capability_declaration_sha256(record.capabilities)
         exact_model_id = (

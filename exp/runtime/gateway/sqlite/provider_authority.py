@@ -16,7 +16,13 @@ class ProviderAuthorityError(ValueError):
 
 
 class ProviderConnectionBinding(ContractModel):
-    """One alias-revision binding to an exact provider connection revision."""
+    """One alias-revision binding to an exact provider connection revision.
+
+    Attributes:
+        connection_id: Stable identifier of the provider connection.
+        connection_revision_id: Revision of the frozen provider connection.
+        connection_sha256: Digest of the connection configuration.
+    """
 
     connection_id: str
     connection_revision_id: str
@@ -24,7 +30,13 @@ class ProviderConnectionBinding(ContractModel):
 
 
 class ProviderConnectionMutation(ContractModel):
-    """One provider connection revision staged inside an alias activation transaction."""
+    """One provider connection revision staged inside an alias activation transaction.
+
+    Attributes:
+        connection_id: Stable identifier of the provider connection.
+        revision_id: Identifier of the selected immutable revision.
+        config: Connection configuration without resolved credentials.
+    """
 
     connection_id: str
     revision_id: str
@@ -32,7 +44,16 @@ class ProviderConnectionMutation(ContractModel):
 
 
 class ProviderConnectionAuthority(ContractModel):
-    """One active or revision-pinned secret-free provider connection."""
+    """One active or revision-pinned secret-free provider connection.
+
+    Attributes:
+        connection_id: Stable identifier of the provider connection.
+        revision_id: Identifier of the selected immutable revision.
+        revision_number: Monotonic revision number within this resource.
+        connection_sha256: Digest of the connection configuration.
+        config: Connection configuration without resolved credentials.
+        active: Whether the resource is available for use. Defaults to True.
+    """
 
     connection_id: str
     revision_id: str

@@ -8,10 +8,12 @@ from exp.runtime.openai_protocol.reasoning_estimate import ReasoningEstimate
 
 
 def _usage(output: int, reasoning: int | None = None) -> GatewayUsage:
+    """Build usage evidence with controlled output and reasoning counts."""
     return GatewayUsage(input_tokens=48, output_tokens=output, reasoning_tokens=reasoning)
 
 
 def _events(*items: tuple[GatewayEventKind, dict[str, object]]) -> tuple[GatewayEvent, ...]:
+    """Construct an ordered stream of typed gateway events."""
     return tuple(
         GatewayEvent.model_validate({"kind": kind, "sequence_number": index, **fields})
         for index, (kind, fields) in enumerate(items)
@@ -19,6 +21,7 @@ def _events(*items: tuple[GatewayEventKind, dict[str, object]]) -> tuple[Gateway
 
 
 def _thinking_then(answer: str) -> tuple[GatewayEvent, ...]:
+    """Prefix the supplied stream with a thinking delta."""
     return _events(
         (
             GatewayEventKind.THINKING_DELTA,

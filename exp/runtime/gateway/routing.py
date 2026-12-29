@@ -49,10 +49,10 @@ from exp.runtime.gateway.tag_router import (
     TagRulesSelector,
 )
 from exp.runtime.models import RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded, RequestDeadline
 from exp.runtime.openai_protocol.model_adapter import model_request as gateway_model_request
 from exp.runtime.router.runtime import DecisionSink, RouterRuntime
 from exp.runtime.router.runtime import _PreparedSelection as PreparedSelection  # noqa: PLC2701
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, RequestDeadline
 
 type ProjectSelector = RouterRuntime | TagRulesSelector
 """The runtime that chooses a project alias's candidate: learned kNN or tag rules."""
@@ -132,6 +132,22 @@ class GatewayRoute(ContractModel):
             outcome is the ``lane_saturated`` 429, so the retry lands on the warm rung instead
             of a cold one recomputing the whole prefix. Failures on the rung follow the pool's
             failover rules unchanged, and a soft or default bound keeps the historical spill.
+        caller_narrowing: Public spellings of the caller's routing controls that removed at
+            least one rung from this route (``provider.only``, ``provider.ignore``, the two
+            ``allow_fallbacks: false`` forms), default empty. A refusal names only these, so
+            it never advises removing a control that excluded nothing.
+        snapshot: Immutable snapshot selected for this operation.
+        deployment: Concrete deployment chosen for dispatch.
+        fallback_deployments: Remaining deployments in their dispatch order. Empty by default.
+        route_reason: Reason for choosing the current route.
+        fallback_reason: Reason for selecting a fallback deployment, if applicable.
+        reasoning_pinned_deployment_id: The deployment whose credential sealed the request's active
+            reasoning. ``None`` on every route without gateway-sealed reasoning. When set, that
+            rung alone can replay the unsealed reasoning; every other rung is a failover fallback
+            that ``requires_reasoning_strip`` and is recorded under
+            ``REASONING_CONTINUATION_FAILOVER_ROUTE_REASON``. Sealed blocks never reach another
+            provider's payload: the strip removes them before the fallback payload is built, and
+            the payload builders still reject a foreign block.
     """
 
     snapshot: ExecutionSnapshot
@@ -142,16 +158,8 @@ class GatewayRoute(ContractModel):
     switch_outcome: SwitchOutcome | None = None
     resolved_route_id: RequestedRouteId | None = None
     reasoning_pinned_deployment_id: str | None = None
-    """The deployment whose credential sealed the request's active reasoning.
-
-    ``None`` on every route without gateway-sealed reasoning. When set, that
-    rung alone can replay the unsealed reasoning; every other rung is a failover
-    fallback that ``requires_reasoning_strip`` and is recorded under
-    ``REASONING_CONTINUATION_FAILOVER_ROUTE_REASON``. Sealed blocks never reach
-    another provider's payload: the strip removes them before the fallback
-    payload is built, and the payload builders still reject a foreign block.
-    """
     cache_placed_deployment_id: str | None = None
+    caller_narrowing: tuple[str, ...] = ()
 
     @property
     def deployments(self) -> tuple[ExactModelDeployment, ...]:
@@ -385,8 +393,7 @@ class CatalogRouteResolver:
             pool=pool,
             route_reason=selection.route_reason,
             fallback_reason=selection.fallback_reason,
-            switch_outcome=selection.switch_outcome,
-        )
+        ).model_copy(update={"switch_outcome": selection.switch_outcome})
 
     def requires_model_chain_authority(self, authorization: AuthorizationSnapshot) -> bool:
         """Classify the exact selected root, not unrelated models in the shared catalog."""
@@ -586,7 +593,6 @@ class CatalogRouteResolver:
         pool: ExactModelPool,
         route_reason: str,
         fallback_reason: str | None,
-        switch_outcome: SwitchOutcome | None = None,
     ) -> GatewayRoute:
         """Build one ordered execution route from a certified exact-model pool."""
         try:
@@ -610,13 +616,20 @@ class CatalogRouteResolver:
             fallback_deployments=tuple(deployments[1:]),
             route_reason=route_reason,
             fallback_reason=fallback_reason,
-            switch_outcome=switch_outcome,
         )
 
 
 @dataclass(frozen=True)
 class _QueuedSelection:
-    """One submitted selection waiting for a daemon worker to pick it up."""
+    """One submitted selection waiting for a daemon worker to pick it up.
+
+    Attributes:
+        future: Result delivered to the caller when selection completes.
+        runtime: Runtime that owns model selection.
+        model_request: Provider-neutral input to the selected model.
+        episode_id: Stable episode identity for retaining a selection.
+        deadline: Absolute deadline for the selection.
+    """
 
     future: Future[PreparedSelection]
     runtime: RouterRuntime

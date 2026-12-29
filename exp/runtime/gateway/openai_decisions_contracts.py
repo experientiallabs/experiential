@@ -224,8 +224,7 @@ class OpenAIDecisionRequest(DecisionRequest):
         state: Always ``None``; the SystemOne field this wire does not carry.
         input: Text, or up to 256 user messages with at most 128 image parts.
         questions: One through 32 questions; named ones carry unique names.
-        safety_identifier: Optional opaque end-user identifier forwarded to
-            the provider, at most 128 characters.
+        safety_identifier: Optional caller identifier sent to OpenAI, at most 128 characters.
     """
 
     state: JsonValue = None
@@ -280,6 +279,11 @@ class OpenAIDecisionRequest(DecisionRequest):
     def wire(self) -> Literal["openai"]:
         """Name the decisions wire this request speaks."""
         return "openai"
+
+    @property
+    def has_images(self) -> bool:
+        """Whether any message carries an inline image part (this wire has no ``assets``)."""
+        return self._image_count() > 0
 
     @property
     def input_token_reservation(self) -> int:

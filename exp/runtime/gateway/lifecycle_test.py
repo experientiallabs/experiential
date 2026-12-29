@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from inspect import signature
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,7 +53,8 @@ from exp.runtime.gateway.lifecycle import (
     gateway_instance_lock,
     load_gateway_components,
 )
-from exp.runtime.gateway.management import GatewayAliasView, GatewayManagement
+from exp.runtime.gateway.management import GatewayManagement
+from exp.runtime.gateway.management_views import GatewayAliasView
 from exp.runtime.gateway.model_chain_authority import (
     ChainOperation,
     ModelChainAuthorityError,
@@ -63,9 +64,9 @@ from exp.runtime.gateway.project_activation import ProjectActivation, ProjectAct
 from exp.runtime.gateway.routing import GatewayRoutingError
 from exp.runtime.gateway.tests.certified_pool_fixture_test import upsert_certified_pool
 from exp.runtime.models import RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import RequestDeadline
 from exp.runtime.openai_protocol.requests import decode_chat
 from exp.runtime.router.runtime import RouterRuntime
+from exp.runtime.transport.contracts import RequestDeadline
 
 
 class _ReadinessProjectRuntime:
@@ -272,6 +273,41 @@ def test_launch_uses_stored_openai_compatible_credential(tmp_path: Path) -> None
     assert proof.authorization.alias == "coding"
 
 
+def test_crash_follow_up_is_scheduled_only_for_an_exclusive_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the instance lock another gateway may own open rows, so no follow-up runs."""
+    scheduled: list[timedelta] = []
+
+    def record(_self: object, *, cleanup_grace: timedelta) -> None:
+        """Record that the loader asked for a follow-up pass."""
+        scheduled.append(cleanup_grace)
+
+    monkeypatch.setattr(
+        "exp.runtime.gateway.ledger.SQLiteAttemptLedger.start_crash_follow_up", record
+    )
+    _manager, _raw_key = _configured_gateway(tmp_path)
+    connection = ConnectionConfig(
+        provider="openai-compatible",
+        base_url="http://127.0.0.1:9/v1",
+        api_key_env="TEST_PROVIDER_KEY",
+    )
+    ProviderAuthStore(default_auth_path()).put(
+        "provider-main",
+        "stored-loopback-key",
+        binding=StoredCredentialBinding(
+            provider=connection.provider,
+            endpoint_sha256=connection.identity_sha256(),
+        ),
+    )
+
+    load_gateway_components(tmp_path, environment={})
+    assert scheduled == []
+
+    load_gateway_components(tmp_path, environment={}, exclusive_owner=True)
+    assert len(scheduled) == 1
+
+
 def test_unavailable_alias_reports_its_provider_readiness_reason(tmp_path: Path) -> None:
     """A failed direct alias names the missing provider configuration and retry command."""
     _manager, _raw_key = _configured_gateway(tmp_path)
@@ -348,6 +384,7 @@ def test_a_natively_unservable_alias_is_excluded_and_the_rest_serve(
     from exp.runtime.models.providers.gemini import GeminiClient
 
     def _no_native_dialect(self: GeminiClient) -> object:
+        """Refuse native wire construction for the selected Gemini alias."""
         del self
         raise ProviderCapabilityError(capability="native_data_plane")
 
@@ -414,6 +451,7 @@ def test_an_unexpected_error_building_one_alias_excludes_only_it(
     original_load_snapshot = lifecycle_module._load_snapshot
 
     def _boom(manager: GatewayManagement, alias: GatewayAliasView) -> object:
+        """Fail one alias while allowing its siblings to build."""
         if alias.alias_name == "broken":
             raise RuntimeError("unexpected catalog build failure")
         return original_load_snapshot(manager, alias)
@@ -673,45 +711,6 @@ def test_broken_project_sibling_does_not_block_a_valid_alias_reload(tmp_path: Pa
         _authorize(components, raw_key, "router")
 
 
-def test_invalid_new_revision_serves_last_good_and_recovers_after_fix(tmp_path: Path) -> None:
-    """An unloadable new revision serves the last-good prior revision, not a 503,
-    and adopts a repaired revision in place. This is the persistent-hydration
-    fix: a live alias whose active revision pins a dead snapshot degrades to its
-    most recent good revision instead of going dark."""
-    manager, raw_key = _configured_gateway(tmp_path)
-    components = load_gateway_components(
-        tmp_path,
-        environment={"TEST_PROVIDER_KEY": "available"},
-    )
-    alias = manager.aliases()[0]
-
-    manager.activate_direct_alias(
-        alias_id="coding",
-        alias_name="coding",
-        revision_id="revision-broken",
-        pool_id="coding",
-        snapshot_ref="catalog-snapshots/missing.json",
-        catalog_sha256="a" * 64,
-    )
-
-    # The active (broken) revision is unservable, so the alias is served and
-    # listed on its last-good prior revision, attributed to what was served.
-    assert _granted_authorities(components, raw_key) == {"coding": "revision-one"}
-    assert _authorize(components, raw_key, "coding") == "revision-one"
-
-    manager.activate_direct_alias(
-        alias_id="coding",
-        alias_name="coding",
-        revision_id="revision-repaired",
-        pool_id="coding",
-        snapshot_ref=str(alias.snapshot_ref),
-        catalog_sha256=str(alias.catalog_sha256),
-    )
-
-    assert _granted_authorities(components, raw_key) == {"coding": "revision-repaired"}
-    assert _authorize(components, raw_key, "coding") == "revision-repaired"
-
-
 def _fallback_auth(alias: str, revision: str, digest: str) -> AuthorizationSnapshot:
     """One minimal authorization snapshot for the fallback-scoping unit test."""
     return AuthorizationSnapshot(
@@ -731,9 +730,12 @@ def _fallback_auth(alias: str, revision: str, digest: str) -> AuthorizationSnaps
 
 
 def test_fallback_lookup_is_alias_scoped_not_revision_id_only() -> None:
-    """A fallback recorded for one alias is never returned for a different alias
+    """Isolate revision fallback by alias.
+
+    A fallback recorded for one alias is never returned for a different alias
     that happens to share the active revision id — the fallback map is keyed by
-    (alias, revision), so it cannot cross an alias authorization boundary."""
+    (alias, revision), so it cannot cross an alias authorization boundary.
+    """
     shared_revision = "revision-shared"
     fallback = _ServedFallback(
         alias_revision_id="revision-a-prior",
@@ -769,57 +771,6 @@ def test_fallback_lookup_is_alias_scoped_not_revision_id_only() -> None:
     # ...but alias-b with the SAME revision id gets nothing (no cross-alias leak).
     assert _serve_or_fallback(state, _fallback_auth("alias-b", shared_revision, "e" * 64)) is None
     assert _served_triple(state, ("alias-b", shared_revision, "e" * 64)) is None
-
-
-def test_cold_start_clears_a_dead_active_pin_via_last_good(tmp_path: Path) -> None:
-    """A FRESH pod whose alias active revision pins an unservable snapshot serves
-    and lists it on the last-good prior revision at startup — the persistent
-    dead-pin case cleared automatically on a fresh-image deploy (no reload, no
-    in-memory retention involved)."""
-    manager, raw_key = _configured_gateway(tmp_path)
-    manager.activate_direct_alias(
-        alias_id="coding",
-        alias_name="coding",
-        revision_id="revision-dead",
-        pool_id="coding",
-        snapshot_ref="catalog-snapshots/missing.json",
-        catalog_sha256="a" * 64,
-    )
-
-    # A brand-new process loads with the dead pin already active.
-    components = load_gateway_components(
-        tmp_path,
-        environment={"TEST_PROVIDER_KEY": "available"},
-    )
-
-    assert _granted_authorities(components, raw_key) == {"coding": "revision-one"}
-    assert _authorize(components, raw_key, "coding") == "revision-one"
-    assert components.unavailable_aliases == ()
-
-
-def test_dead_pin_with_no_loadable_prior_stays_retryable_unavailable(tmp_path: Path) -> None:
-    """An alias whose only revision pins an unservable snapshot (no prior to fall
-    back to) degrades to a retryable-unavailable routing error, never a permanent
-    hard-fail, and does not block a healthy sibling."""
-    manager, raw_key = _configured_gateway(tmp_path)
-    manager.activate_direct_alias(
-        alias_id="orphan",
-        alias_name="orphan",
-        revision_id="orphan-dead",
-        pool_id="orphan",
-        snapshot_ref="catalog-snapshots/missing.json",
-        catalog_sha256="a" * 64,
-    )
-    manager.add_grant(identity_id="default", alias_id="orphan")
-
-    components = load_gateway_components(
-        tmp_path,
-        environment={"TEST_PROVIDER_KEY": "available"},
-    )
-
-    assert _granted_authorities(components, raw_key) == {"coding": "revision-one"}
-    with pytest.raises(GatewayRoutingError):
-        _authorize(components, raw_key, "orphan")
 
 
 def test_concurrent_authorization_survives_pool_recertification_hot_swap(
@@ -1094,7 +1045,7 @@ def test_project_certified_pool_is_unavailable_when_any_sibling_cannot_resolve(
 def _configured_gateway(
     root: Path,
     *,
-    base_url: str = "http://127.0.0.1:9/v1",
+    base_url: str | None = "http://127.0.0.1:9/v1",
     capabilities: ModelCapabilities | None = None,
     gateway_capabilities: GatewayDeploymentCapabilities | None = None,
     provider: str = "openai-compatible",

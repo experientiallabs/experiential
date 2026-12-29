@@ -135,6 +135,10 @@ def test_observation_retains_required_release_failure_in_native_settlement(
         assert control._accounting.entry(request_id) is None  # noqa: SLF001 - terminal ownership.
     finally:
         engine.close(timeout_seconds=2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        components.selection_workers.shutdown()
         components.write_ledger.close()
 
 
@@ -144,7 +148,7 @@ def test_observation_retains_required_release_failure_in_native_settlement(
 def test_parallel_capture_waits_for_input_approval_and_fails_without_charge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, surface: str, stream: bool, outcome: str
 ) -> None:
-    """Raw sinks receive only approved prompts; failed capture withholds paid generation."""
+    """Consented blocked prompts survive; only approved output reaches the sink or caller."""
     classifier = _Classifier(outcome)
     records: list[str] = []
     begins: list[tuple[str, str | None, str | None]] = []
@@ -192,11 +196,11 @@ def test_parallel_capture_waits_for_input_approval_and_fails_without_charge(
             ),
         )
         components = load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "fixture"})
-        control = NativeControlPlane(
-            components,
-            capture=capture,
-            guardrails=_engine(classifier, timeout_ms=750 if outcome == "timeout" else 3000),
-        )
+        # Closed in the finally below: each case's engine owns isolation and observer
+        # worker threads, and leaving them running piled ~7 threads per case into the
+        # xdist worker until later cases' responses stalled past their wait (CI).
+        guardrails = _engine(classifier, timeout_ms=750 if outcome == "timeout" else 3000)
+        control = NativeControlPlane(components, capture=capture, guardrails=guardrails)
         port = _unused_port()
         ready = threading.Event()
         shutdown = exp_gateway_native.shutdown_handle()
@@ -267,7 +271,7 @@ def test_parallel_capture_waits_for_input_approval_and_fails_without_charge(
             assert attempts[0][0] == terminal
             assert attempts[0][1] > 0 if outcome == "allow" else attempts[0][1] == 0
             assert control._accounting.entry(request_id) is None  # noqa: SLF001 - lifetime assertion.
-            if outcome in {"block", "error", "timeout"}:
+            if outcome in {"error", "timeout"}:
                 assert begins == []
             else:
                 assert len(begins) == 1
@@ -278,13 +282,18 @@ def test_parallel_capture_waits_for_input_approval_and_fails_without_charge(
             classifier.release.set()
             shutdown.request_shutdown()
             worker.join(5)
+            guardrails.close(timeout_seconds=2)
+            # Stop the control plane's settlement sweep, video poller and selection
+            # workers: left running, every case added threads to the xdist worker.
+            assert control.close(2)
+            components.selection_workers.shutdown()
             components.write_ledger.close()
             if outcome == "full":
                 collector.settle("request", False, False)
             assert collector.close(2)
             assert not worker.is_alive()
     parsed = [CaptureRecord.model_validate_json(record) for record in records]
-    assert len(parsed) == (1 if outcome == "allow" else 0)
+    assert len(parsed) == (1 if outcome in {"allow", "block"} else 0)
     if parsed:
         captured = parsed[0]
         assert captured.request.request_id == request_id
@@ -292,9 +301,13 @@ def test_parallel_capture_waits_for_input_approval_and_fails_without_charge(
         assert captured.request.context["session_id"] == "capture-episode"
         assert captured.request.scope.identity_id == "default"
         assert captured.request.scope.application_id == "capture-fixture"
-        assert captured.response is not None and captured.response.status == 200
         assert "synthetic prompt" in captured.request.model_dump_json()
-        assert "private-provider-result" in captured.response.model_dump_json()
+        if outcome == "block":
+            assert captured.response is None
+            assert "private-provider-result" not in captured.model_dump_json()
+        else:
+            assert captured.response is not None and captured.response.status == 200
+            assert "private-provider-result" in captured.response.model_dump_json()
 
 
 @dataclass(frozen=True)
@@ -332,7 +345,8 @@ def _pending_admission(tmp_path: Path) -> Iterator[_Admission]:
     )
     capture = CaptureController(collector, application_for=lambda _authorization: "capture-fixture")
     classifier = _Classifier("allow")
-    control = NativeControlPlane(components, capture=capture, guardrails=_engine(classifier))
+    guardrails = _engine(classifier)
+    control = NativeControlPlane(components, capture=capture, guardrails=guardrails)
     admission = json.loads(
         control.admit(
             json.dumps({"raw_key": key, "body": _chat_body(), "capture_session_id": "poll-episode"})
@@ -349,6 +363,11 @@ def _pending_admission(tmp_path: Path) -> Iterator[_Admission]:
         control.abandon(json.dumps({"request_id": request_id}))
         collector.settle(request_id, False, False)
         assert collector.close(2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        components.selection_workers.shutdown()
+        guardrails.close(timeout_seconds=2)
         components.write_ledger.close()
 
 
@@ -580,10 +599,11 @@ def test_customer_funded_capture_begins_after_synchronous_input_approval(
         return "capture-fixture"
 
     classifier = _Classifier(outcome)
+    guardrails = _engine(classifier)
     control = NativeControlPlane(
         components,
         capture=CaptureController(collector, application_for=application_for),
-        guardrails=_engine(classifier),
+        guardrails=guardrails,
     )
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
@@ -608,7 +628,7 @@ def test_customer_funded_capture_begins_after_synchronous_input_approval(
                             json.loads(error.value.public_error_json)["code"]
                             == "capture_unavailable"
                         )
-                    assert len(begins) == (0 if outcome == "block" else 1)
+                    assert len(begins) == 1
             finally:
                 classifier.release.set()
         with sqlite3.connect(components.ledger.database_path) as db:
@@ -619,12 +639,27 @@ def test_customer_funded_capture_begins_after_synchronous_input_approval(
     finally:
         classifier.release.set()
         assert collector.close(2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        components.selection_workers.shutdown()
+        guardrails.close(timeout_seconds=2)
         components.write_ledger.close()
-    assert len(records) == (1 if outcome == "allow" else 0)
+    assert len(records) == (1 if outcome in {"allow", "block"} else 0)
     if records:
         captured = CaptureRecord.model_validate_json(records[0])
-        assert captured.request.request_id == request_id
-        assert captured.request.model_id == admission["exact_model_id"]
+        assert captured.request.request_id == begins[0]
+        assert captured.response is None
+        if outcome == "allow":
+            assert captured.request.model_id == admission["exact_model_id"]
+
+
+def _begin_after_acknowledgement(collector: exp_gateway_native.CaptureCollector) -> None:
+    """Wait for sink return to release admission, then prove the slot is reusable."""
+    deadline = time.monotonic() + 2
+    while not collector.begin(_request_json()):
+        assert time.monotonic() < deadline, "acknowledged request retained capture capacity"
+        time.sleep(0.01)
 
 
 @pytest.mark.parametrize("surface", ["chat", "responses", "messages"])
@@ -632,14 +667,21 @@ def test_customer_funded_capture_begins_after_synchronous_input_approval(
 def test_rejected_search_releases_serial_capture_through_native_http(
     tmp_path: Path, surface: str, stream: bool
 ) -> None:
-    """Repeated denied retrievals release capture capacity without dispatch or delivery."""
+    """Repeated denied retrievals retain only consented input without provider dispatch."""
     records: list[str] = []
     registered: list[str] = []
+    delivered = threading.Event()
+
+    def deliver(record: str) -> None:
+        """Signal receipt; admission is released only after this callback returns."""
+        records.append(record)
+        delivered.set()
+
     collector = exp_gateway_native.CaptureCollector(
         CaptureConfiguration(
             settlement_required=False, maximum_pending_records=1
         ).model_dump_json(),
-        records.append,
+        deliver,
     )
 
     def application_for(authorization: AuthorizationSnapshot) -> str:
@@ -653,10 +695,11 @@ def test_rejected_search_releases_serial_capture_through_native_http(
     with _provider(_content_chunk("unused") + _terminal_frames()) as (base_url, upstream):
         _, key = _configured_gateway(tmp_path, base_url=base_url)
         components = load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "fixture"})
+        guard = _RetrievedGuard()
         control = NativeControlPlane(
             components,
             capture=CaptureController(collector, application_for=application_for),
-            guardrails=_RetrievedGuard(),
+            guardrails=guard,
             web_search=search,
         )
         port = _unused_port()
@@ -692,13 +735,13 @@ def test_rejected_search_releases_serial_capture_through_native_http(
                 )
                 assert response.status_code == 400, response.text
                 assert "capture_unavailable" not in response.text
-                assert collector.begin(_request_json()), (
-                    "denied retrieval retained capture capacity"
-                )
+                assert delivered.wait(2), "blocked input was not delivered"
+                delivered.clear()
+                _begin_after_acknowledgement(collector)
                 collector.settle("request", False, False)
             assert len(registered) == len(search.queries) == 2
             assert upstream == []
-            assert records == []
+            assert len(records) == 2
             with sqlite3.connect(components.ledger.database_path) as db:
                 assert db.execute(
                     "SELECT terminal_state, web_search_requests FROM gateway_requests"
@@ -710,14 +753,20 @@ def test_rejected_search_releases_serial_capture_through_native_http(
             for request_id in [*registered, "request"]:
                 collector.settle(request_id, False, False)
             assert collector.close(2)
+            # Stop the control plane's settlement sweep, video poller and selection
+            # workers: left running, every case added threads to the xdist worker.
+            assert control.close(2)
+            guard.close(timeout_seconds=2)
+            components.selection_workers.shutdown()
             components.write_ledger.close()
             assert not worker.is_alive()
-    assert records == []
+    assert len(records) == 2
+    assert all(CaptureRecord.model_validate_json(record).response is None for record in records)
 
 
 @pytest.mark.parametrize("phase", ["post-search", "dispatch"])
 @pytest.mark.parametrize("retained_settlement", [False, True])
-def test_late_serial_guardrail_rejection_discards_capture_before_settlement_recovery(
+def test_late_serial_guardrail_rejection_retains_input_before_settlement_recovery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, retained_settlement: bool
 ) -> None:
     """Both late denial paths free real collector capacity even while ledger writes fail."""
@@ -738,11 +787,18 @@ def test_late_serial_guardrail_rejection_discards_capture_before_settlement_reco
     components = load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "fixture"})
     records: list[str] = []
     registered: list[str] = []
+    delivered = threading.Event()
+
+    def deliver(record: str) -> None:
+        """Signal receipt; admission is released only after this callback returns."""
+        records.append(record)
+        delivered.set()
+
     collector = exp_gateway_native.CaptureCollector(
         CaptureConfiguration(
             settlement_required=False, maximum_pending_records=1
         ).model_dump_json(),
-        records.append,
+        deliver,
     )
 
     def application_for(authorization: AuthorizationSnapshot) -> str:
@@ -778,7 +834,8 @@ def test_late_serial_guardrail_rejection_discards_capture_before_settlement_reco
             assert json.loads(error.value.public_error_json)["code"] == "content_filter"
             assert len(registered) == 1
             assert len(guardrail.requests) == 2
-            assert collector.begin(_request_json()), "denied request retained capture capacity"
+            assert delivered.wait(2), "blocked input was not delivered"
+            _begin_after_acknowledgement(collector)
             collector.settle("request", False, False)
             assert control._accounting.request_settlements.pending is retained_settlement  # noqa: SLF001
         control._accounting.request_settlements.retry(64)  # noqa: SLF001 - durable recovery check.
@@ -792,5 +849,11 @@ def test_late_serial_guardrail_rejection_discards_capture_before_settlement_reco
         for request_id in [*registered, "request"]:
             collector.settle(request_id, False, False)
         assert collector.close(2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        guardrail.close(timeout_seconds=2)
+        components.selection_workers.shutdown()
         components.write_ledger.close()
-    assert records == []
+    assert len(records) == 1
+    assert CaptureRecord.model_validate_json(records[0]).response is None

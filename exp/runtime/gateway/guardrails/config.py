@@ -54,7 +54,13 @@ _FORBIDDEN_ADAPTER_KEYS = frozenset(
 
 
 class KeywordAdapterDocument(ContractModel):
-    """Local coarse keyword adapter declared in ``guardrails.json``."""
+    """Local coarse keyword adapter declared in ``guardrails.json``.
+
+    Attributes:
+        adapter_id: Identifier of the classifier adapter.
+        kind: Adapter kind used to select the configuration parser.
+        needles: Text patterns sought by the check.
+    """
 
     adapter_id: ArtifactId
     kind: str
@@ -62,7 +68,16 @@ class KeywordAdapterDocument(ContractModel):
 
 
 class HttpJsonAdapterDocument(ContractModel):
-    """Dedicated HTTP JSON adapter declared in ``guardrails.json``."""
+    """Dedicated HTTP JSON adapter declared in ``guardrails.json``.
+
+    Attributes:
+        adapter_id: Identifier of the classifier adapter.
+        kind: Adapter kind used to select the configuration parser.
+        url: HTTP classification endpoint.
+        bearer_env: Environment variable supplying the classifier bearer token.
+        max_response_bytes: Upper bound on response size in bytes. At least 1, at most 1048576.
+            Defaults to DEFAULT_HTTP_JSON_MAX_RESPONSE_BYTES.
+    """
 
     adapter_id: ArtifactId
     kind: str

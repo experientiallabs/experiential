@@ -1,11 +1,8 @@
 """SDK JSON-object output reaches native providers without changing ordinary replay keys."""
 
 from exp.common.models import (
-    AssistantAction,
-    BillingSource,
     ModelMessage,
     ModelRequest,
-    ModelSnapshot,
 )
 from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
 from exp.runtime.models.providers.anthropic import anthropic_messages_request
@@ -13,7 +10,6 @@ from exp.runtime.models.providers.bedrock_requests import converse_request
 from exp.runtime.models.providers.gemini_requests import gemini_generate_request
 from exp.runtime.models.providers.openai import openai_responses_request
 from exp.runtime.models.providers.openai_compatible import openai_compatible_request
-from exp.runtime.models.providers.tinker_sampling import TinkerSample, TinkerSamplingClient
 
 
 def _request() -> ModelRequest:
@@ -55,25 +51,3 @@ def test_ordinary_request_serialization_and_wire_omit_json_mode() -> None:
     assert "response_format" not in openai_compatible_request("chat", request)
     assert "text" not in openai_responses_request("responses", request)
     assert _request().model_dump(mode="json")["json_object_output"] is True
-
-
-def test_tinker_adds_json_guidance_before_sampling() -> None:
-    """Sampling receives explicit JSON guidance without requiring optional SDK imports."""
-
-    class Sampler:
-        """Observe the rendered request at the existing sampling seam."""
-
-        def sample(self, request: ModelRequest) -> TinkerSample:
-            """Validate the visible JSON instruction and return a complete sample."""
-            assert request.messages[0].content == JSON_OBJECT_SYSTEM_INSTRUCTION
-            return TinkerSample(output=AssistantAction(content='{"ok":true}'))
-
-    model = ModelSnapshot(
-        provider="tinker",
-        model_id="fixture",
-        billing_source=BillingSource.CUSTOMER_MANAGED,
-        capabilities_sha256="a" * 64,
-        connection_sha256="b" * 64,
-    )
-    response = TinkerSamplingClient(model=model, sampler=Sampler()).complete(_request())
-    assert response.output.content == '{"ok":true}'

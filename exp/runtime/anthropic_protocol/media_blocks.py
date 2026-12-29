@@ -48,7 +48,12 @@ class AnthropicWireModel(BaseModel):
 
 
 class CacheControl(AnthropicWireModel):
-    """Anthropic prompt-caching annotation, validated and then dropped."""
+    """Anthropic prompt-caching annotation, validated and then dropped.
+
+    Attributes:
+        type: Fixed discriminator 'ephemeral'.
+        ttl: Cache lifetime requested for this breakpoint.
+    """
 
     type: Literal["ephemeral"]
     ttl: Literal["5m", "1h"] | None = None
@@ -59,6 +64,13 @@ class MediaSource(AnthropicWireModel):
 
     The ``type`` selects the carrier, and only that carrier's fields may be
     present, so a block never names two sources at once.
+
+    Attributes:
+        type: Source encoding or reference scheme used to locate the media.
+        media_type: MIME type used to interpret the content. Maximum length 64.
+        data: Source data interpreted according to the media type.
+        url: Remote location of the media, when supplied by URL. Maximum length 8192.
+        file_id: Provider file identifier for an uploaded asset.
     """
 
     type: Literal["base64", "url", "file"]
@@ -96,13 +108,24 @@ class MediaSource(AnthropicWireModel):
 
 
 class ImageSource(MediaSource):
-    """Where one image block's bytes come from: base64, a URL, or a file id."""
+    """Where one image block's bytes come from: base64, a URL, or a file id.
+
+    Attributes:
+        data: Inline source data in the encoding specified by the source type. Maximum length
+            MAXIMUM_IMAGE_BASE64_BYTES.
+    """
 
     data: str | None = Field(default=None, max_length=MAXIMUM_IMAGE_BASE64_BYTES)
 
 
 class ImageBlock(AnthropicWireModel):
-    """One caller image content block."""
+    """One caller image content block.
+
+    Attributes:
+        type: Fixed discriminator 'image'.
+        source: Content source or provider file reference.
+        cache_control: Cache directive attached to the associated content.
+    """
 
     type: Literal["image"]
     source: ImageSource
@@ -115,6 +138,11 @@ class DocumentSource(MediaSource):
     A ``text`` source (Anthropic's plain-text document, ``media_type``
     ``text/plain``) is decoded as the caller's text rather than a document,
     so every route serves it. ``content`` sources stay refused.
+
+    Attributes:
+        type: Source encoding or reference scheme used to locate the media.
+        data: Document content in the declared encoding. Maximum length
+            MAXIMUM_DOCUMENT_BASE64_BYTES.
     """
 
     type: Literal["base64", "text", "url", "file"]
@@ -129,13 +157,25 @@ class DocumentSource(MediaSource):
 
 
 class DocumentCitations(AnthropicWireModel):
-    """Per-document citations toggle; only the disabled form is servable."""
+    """Per-document citations toggle; only the disabled form is servable.
+
+    Attributes:
+        enabled: Whether to include citations for the document.
+    """
 
     enabled: bool
 
 
 class DocumentBlock(AnthropicWireModel):
-    """One caller PDF document content block."""
+    """One caller PDF document content block.
+
+    Attributes:
+        type: Fixed discriminator 'document'.
+        source: Content source or provider file reference.
+        title: Caller-supplied document title.
+        citations: Settings for citing this document.
+        cache_control: Cache directive attached to the associated content.
+    """
 
     type: Literal["document"]
     source: DocumentSource

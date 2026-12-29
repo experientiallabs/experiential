@@ -16,7 +16,8 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError, invalid_field
-from exp.runtime.openai_protocol.wire_models import (
+from exp.runtime.openai_protocol.responses_input_items import (
+    EXTRA_INPUT_ITEM_TYPES,
     HOSTED_TOOL_ITEM_TYPES_ASSISTANT,
     HOSTED_TOOL_ITEM_TYPES_TOOL,
 )
@@ -31,6 +32,7 @@ _OUTPUT_ITEM_VARIANTS = {
     "additional_tools",
     "custom_tool_call",
     "custom_tool_call_output",
+    *EXTRA_INPUT_ITEM_TYPES,
     # Hosted-tool echo variants share the same union-branch label shape.
     *HOSTED_TOOL_ITEM_TYPES_TOOL,
     *HOSTED_TOOL_ITEM_TYPES_ASSISTANT,
@@ -55,7 +57,9 @@ spelling it used (the provider's own error does the same).
 """
 
 
-def cleaned_location(location: tuple[str | int, ...]) -> tuple[str, ...]:
+def cleaned_location(
+    location: tuple[str | int, ...], *, keep_last: bool = False
+) -> tuple[str, ...]:
     """Drop pydantic union-branch labels so the path names request fields.
 
     A discriminated-union branch label is never the LAST segment of a location
@@ -65,8 +69,17 @@ def cleaned_location(location: tuple[str | int, ...]) -> tuple[str, ...]:
     """
     cleaned: list[str] = []
     last_index = len(location) - 1
+    # The cleaned depth at which an item's variant label was dropped: the
+    # segment after it is that item's own field even when it spells like a
+    # variant (a ``configuration_update`` item's ``reasoning`` object).
+    variant_dropped_at: int | None = None
     for index, part in enumerate(location):
         text = str(part)
+        if keep_last and index == last_index:
+            # An ``extra_forbidden`` location ends in the caller's own key,
+            # whatever it spells (``_meta``, ``Foo``, a parent's name).
+            cleaned.append(text)
+            continue
         if text in _LOCATION_NOISE:
             continue
         if (
@@ -86,7 +99,9 @@ def cleaned_location(location: tuple[str | int, ...]) -> tuple[str, ...]:
             and cleaned
             and cleaned[-1].isdigit()
             and index != last_index
+            and variant_dropped_at != len(cleaned)
         ):
+            variant_dropped_at = len(cleaned)
             continue
         # A discriminated part whose tag is also its payload field name
         # (``file.file``, ``image_url.image_url``) reports the tag once.
@@ -172,6 +187,111 @@ def _discriminator_message(param: str, detail: ErrorDetails) -> tuple[str, str] 
     return tag_param, f"Invalid value for '{tag_param}': got {got}."
 
 
+def _declared_unknown_tag(details: list[ErrorDetails]) -> tuple[str, str] | None:
+    """Name the ``type`` of an item that declared a tag no union branch accepts.
+
+    An item union pairs a model with a defaulted tag (the Responses message,
+    whose ``type`` defaults to ``message``) with a discriminated union of
+    every other item. An item that states a tag neither side knows makes the
+    defaulted branch report each field it lacks, and its "role: expected a
+    value" would otherwise win as the most specific complaint, naming a field
+    the caller never meant to send. The defaulted branch's literal fault on
+    the discriminator itself proves the item declared a tag, so the tag is the
+    field to name, against the whole accepted vocabulary of both sides.
+
+    Sibling literal faults are indexed once by their item location, so the
+    lookup stays linear in the number of details (a body of thousands of
+    malformed items must not cost quadratic time on the error path).
+
+    Args:
+        details: Every pydantic error detail of one failed validation.
+
+    Returns:
+        The ``(param, message)`` pair naming the declared tag, or ``None``
+        when no item declared an unknown tag.
+    """
+    literal_tags: dict[tuple[tuple[str | int, ...], str | int], list[str]] = {}
+    for detail in details:
+        location = tuple(detail["loc"])
+        if detail["type"] == "literal_error" and len(location) >= 2:
+            literal_tags.setdefault((location[:-2], location[-1]), []).extend(
+                _quoted_values((detail.get("ctx") or {}).get("expected"))
+            )
+    if not literal_tags:
+        return None
+    for detail in details:
+        if detail["type"] != "union_tag_invalid":
+            continue
+        context = detail.get("ctx") or {}
+        discriminator = _quoted_values(context.get("discriminator"))
+        field = discriminator[0] if discriminator else "type"
+        location = tuple(detail["loc"])
+        sibling_tags = literal_tags.get((location[:-1], field))
+        if not sibling_tags:
+            continue
+        tags = [*sibling_tags, *_quoted_values(context.get("expected_tags"))]
+        merged: ErrorDetails = {
+            **detail,
+            "ctx": {
+                **context,
+                "expected_tags": ", ".join(f"'{tag}'" for tag in dict.fromkeys(tags)),
+            },
+        }
+        return _discriminator_message(".".join(cleaned_location(location)) or "body", merged)
+    return None
+
+
+def _without_rejected_branches(details: list[ErrorDetails]) -> list[ErrorDetails]:
+    """Drop the complaints of union branches whose own ``type`` refused the value.
+
+    The official schema's unions are not discriminated, so every branch
+    reports. A branch whose ``type`` literal failed is not the one the caller
+    meant, yet its deeper complaints can outrank the meant branch's: a replayed
+    ``web_search_call`` lacking one field would be reported at ``action.type``
+    against the computer-use and local-shell actions ("expected one of
+    'click', ... or 'exec'"). A refused branch is dropped only while a sibling
+    branch of the same union still reports, so a value that no branch accepts
+    keeps every complaint and the pooled vocabulary.
+
+    Branch prefixes are indexed once, so the pass stays linear in the number
+    of details times the location depth, never quadratic in the item count.
+
+    Args:
+        details: Every pydantic error detail of one failed validation.
+
+    Returns:
+        The details outside every dropped branch, in their original order.
+    """
+    rejected = {
+        tuple(detail["loc"][:-1])
+        for detail in details
+        if detail["type"] == "literal_error" and detail["loc"] and detail["loc"][-1] == "type"
+    }
+    if not rejected:
+        return details
+    # Each union location mapped to the branches below it that report a
+    # complaint deeper than the branch label itself.
+    reporting: dict[tuple[str | int, ...], set[tuple[str | int, ...]]] = {}
+    for detail in details:
+        location = tuple(detail["loc"])
+        for depth in range(len(location) - 1):
+            reporting.setdefault(location[:depth], set()).add(location[: depth + 1])
+    dropped = {
+        branch
+        for branch in rejected
+        if any(sibling not in rejected for sibling in reporting.get(branch[:-1], ()))
+    }
+    if not dropped:
+        return details
+    return [
+        detail
+        for detail in details
+        if not any(
+            tuple(detail["loc"][:depth]) in dropped for depth in range(len(detail["loc"]) + 1)
+        )
+    ]
+
+
 def shape_message(param: str, details: list[ErrorDetails]) -> str | None:
     """Describe what shape a field expected versus what arrived.
 
@@ -186,6 +306,8 @@ def shape_message(param: str, details: list[ErrorDetails]) -> str | None:
     allowed: list[str] = []
     got: str | None = None
     member_error = False
+    open_string = False
+    empty_string = False
     for detail in details:
         if detail["type"] == "string_too_long":
             # The bound and the arriving LENGTH are both display-safe facts
@@ -200,6 +322,7 @@ def shape_message(param: str, details: list[ErrorDetails]) -> str | None:
                     f"{maximum:,} characters, but got {len(value):,}."
                 )
         phrase = _EXPECTED_BY_ERROR_TYPE.get(detail["type"])
+        open_string = open_string or detail["type"] == "string_type"
         if detail["type"] in {"literal_error", "enum"}:
             member_error = True
             context = detail.get("ctx") or {}
@@ -212,14 +335,97 @@ def shape_message(param: str, details: list[ErrorDetails]) -> str | None:
         # so it contributes no honest "got" type.
         if detail["type"] != "missing" and "input" in detail:
             got = _WIRE_TYPE_NAMES.get(type(detail["input"]).__name__, got)
+        # An empty string is the right JSON type with nothing in it: "expected
+        # a non-empty string, but got a string" read as a contradiction to the
+        # caller (GitHub Copilot sending ``"model": ""``), so say it is empty.
+        if detail["type"] == "string_too_short" and detail.get("input") == "":
+            empty_string = True
+    if open_string:
+        # An open vocabulary (``str | Literal[...]``, the SDK's ``model``)
+        # admits any string, so its member list names no constraint; listing
+        # it would bury "expected a string" behind every known model id.
+        allowed = []
+        member_error = False
     if allowed:
         expected.insert(0, f"one of {_join_quoted(allowed)}")
     if not expected:
         return None
     description = " or ".join(expected)
+    if empty_string and got == "a string":
+        got = "an empty string"
     if got is not None and not member_error:
         return f"Invalid value for '{param}': expected {description}, but got {got} instead."
     return f"Invalid value for '{param}': expected {description}."
+
+
+def unknown_parameter_message(param: str) -> str:
+    """State that a field the gateway does not define is unsupported and must go.
+
+    Pydantic reports an undefined key as ``extra_forbidden``, which carries no
+    expected shape; a bare ``Invalid value for '<param>'.`` would read as a
+    value fault when the key itself is the problem (an agent framework's own
+    flag on a function tool, such as Agno's ``requires_confirmation``). The
+    code stays ``invalid_parameter``; only the message names the fix.
+    """
+    return f"Unknown parameter '{param}': this field is not supported. Remove it and resend."
+
+
+def _names_unknown_field(
+    groups: dict[tuple[str | int, ...], list[tuple[tuple[str, ...], ErrorDetails]]],
+    location: tuple[str, ...],
+    details: list[ErrorDetails],
+) -> bool:
+    """Whether the chosen field is a key no union branch defines.
+
+    Every complaint at the chosen location must be ``extra_forbidden``, and
+    every closed sibling branch (one that reported some other stray key beside
+    it) must have called this key extra too: a closed branch that defines the
+    key reports either a value fault there or nothing there at all, and in
+    both cases the caller may have meant that branch, so "unknown parameter"
+    would misdescribe it.
+    """
+    if not details or any(detail["type"] != "extra_forbidden" for detail in details):
+        return False
+    parent = location[:-1]
+    for members in groups.values():
+        siblings = [
+            (cleaned, detail)
+            for cleaned, detail in members
+            if len(cleaned) == len(location) and cleaned[:-1] == parent
+        ]
+        if not any(detail["type"] == "extra_forbidden" for _, detail in siblings):
+            # A branch that never reports a stray key (an open shape, or one
+            # that failed before its extras were checked) says nothing about
+            # whether it defines this one.
+            continue
+        here = [detail for cleaned, detail in siblings if cleaned == location]
+        if not here or any(detail["type"] != "extra_forbidden" for detail in here):
+            return False
+    return True
+
+
+_MAXIMUM_ECHOED_PARAM_CHARACTERS = 256
+"""Longest field path echoed back in an error's ``param`` and message.
+
+An undefined key is the caller's own text and may be arbitrarily long; the
+error model caps ``param`` at 512 characters and the message at 2,048, so an
+unbounded echo would fail to build the 400 it describes.
+"""
+
+
+def _bounded_param(param: str) -> str:
+    """Abbreviate an over-long field path so the refusal can always be built.
+
+    Args:
+        param: Dotted field path, possibly ending in a caller-chosen key.
+
+    Returns:
+        The path unchanged when short enough, else its leading characters
+        followed by ``...``.
+    """
+    if len(param) <= _MAXIMUM_ECHOED_PARAM_CHARACTERS:
+        return param
+    return param[: _MAXIMUM_ECHOED_PARAM_CHARACTERS - 3] + "..."
 
 
 def validation_protocol_error(error: ValidationError) -> OpenAIProtocolError:
@@ -236,10 +442,17 @@ def validation_protocol_error(error: ValidationError) -> OpenAIProtocolError:
     same path, so the message lists the whole accepted set rather than the
     one branch that happened to complain least.
     """
+    every_detail = error.errors(include_url=False)
+    declared = _declared_unknown_tag(every_detail)
+    if declared is not None:
+        return invalid_field(*declared)
     groups: dict[tuple[str | int, ...], list[tuple[tuple[str, ...], ErrorDetails]]] = {}
-    for detail in error.errors(include_url=False):
+    for detail in _without_rejected_branches(every_detail):
         groups.setdefault(tuple(detail["loc"][:-1]), []).append(
-            (cleaned_location(detail["loc"]), detail)
+            (
+                cleaned_location(detail["loc"], keep_last=detail["type"] == "extra_forbidden"),
+                detail,
+            )
         )
     if not groups:
         return invalid_field("body")
@@ -251,12 +464,12 @@ def validation_protocol_error(error: ValidationError) -> OpenAIProtocolError:
     ]
     best = min(candidates, key=len)
     location = max((cleaned for cleaned, _ in best), key=len, default=())
-    param = ".".join(location) or "body"
+    param = _bounded_param(".".join(location) or "body")
     details = [detail for cleaned, detail in best if cleaned == location]
+    if _names_unknown_field(groups, location, details):
+        return invalid_field(param, unknown_parameter_message(param))
     if param.startswith("gateway."):
         for detail in details:
-            if detail["type"] == "extra_forbidden":
-                return invalid_field(param, f"Unknown parameter '{param}'. Remove it and resend.")
             if detail["type"] in {
                 "greater_than_equal",
                 "less_than_equal",

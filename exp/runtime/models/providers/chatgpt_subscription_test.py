@@ -53,6 +53,7 @@ def _jwt(claims: JsonObject) -> str:
     """
 
     def _segment(value: JsonObject) -> str:
+        """Encode one JSON token segment using URL-safe base64."""
         return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
 
     return f"{_segment({'alg': 'none'})}.{_segment(claims)}.signature"
@@ -173,6 +174,7 @@ class TestGrants:
         seen: list[JsonObject] = []
 
         def endpoint(payload: JsonObject) -> JsonObject:
+            """Record the OAuth exchange and return subscription credentials."""
             seen.append(payload)
             return {
                 "access_token": _access(1_800_000_000),
@@ -200,6 +202,7 @@ class TestGrants:
         seen: list[JsonObject] = []
 
         def endpoint(payload: JsonObject) -> JsonObject:
+            """Capture the token request and supply a simulated access token."""
             seen.append(payload)
             return {"access_token": _access(1_900_000_000), "id_token": _access(1_900_000_000)}
 
@@ -244,6 +247,7 @@ class TestTokenSource:
             store.put_oauth("plan", tokens, binding=_BINDING)
 
         def endpoint(payload: JsonObject) -> JsonObject:
+            """Log endpoint calls while returning fixture account metadata."""
             endpoint_calls.append(payload)
             return {
                 "access_token": _access((_NOW_MS + 7_200_000) // 1_000),

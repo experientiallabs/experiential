@@ -519,8 +519,11 @@ def test_sync_facade_commits_full_lifecycle_durably_without_an_event_loop(
 
 
 def test_sync_facade_raises_the_original_failure_and_stays_usable(tmp_path: Path) -> None:
-    """A rolled-back sync operation re-raises to its caller; the writer keeps
-    serving later operations."""
+    """Propagate a write failure and keep the writer available.
+
+    A rolled-back sync operation re-raises to its caller; the writer keeps
+    serving later operations.
+    """
     clock = FakeLedgerClock()
     store, core, raw_key = _authority_fixture(tmp_path, clock)
     grouped = GroupCommitAttemptLedger(core)
@@ -714,8 +717,11 @@ def test_rolled_back_terminal_write_never_returns_zero_attempt_certificate(tmp_p
 def test_batch_machinery_failure_fails_blocked_callers_and_writer_recovers(
     tmp_path: Path,
 ) -> None:
-    """A batch that fails outside its own transaction still fails its callers
-    instead of stranding them, and the writer keeps serving afterwards."""
+    """Release blocked callers when a batch fails.
+
+    A batch that fails outside its own transaction still fails its callers
+    instead of stranding them, and the writer keeps serving afterwards.
+    """
     clock = FakeLedgerClock()
     store, core, raw_key = _authority_fixture(tmp_path, clock)
     grouped = GroupCommitAttemptLedger(core)
@@ -736,11 +742,41 @@ def test_batch_machinery_failure_fails_blocked_callers_and_writer_recovers(
     assert int(count) == 1
 
 
+def test_writer_wide_transaction_failure_is_unwritable_until_storage_recovers(
+    tmp_path: Path,
+) -> None:
+    """A batch that cannot begin is writer-wide; one empty probe re-proves recovery."""
+    clock = FakeLedgerClock()
+    _, _, _ = _authority_fixture(tmp_path, clock)
+    core = SQLiteAttemptLedger(tmp_path / "gateway.db", clock=clock, busy_timeout_ms=50)
+    grouped = GroupCommitAttemptLedger(core)
+    facade = SyncGroupCommitLedger(grouped)
+    holder = sqlite3.connect(tmp_path / "gateway.db", timeout=0)
+    try:
+        assert grouped.writable()
+        holder.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            facade.flush()
+        assert not grouped.writable()
+        assert not grouped.closed
+        holder.rollback()
+        assert grouped.writable()
+        facade.flush()
+        assert grouped.writable()
+    finally:
+        holder.close()
+        grouped.close()
+    assert not grouped.writable()
+
+
 def test_writer_startup_failure_fails_sync_callers_instead_of_hanging(
     tmp_path: Path,
 ) -> None:
-    """A writer thread that dies before serving rejects callers rather than
-    stranding them on a queue nothing will ever drain."""
+    """Report startup errors to waiting synchronous callers.
+
+    A writer thread that dies before serving rejects callers rather than
+    stranding them on a queue nothing will ever drain.
+    """
     clock = FakeLedgerClock()
     _, core, _ = _authority_fixture(tmp_path, clock)
     with mock.patch(

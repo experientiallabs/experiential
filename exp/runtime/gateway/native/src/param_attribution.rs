@@ -33,7 +33,7 @@ use crate::error_envelope::{openai_family_envelope, parse_error_document, ErrorE
 pub use crate::rejection_shapes::{
     content_filtered_completion, rejected_by_account_quota, rejected_by_lane_limitation,
     rejected_by_routing_gate, rejected_caller_reference_not_found, rejected_encrypted_reasoning,
-    rejected_via_decode_failure, upstream_relayed_message,
+    rejected_relayed_pairing, rejected_via_decode_failure, upstream_relayed_message,
 };
 
 /// Longest parameter path relayed; anything longer is treated as prose.
@@ -382,10 +382,15 @@ pub(crate) fn carries_provider_identifier(word: &str, request_words: &[&str]) ->
 /// Azure's OpenAI surface reports an unsupported sampling field this way and
 /// carries no `param`, so the name lives in an otherwise fixed sentence. Only
 /// the trailing name is read, and only when the sentence matches exactly.
-fn unknown_argument_name(message: &str) -> Option<String> {
+pub(crate) fn unknown_argument_name(message: &str) -> Option<String> {
     UNKNOWN_ARGUMENT_PREFIXES.iter().find_map(|prefix| {
-        let name = message.strip_prefix(prefix)?.trim_end_matches('.');
-        Some(name.trim_matches('\'').to_string())
+        let rest = message.strip_prefix(prefix)?;
+        // A quoted name ends at its closing quote, whatever a relay appends
+        // after it (`'x'. trace_id: 9f3c`).
+        if let Some(quoted) = rest.strip_prefix('\'') {
+            return quoted.split_once('\'').map(|(name, _)| name.to_string());
+        }
+        Some(rest.trim_end_matches('.').to_string())
     })
 }
 

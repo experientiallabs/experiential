@@ -1,0 +1,49 @@
+# Re-runs, once, a job whose self-hosted EC2 runner was lost mid-job (a spot
+# reclaim: "The self-hosted runner lost communication with the server"),
+# so a capacity event never stands as a failed required check. Only first
+# attempts are retried, and only when a job carries that exact annotation.
+# List your own workflow names below.
+name: CI runner reclaim retry
+
+on:
+  workflow_run:
+    types: [completed]
+    # The workflows whose jobs run on the self-hosted runners.
+    workflows:
+      - "CI"
+      - "Integration Tests"
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          lost=0
+          for job in $(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
+              --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
+            notes="$(gh api "repos/${GITHUB_REPOSITORY}/check-runs/${job}/annotations" --jq '.[].message')"
+            if grep -qF 'lost communication with the server' <<<"${notes}"; then
+              echo "Job ${job}: its runner was lost."
+              lost=$((lost + 1))
+            fi
+          done
+          # GitHub re-runs jobs only of a finished run, so one call re-runs
+          # every failed job: a real failure beside a lost runner gets one
+          # more attempt too, which costs minutes but hides nothing (the
+          # second attempt is never retried).
+          if [ "${lost}" -gt 0 ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs" >/dev/null
+            echo "Re-ran the failed jobs of run ${RUN_ID} (${lost} lost runners)."
+          else
+            echo "No lost runners; nothing to re-run."
+          fi

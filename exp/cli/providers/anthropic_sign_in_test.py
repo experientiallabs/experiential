@@ -56,10 +56,12 @@ def test_paste_sign_in_exchanges_the_pasted_code() -> None:
     grants: list[JsonObject] = []
 
     def read_line(prompt: str) -> str:
+        """Echo the browser state in the simulated sign-in redirect."""
         state = parse_qs(urlsplit(opened[0]).query)["state"][0]
         return f"https://platform.example.test/cb?code=granted&state={state}"
 
     def endpoint(url: str, payload: JsonObject) -> JsonObject:
+        """Record the exchange parameters and supply a successful token response."""
         grants.append(payload)
         return {"access_token": "a", "refresh_token": "r", "expires_in": 60}
 

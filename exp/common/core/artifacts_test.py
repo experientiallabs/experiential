@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import random
 from datetime import UTC, datetime
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
@@ -13,6 +16,8 @@ from exp.common.core.artifacts import (
     ArtifactInput,
     FailureAttribution,
     FailureCode,
+    JsonObject,
+    JsonValue,
     SecretBoundaryError,
     SourceIdentity,
     StructuredFailure,
@@ -23,6 +28,7 @@ from exp.common.core.artifacts import (
     canonical_json_bytes,
     canonical_jsonl_bytes,
     envelope_matches_manifest,
+    redact_recorded_json,
     redact_secret_json,
     redact_secret_text,
     sha256_bytes,
@@ -34,6 +40,14 @@ from exp.common.core.artifacts import (
 
 _DIGEST_A = "a" * 64
 _DIGEST_B = "b" * 64
+
+
+@pytest.mark.parametrize("prefix", ["Bearer", "bearer", "BEARER", "bEaReR"])
+def test_secret_scan_keeps_case_insensitive_matching_and_minimum_length(prefix: str) -> None:
+    """Moving fixed regex flags out of the scan cannot change token admission."""
+    assert_secret_free({"text": f"{prefix} " + "a" * 11})
+    with pytest.raises(SecretBoundaryError):
+        assert_secret_free({"text": f"{prefix} " + "a" * 12})
 
 
 def test_deterministic_json_hash_and_stable_id_ignore_mapping_order() -> None:
@@ -335,3 +349,272 @@ def test_structured_failures_preserve_runtime_attribution() -> None:
     )
 
     assert StructuredFailure.model_validate_json(failure.model_dump_json()) == failure
+
+
+def test_recorded_redaction_covers_fields_embedded_json_and_diagnostics() -> None:
+    """Canonical publication redacts nested credentials without retaining values in metadata."""
+    original = {
+        "arguments": '{"password":"private-value","order":42}',
+        "nested": {"Authorization": "Bearer short", "path": "/home/user/report"},
+        "diagnostic": "invalid record password=another-private-value",
+        "ordinary": "Use the same path twice",
+    }
+    redacted, count = redact_recorded_json(original)
+    assert count == 3
+    assert_secret_free(redacted)
+    payload = canonical_json_bytes(redacted).decode()
+    assert "private-value" not in payload
+    assert "/home/user/report" in payload
+    assert "password" in payload and "Authorization" in payload
+    assert "Use the same path twice" in payload
+
+
+def test_recorded_redaction_rejects_field_label_collision() -> None:
+    """Redaction cannot silently overwrite unrelated user data using an opaque replacement key."""
+    secret_key = "sk-" + "k" * 25
+    label = "redacted-field-" + sha256_bytes(secret_key.encode())[:16]
+    with pytest.raises(SecretBoundaryError, match="collide"):
+        redact_recorded_json({secret_key: "sensitive", label: "preserve this"})
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "EXPLABS_API_KEY=synthetic-unrecognized-value",
+        "password is synthetic-unrecognized-value",
+        'prefix OPENAI_API_KEY: "synthetic-unrecognized-value" suffix',
+    ],
+)
+def test_recorded_assignments_are_recognized_before_name_redaction(assignment: str) -> None:
+    """Erasing a credential-variable name must never hide the value from assignment detection."""
+    redacted, count = redact_recorded_json(assignment)
+    assert redacted == "[REDACTED]" and count == 1
+
+
+def test_declared_tool_schema_keeps_names_and_redacts_credential_literals() -> None:
+    """Only explicit tool schema slots preserve parameter labels, including required references."""
+    schema = {
+        "name": "lookup",
+        "description": "Look up a record",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "type": "string",
+                    "default": "hidden-default",
+                    "const": "hidden-const",
+                    "enum": ["hidden-enum"],
+                    "examples": ["hidden-example"],
+                },
+                "path": {"type": "string"},
+            },
+            "required": ["api_key", "path"],
+            "additionalProperties": False,
+        },
+    }
+    with pytest.raises(SecretBoundaryError, match="schema literals"):
+        assert_secret_free(schema)
+    redacted, count = redact_recorded_json(schema)
+    assert count == 4
+    assert_secret_free(redacted)
+    assert isinstance(redacted, dict)
+    assert isinstance(redacted["input_schema"], dict)
+    assert redacted["input_schema"]["required"] == ["api_key", "path"]
+    assert "hidden-" not in canonical_json_bytes(redacted).decode()
+    assert "api_key" in canonical_json_bytes(redacted).decode()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"type": "object", "properties": {"api_key": {"type": "string"}}},
+        {"name": "ordinary", "input_schema": {"api_key": "real-value"}},
+        {"name": "ordinary", "input_schema": {"type": "object", "api_key": "real-value"}},
+    ],
+)
+def test_schema_looking_data_cannot_bypass_credential_field_guard(value: JsonObject) -> None:
+    """Schema-name handling never permits ordinary credential fields or unselected schema roots."""
+    with pytest.raises(SecretBoundaryError):
+        assert_secret_free(value)
+
+
+@pytest.mark.parametrize("value", ["real-value", "OPENAI_API_KEY", {"value": "[REDACTED]"}])
+def test_secret_fields_only_allow_the_exact_recorded_redaction_marker(value: JsonValue) -> None:
+    """Redacted fields preserve names while actual credentials/config references fail closed."""
+    assert_secret_free({"api_key": "[REDACTED]"})
+    with pytest.raises(SecretBoundaryError, match="api_key"):
+        assert_secret_free({"api_key": value})
+
+
+@pytest.mark.parametrize(
+    "keyword", ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]
+)
+@pytest.mark.parametrize(
+    "declaration",
+    ["synthetic-unrecognized-value", ["synthetic-unrecognized-value"], 42, 1.25, None],
+)
+def test_malformed_credential_schema_declarations_use_the_ordinary_boundary(
+    keyword: str, declaration: JsonValue
+) -> None:
+    """Malformed schema declarations cannot turn credential field values into harmless labels."""
+    value: JsonObject = {"name": "metadata", "input_schema": {keyword: {"password": declaration}}}
+    with pytest.raises(SecretBoundaryError):
+        assert_secret_free(value)
+    redacted, count = redact_recorded_json(value)
+    assert count == 1
+    assert redacted == {"name": "metadata", "input_schema": {keyword: {"password": "[REDACTED]"}}}
+    assert_secret_free(redacted)
+
+
+@pytest.mark.parametrize("declaration", [True, False, {}, {"type": "string"}])
+def test_valid_credential_property_schema_shapes_retain_their_declarations(
+    declaration: JsonValue,
+) -> None:
+    """Boolean and object property schemas remain valid declared parameter information."""
+    value: JsonObject = {
+        "name": "lookup",
+        "input_schema": {
+            "properties": {"password": declaration},
+            "required": ["password"],
+            "dependentRequired": {"password": ["username"]},
+        },
+    }
+    assert_secret_free(value)
+    assert redact_recorded_json(value) == (value, 0)
+
+
+@pytest.mark.parametrize("keyword", ["required", "dependentRequired"])
+def test_malformed_schema_label_collections_use_the_ordinary_boundary(keyword: str) -> None:
+    """Malformed label collections cannot hide credential field values in ordinary metadata."""
+    value: JsonObject = {
+        "name": "metadata",
+        "input_schema": {
+            keyword: {
+                "password": "synthetic-unrecognized-value",
+            }
+        },
+    }
+    with pytest.raises(SecretBoundaryError):
+        assert_secret_free(value)
+    redacted, count = redact_recorded_json(value)
+    assert count == 1
+    assert redacted == {"name": "metadata", "input_schema": {keyword: {"password": "[REDACTED]"}}}
+    assert_secret_free(redacted)
+
+
+def _reference_json_bytes(value: object) -> bytes:
+    """The encoder canonical_json_bytes promised before its fast path, verbatim."""
+    return json.dumps(
+        value, allow_nan=False, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    ).encode("utf-8")
+
+
+def test_canonical_json_is_byte_identical_to_the_reference_for_every_code_point() -> None:
+    """Every non-surrogate code point (controls, '/', U+2028, astral, emoji) renders identically."""
+    code_points = [*range(0xD800), *range(0xE000, 0x110000)]
+    for start in range(0, len(code_points), 4096):
+        text = "".join(chr(point) for point in code_points[start : start + 4096])
+        value = {"text": text, "single": [chr(point) for point in code_points[start : start + 64]]}
+        assert canonical_json_bytes(value) == _reference_json_bytes(value)
+
+
+def test_canonical_json_orders_keys_by_code_point_like_the_reference() -> None:
+    """Astral keys sort after high-BMP keys (code-point order, never UTF-16 order)."""
+    rng = random.Random(7)
+    for _ in range(2_000):
+        value = {
+            "".join(
+                chr(
+                    rng.choice(
+                        [
+                            rng.randint(0, 0x7F),
+                            rng.randint(0x80, 0xD7FF),
+                            rng.randint(0xE000, 0xFFFF),
+                            rng.randint(0x10000, 0x10FFFF),
+                        ]
+                    )
+                )
+                for _ in range(rng.randint(0, 4))
+            ): rng.randint(-3, 3)
+            for _ in range(rng.randint(0, 6))
+        }
+        assert canonical_json_bytes(value) == _reference_json_bytes(value)
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        0.0,
+        -0.0,
+        0.1,
+        0.7,
+        1.5,
+        1e15,
+        1e16,
+        1e22,
+        1e-4,
+        1e-5,
+        1e-7,
+        5e-324,
+        1.7976931348623157e308,
+        2**63 - 1,
+        2**63,
+        2**64 - 1,
+        -(2**63),
+        True,
+        False,
+        None,
+    ],
+)
+def test_canonical_json_renders_numbers_exactly_like_the_reference(number: JsonValue) -> None:
+    """Exponent floats and 64-bit edges render exactly like the reference."""
+    value: JsonValue = {"n": number, "list": [number, {"x": number}]}
+    assert canonical_json_bytes(value) == _reference_json_bytes(value)
+
+
+def test_canonical_json_random_floats_match_the_reference() -> None:
+    """Shortest-repr floats across magnitudes render identically."""
+    rng = random.Random(11)
+    values = [
+        rng.random() * 10 ** rng.randint(-30, 30) * rng.choice([-1, 1]) for _ in range(20_000)
+    ]
+    assert canonical_json_bytes({"v": values}) == _reference_json_bytes({"v": values})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"n": 2**64},
+        {"n": -(2**63) - 1},
+        {1: "int key"},
+        {"t": (1, "a", (2.5, None))},
+    ],
+)
+def test_big_integers_int_keys_and_tuples_render_like_the_reference(value: object) -> None:
+    """Big integers, non-string keys and tuples render exactly like the reference."""
+    # Deliberately outside JsonValue (int keys, tuples): the boundary must still match.
+    assert canonical_json_bytes(cast("JsonValue", value)) == _reference_json_bytes(value)
+
+
+@pytest.mark.parametrize("value", [{"x": float("nan")}, {"x": float("inf")}, {"s": "a\ud800"}])
+def test_values_the_reference_refuses_are_still_refused(value: object) -> None:
+    """Non-finite floats and lone surrogates fail exactly as before instead of becoming null."""
+    with pytest.raises((ValueError, UnicodeEncodeError)):
+        canonical_json_bytes(cast("JsonValue", value))
+    with pytest.raises((ValueError, UnicodeEncodeError)):
+        _reference_json_bytes(value)
+
+
+def test_a_self_referencing_container_still_raises_the_reference_error() -> None:
+    """A cycle is refused, never a hang."""
+    looped: list[object] = [1]
+    looped.append(looped)
+    with pytest.raises(ValueError, match="Circular reference detected"):
+        canonical_json_bytes(cast("JsonValue", {"x": looped}))
+
+
+def test_a_shared_sub_object_renders_like_the_reference() -> None:
+    """A container reached twice without a cycle is still rendered (by the reference)."""
+    shared: JsonValue = {"b": [1, 2]}
+    value: JsonValue = {"one": shared, "two": shared}
+    assert canonical_json_bytes(value) == _reference_json_bytes(value)

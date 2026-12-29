@@ -13,7 +13,7 @@ use crate::events::{Event, Usage};
 use crate::rate_limit_headers::{caller_rate_limit_headers, harvest_rate_limit_headers};
 use crate::relay::{ended_without_terminal, remaining, track_event, UpstreamRelay};
 use crate::replay_repair::AttemptRepair;
-use crate::settlement::AttemptGuard;
+use crate::settlement::{AttemptGuard, CommitReason};
 use crate::tool_search::{withheld_overflow_failure, ToolSearchRound};
 use crate::upstream::open_stream;
 use serde_json::Value;
@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 #[path = "google_cache.rs"]
 mod google_cache;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_attempt(
     ctx: &WaterfallContext<'_>,
     guard: &mut AttemptGuard,
@@ -30,6 +31,8 @@ pub(super) async fn run_attempt(
     repaired: &mut Option<Value>,
     reactive_repair: bool,
     search_rounds: &[ToolSearchRound],
+    sole_rung: bool,
+    content_filter_failover: bool,
 ) -> AttemptEnd {
     let Some(dialect) = Dialect::from_str(&wire.dialect) else {
         // Admission validated every dialect; reaching here is wire drift.
@@ -69,21 +72,30 @@ pub(super) async fn run_attempt(
             };
         }
     };
-    let cached_wire =
-        match google_cache::prepare(ctx, wire, reactive_repair || repaired.is_some()).await {
-            Ok(wire) => wire,
-            Err(failure) => {
-                return AttemptEnd::Ladder {
-                    failure,
-                    refusal_eligible: false,
-                    exhaustion_flush: Vec::new(),
-                    usage: None,
-                    tool_names: Vec::new(),
-                    opened: false,
-                    encrypted_reasoning_stripped: false,
-                };
-            }
-        };
+    let caller_scope = ctx.bridge.replay_repair_scope(ctx.caller_scope);
+    // A conversation whose thought signatures this rung already refused dials
+    // plain, so the repair can reach its whole history.
+    let plain_only = reactive_repair
+        || repaired.is_some()
+        || crate::thought_signature_repair::remembers_refused_signature(
+            wire,
+            caller_scope.as_deref(),
+        );
+    let plain_wire = wire;
+    let cached_wire = match google_cache::prepare(ctx, wire, plain_only).await {
+        Ok(wire) => wire,
+        Err(failure) => {
+            return AttemptEnd::Ladder {
+                failure,
+                refusal_eligible: false,
+                exhaustion_flush: Vec::new(),
+                usage: None,
+                tool_names: Vec::new(),
+                opened: false,
+                encrypted_reasoning_stripped: false,
+            };
+        }
+    };
     // A gateway-chosen cache the provider refuses (expired early, evicted, a
     // stale resource) re-dials the same rung on its plain wire: the successor
     // is a reactive repair, which never prepares a cache.
@@ -103,32 +115,52 @@ pub(super) async fn run_attempt(
     // was a no-op: 251 of 251 header timeouts on lanes carrying 90 s and
     // 120 s allowances cut at exactly 60 s (production, 2026-09-16).
     let phase_timeout = Duration::from_secs_f64(wire.timeout_seconds.max(0.001));
-    let first_byte_allowance_for = || {
-        first_byte_allowance(
-            wire,
-            ctx.time_to_first_byte,
-            ctx.time_to_first_byte_slope_seconds_per_million_input_tokens,
-            ctx.approximate_input_tokens,
-        )
+    // Per dial: the instant the rung's own first-byte allowance expires
+    // (capped at the shared budget), and the first-byte and first-token
+    // deadlines the dial actually waits for. The per-rung allowances exist to
+    // trigger failover; when no other rung could take a timeout from this
+    // dial (`sole_rung`), cutting the wait would end the request with nowhere
+    // to go, so the dial waits out the request's whole pre-first-byte budget
+    // instead (production, 2026-11-17: a one-lane Gemini route cut at its
+    // 15 s allowance while the provider answered at 16-20 s).
+    let dial_bounds = || {
+        let now = Instant::now();
+        let allowance = ctx.capped(
+            now + first_byte_allowance(
+                wire,
+                ctx.time_to_first_byte,
+                ctx.time_to_first_byte_slope_seconds_per_million_input_tokens,
+                ctx.approximate_input_tokens,
+            ),
+        );
+        if sole_rung {
+            let budget = ctx.pre_commit_deadline();
+            return (allowance, budget, budget);
+        }
+        // The first-token bound the relay enforces once the headers are in:
+        // its own base (thinking models on a chat wire stream nothing for a
+        // minute and more), the same input slope, absolute from the same dial.
+        let first_token = ctx.capped(
+            now + first_token_allowance(
+                wire,
+                ctx.time_to_first_token,
+                ctx.time_to_first_byte_slope_seconds_per_million_input_tokens,
+                ctx.approximate_input_tokens,
+            ),
+        );
+        (allowance, allowance, first_token)
     };
-    let mut first_byte_deadline = ctx.capped(Instant::now() + first_byte_allowance_for());
-    // The first-token bound the relay enforces once the headers are in: its
-    // own base (thinking models on a chat wire stream nothing for a minute
-    // and more), the same input slope, absolute from the same dial.
-    let first_token_allowance_for = || {
-        first_token_allowance(
-            wire,
-            ctx.time_to_first_token,
-            ctx.time_to_first_byte_slope_seconds_per_million_input_tokens,
-            ctx.approximate_input_tokens,
-        )
-    };
-    let mut first_token_deadline = ctx.capped(Instant::now() + first_token_allowance_for());
+    let (mut allowance_deadline, mut first_byte_deadline, mut first_token_deadline) = dial_bounds();
     // What is already known repairs the first dial: the payload this request
     // stripped on an earlier dial of the rung, else the payloads this worker
     // remembers the caller's provider refusing.
-    let caller_scope = ctx.bridge.replay_repair_scope(ctx.caller_scope);
-    let mut repair = AttemptRepair::begin(wire, caller_scope.as_deref(), repaired, ctx.request_id);
+    let mut repair = AttemptRepair::begin(
+        wire,
+        plain_wire,
+        caller_scope.as_deref(),
+        repaired,
+        ctx.request_id,
+    );
     if reactive_repair {
         repair.mark_reactive_successor();
     }
@@ -184,8 +216,11 @@ pub(super) async fn run_attempt(
         {
             inject = false;
             refusal_unconfirmed = true;
-            first_byte_deadline = ctx.capped(Instant::now() + first_byte_allowance_for());
-            first_token_deadline = ctx.capped(Instant::now() + first_token_allowance_for());
+            (
+                allowance_deadline,
+                first_byte_deadline,
+                first_token_deadline,
+            ) = dial_bounds();
             continue 'dial;
         }
         let response = match opened {
@@ -206,7 +241,14 @@ pub(super) async fn run_attempt(
                     };
                 }
                 return AttemptEnd::Ladder {
-                    failure: customer_owned(attribute_header_timeout(ctx, failure), wire),
+                    failure: customer_owned(
+                        attribute_header_timeout(
+                            ctx,
+                            repair.unrepaired(failure),
+                            allowance_deadline,
+                        ),
+                        wire,
+                    ),
                     refusal_eligible: false,
                     exhaustion_flush: Vec::new(),
                     usage: None,
@@ -250,6 +292,7 @@ pub(super) async fn run_attempt(
         }
         relay.set_serialize_tool_calls(wire.serialize_tool_calls);
         relay.set_cache_writes_within_reads(wire.cache_writes_within_reads);
+        relay.set_provider_reported_cost(wire.provider == crate::events::OPENROUTER_PROVIDER);
         relay.set_twelve_hour_cache_writes(
             wire.upstream_payload
                 .pointer("/prompt_cache_options/ttl")
@@ -257,6 +300,7 @@ pub(super) async fn run_attempt(
                 == Some("12h"),
         );
         relay.set_gemini_cache_writes(wire.automatic_cache_written_tokens);
+        relay.set_code_assist_envelope(wire.code_assist_envelope);
         relay.set_native_tool_translation(wire.native_tool_translation.clone());
         relay.set_tool_search_tool_name(ctx.tool_search.map(|search| search.tool_name.clone()));
         if !wire.model_id.is_empty() {
@@ -268,6 +312,9 @@ pub(super) async fn run_attempt(
             relay.set_customer_managed_provider(Some(wire.provider.clone()));
         }
         relay.set_tenant_origin(wire.tenant_origin);
+        relay.set_signature_issuer(
+            (dialect == Dialect::GeminiGenerateContent).then(|| wire.deployment_id.clone()),
+        );
         // Refusal deltas are withheld when the alias revision opted into
         // refusal failover, or when a failover-only rung downstream accepts
         // an unnamed refusal (`fallback_rules`); the ladder decision below
@@ -282,6 +329,9 @@ pub(super) async fn run_attempt(
         let mut withheld: Vec<Event> = Vec::new();
         let mut withheld_bytes = 0usize;
         let mut private_reasoning = commit::PrivateReasoning::default();
+        let mut held_tools = commit::HeldToolCalls::default();
+        // Whether private reasoning was withheld before commit (observation only).
+        let mut held_private = false;
         // Any event before a failure (private reasoning included) is generated
         // work: such a dial is the attempt's answer and is never re-dialed.
         let mut produced = false;
@@ -312,10 +362,11 @@ pub(super) async fn run_attempt(
                         inject = false;
                         refusal_unconfirmed = true;
                         guard.forget_discarded_dial();
-                        first_byte_deadline =
-                            ctx.capped(Instant::now() + first_byte_allowance_for());
-                        first_token_deadline =
-                            ctx.capped(Instant::now() + first_token_allowance_for());
+                        (
+                            allowance_deadline,
+                            first_byte_deadline,
+                            first_token_deadline,
+                        ) = dial_bounds();
                         continue 'dial;
                     }
                     return AttemptEnd::Ladder {
@@ -340,12 +391,56 @@ pub(super) async fn run_attempt(
             }
             track_event(&event, &mut usage, &mut tool_names);
             guard.record_first_token(relay.first_token_at());
+            // A turn that opens with a client tool call stays uncommitted
+            // until it ends (bounded), so a call whose arguments never parse
+            // fails before the caller saw any of it and the ladder may retry
+            // it (`commit::HeldToolCalls`).
+            match held_tools.consider(&event, !withheld.iter().any(crate::logprobs::is_refusal)) {
+                commit::Hold::Held => {
+                    relay.private_progress();
+                    continue;
+                }
+                commit::Hold::Release => {
+                    let mut pending = std::mem::take(&mut withheld);
+                    pending.append(&mut held_tools.take());
+                    let prefix = private_reasoning.prefix(&mut pending, event, usage.as_ref());
+                    let visible_refusal = prefix.iter().any(crate::logprobs::is_refusal_text);
+                    let tool_search_dropped_after_output = relay.withheld_search_call_seen();
+                    relay.commit(CommitReason::HeldToolCall);
+                    return AttemptEnd::Committed(Box::new(CommittedAttempt {
+                        depth,
+                        prefix,
+                        relay,
+                        usage,
+                        tool_names,
+                        visible_refusal,
+                        encrypted_reasoning_stripped,
+                        tool_search_rounds: Vec::new(),
+                        tool_search_dropped_after_output,
+                        pace: None,
+                        rate_limit_headers: caller_rate_limits,
+                        collection_failure: None,
+                    }));
+                }
+                commit::Hold::Discard | commit::Hold::Pass => {}
+            }
             if private_reasoning.withhold(&event, wire.reasoning_output_exposed) {
+                held_private = true;
                 relay.private_progress();
                 continue;
             }
+            // The empty refusal marker an OpenAI-compatible filter finish
+            // (`content_filter`/`safety`) emits ahead of its refusal terminal
+            // is not the model's output: while a rung may still take that
+            // refusal, it waits uncommitted so the ladder can
+            // (`content_filter`). Other dialects' empty markers (Anthropic's
+            // refusal stop) commit as before.
+            let filter_marker = content_filter_failover
+                && dialect == Dialect::OpenAiCompatible
+                && matches!(&event, Event::RefusalDelta(text) if text.is_empty());
             if matches!(event, Event::GeminiThoughtPart(_))
                 || crate::logprobs::withhold_before_commit(&event, refusal_failover)
+                || filter_marker
             {
                 // Gemini thought evidence is already charged to the normalizer's
                 // retained-output and worker budgets; an image model signs each
@@ -393,7 +488,7 @@ pub(super) async fn run_attempt(
                     }
                     let prefix = private_reasoning.prefix(&mut withheld, event, usage.as_ref());
                     let tool_search_dropped_after_output = relay.withheld_search_call_seen();
-                    relay.commit();
+                    relay.commit(CommitReason::RefusalWindow);
                     return AttemptEnd::Committed(Box::new(CommittedAttempt {
                         depth,
                         prefix,
@@ -406,6 +501,7 @@ pub(super) async fn run_attempt(
                         tool_search_dropped_after_output,
                         pace: None,
                         rate_limit_headers: caller_rate_limits,
+                        collection_failure: None,
                     }));
                 }
                 withheld_bytes += event_bytes;
@@ -420,11 +516,18 @@ pub(super) async fn run_attempt(
                 // contract; a private-only failure remains failover-safe.
                 let visible_refusal = withheld.iter().any(crate::logprobs::is_refusal_text)
                     || crate::logprobs::is_refusal_text(&event);
+                let reason = if !withheld.is_empty() {
+                    CommitReason::RefusalWindow
+                } else if held_private {
+                    CommitReason::PrivateReasoning
+                } else {
+                    CommitReason::Immediate
+                };
                 let prefix = private_reasoning.prefix(&mut withheld, event, usage.as_ref());
                 // A search call withheld in the same turn is dropped: the
                 // rung is frozen on this output, and the caller is told.
                 let tool_search_dropped_after_output = relay.withheld_search_call_seen();
-                relay.commit();
+                relay.commit(reason);
                 return AttemptEnd::Committed(Box::new(CommittedAttempt {
                     depth,
                     prefix,
@@ -437,6 +540,7 @@ pub(super) async fn run_attempt(
                     tool_search_dropped_after_output,
                     pace: None,
                     rate_limit_headers: caller_rate_limits,
+                    collection_failure: None,
                 }));
             }
             if !event.is_terminal() {
@@ -454,10 +558,11 @@ pub(super) async fn run_attempt(
                         inject = false;
                         refusal_unconfirmed = true;
                         guard.forget_discarded_dial();
-                        first_byte_deadline =
-                            ctx.capped(Instant::now() + first_byte_allowance_for());
-                        first_token_deadline =
-                            ctx.capped(Instant::now() + first_token_allowance_for());
+                        (
+                            allowance_deadline,
+                            first_byte_deadline,
+                            first_token_deadline,
+                        ) = dial_bounds();
                         continue 'dial;
                     }
                     usage = relay.usage_before_failure(usage);
@@ -470,6 +575,7 @@ pub(super) async fn run_attempt(
                             tool_names,
                         };
                     }
+                    let failure = &repair.unrepaired(failure.clone());
                     let typed_refusal = failure.failure_class == FailureClass::Refusal;
                     let exhaustion_flush = if withheld.iter().any(crate::logprobs::is_refusal_text)
                         && !typed_refusal

@@ -7,7 +7,6 @@ import os
 import sys
 from atexit import register
 from collections.abc import Mapping
-from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Literal
@@ -38,45 +37,10 @@ _ALLOWED_EVENT_PROPERTIES: dict[str, frozenset[str]] = {
             "success",
             "input_trace_count",
             "input_step_count",
-            "train_trace_count",
-            "val_trace_count",
-            "heldout_trace_count",
-            "indexed_step_count",
-            "rollouts_used",
-            "frontier_size",
             "duration_seconds",
             "llm_call_count",
             "input_tokens",
             "output_tokens",
-            "cost_usd",
-        }
-    ),
-    "exp router completed": frozenset(
-        {
-            "success",
-            "fit_cell_count",
-            "heldout_cell_count",
-            "candidate_count",
-            "duration_seconds",
-        }
-    ),
-    "exp simulation completed": frozenset(
-        {
-            "success",
-            "rollout_count",
-            "duration_seconds",
-            "input_tokens",
-            "output_tokens",
-            "cost_usd",
-        }
-    ),
-    "exp sft completed": frozenset(
-        {
-            "success",
-            "train_example_count",
-            "heldout_example_count",
-            "training_step_count",
-            "duration_seconds",
             "cost_usd",
         }
     ),
@@ -86,29 +50,24 @@ _COUNT_PROPERTIES = frozenset(
     {
         "input_trace_count",
         "input_step_count",
-        "train_trace_count",
-        "val_trace_count",
-        "heldout_trace_count",
-        "indexed_step_count",
-        "rollouts_used",
-        "frontier_size",
         "llm_call_count",
         "input_tokens",
         "output_tokens",
-        "fit_cell_count",
-        "heldout_cell_count",
-        "candidate_count",
-        "rollout_count",
-        "train_example_count",
-        "heldout_example_count",
-        "training_step_count",
     }
 )
 _NONNEGATIVE_MEASUREMENTS = frozenset({"duration_seconds", "cost_usd"})
 
 
 class _CompletionTelemetryReceipt(BaseModel):
-    """Durable local delivery state for one content-addressed completion event."""
+    """Durable local delivery state for one content-addressed completion event.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 2.
+        event: Event name used for aggregation.
+        completion_id: Identifier joining events for one completion.
+        properties: Content-free event metadata.
+        delivery_status: Delivery outcome recorded for this event.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -117,25 +76,6 @@ class _CompletionTelemetryReceipt(BaseModel):
     completion_id: str
     properties: dict[str, TelemetryValue]
     delivery_status: Literal["pending", "delivered"]
-
-
-@dataclass
-class BuildTelemetryStats:
-    """Corpus and split sizes a build reported, accumulated for one telemetry event."""
-
-    input_trace_count: int = 0
-    input_step_count: int = 0
-    train_trace_count: int = 0
-    val_trace_count: int = 0
-    heldout_trace_count: int = 0
-    indexed_step_count: int = 0
-    rollouts_used: int = 0
-    frontier_size: int = 0
-    duration_seconds: float = 0.0
-    llm_call_count: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cost_usd: float = 0.0
 
 
 def capture(
@@ -261,42 +201,6 @@ def _capture_sanitized(
         return False
 
 
-def capture_build_completed(
-    *,
-    completion_id: str,
-    stats: BuildTelemetryStats,
-    root: str | Path,
-) -> None:
-    """Capture one metadata-only aggregate for a completed local build.
-
-    Args:
-        completion_id: Immutable task-set artifact ID produced by the build.
-        stats: Aggregate build measurements without prompt or response content.
-        root: Project root that owns telemetry preferences and identity.
-    """
-    capture_completion_once(
-        "exp build completed",
-        completion_id,
-        {
-            "success": True,
-            "input_trace_count": stats.input_trace_count,
-            "input_step_count": stats.input_step_count,
-            "train_trace_count": stats.train_trace_count,
-            "val_trace_count": stats.val_trace_count,
-            "heldout_trace_count": stats.heldout_trace_count,
-            "indexed_step_count": stats.indexed_step_count,
-            "rollouts_used": stats.rollouts_used,
-            "frontier_size": stats.frontier_size,
-            "duration_seconds": round(stats.duration_seconds, 3),
-            "llm_call_count": stats.llm_call_count,
-            "input_tokens": stats.input_tokens,
-            "output_tokens": stats.output_tokens,
-            "cost_usd": round(stats.cost_usd, 6),
-        },
-        root=root,
-    )
-
-
 def _completion_receipt_path(root: str | Path, event: str, completion_id: str) -> Path:
     """Return the content-addressed local receipt path for one completion event."""
     receipt_id = sha256_json({"event": event, "completion_id": completion_id})
@@ -379,6 +283,7 @@ def _is_nonnegative_finite_number(value: TelemetryValue) -> bool:
 
 
 def _enabled(root: str | Path) -> bool:
+    """Apply the environment opt-out before resolving the local telemetry preference."""
     if _env_truthy("DO_NOT_TRACK"):
         return False
     env = os.getenv("EXP_TELEMETRY")
@@ -393,6 +298,7 @@ def _enabled(root: str | Path) -> bool:
 
 
 def _env_truthy(name: str) -> bool:
+    """Treat nonempty values outside the explicit false set as enabled."""
     value = os.getenv(name)
     if value is None:
         return False
@@ -403,6 +309,7 @@ def _env_truthy(name: str) -> bool:
 
 
 def _exp_version() -> str:
+    """Read the installed distribution version for telemetry."""
     try:
         return version("experiential")
     except PackageNotFoundError:

@@ -1,4 +1,4 @@
-"""One versioned request-visible feature extractor shared by fit and future runtime."""
+"""Versioned request features for the gateway selector."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from exp.common.core.artifacts import (
     sha256_json,
 )
 from exp.common.models import ModelRequest
-from exp.common.tasks import TaskCase, ToolSchema
+from exp.common.tasks import ToolSchema
 
 ROUTER_FEATURE_EXTRACTOR_ID: ArtifactId = "request-visible-v2"
 ROUTER_FEATURE_SCHEMA_SHA256: Sha256 = sha256_json(
@@ -25,7 +25,14 @@ ROUTER_FEATURE_SCHEMA_SHA256: Sha256 = sha256_json(
 
 
 class RouterFeatureRecord(ContractModel):
-    """Canonical request-visible content sent to the configured embedding model."""
+    """Canonical request-visible content sent to the configured embedding model.
+
+    Attributes:
+        initial_user_intent: User objective available at the start of the interaction.
+        initial_context: Context visible before the first action.
+        tools: Definitions of tools available to the assistant.
+        allowed_tags: Tags eligible for inclusion in the routing features.
+    """
 
     initial_user_intent: str
     initial_context: JsonObject
@@ -34,7 +41,7 @@ class RouterFeatureRecord(ContractModel):
 
 
 class RouterFeatureExtractor:
-    """Render fit tasks and online model requests through one immutable feature schema."""
+    """Render online requests through the frozen feature schema."""
 
     @property
     def extractor_id(self) -> ArtifactId:
@@ -45,25 +52,6 @@ class RouterFeatureExtractor:
     def schema_sha256(self) -> Sha256:
         """Return the exact persisted feature schema digest."""
         return ROUTER_FEATURE_SCHEMA_SHA256
-
-    def from_task(self, task: TaskCase, *, allowed_tags: JsonObject | None = None) -> str:
-        """Render only request-visible fields from one representative fit task.
-
-        Args:
-            task: Canonical task whose partition, lineage, weight, outcomes, and source IDs are
-                deliberately excluded.
-            allowed_tags: Optional caller-approved tags available on the corresponding live call.
-
-        Returns:
-            Deterministic embedding text under the same schema used for live requests.
-        """
-        record = RouterFeatureRecord(
-            initial_user_intent=task.instruction,
-            initial_context=task.initial_context,
-            tools=_ordered_tools(task.tools),
-            allowed_tags=allowed_tags or {},
-        )
-        return self.render(record)
 
     def from_request(
         self,
@@ -118,3 +106,15 @@ class RouterFeatureExtractor:
 def _ordered_tools(tools: tuple[ToolSchema, ...]) -> tuple[ToolSchema, ...]:
     """Canonicalize semantically unordered tool definitions by name."""
     return tuple(sorted(tools, key=lambda tool: tool.name))
+
+
+def router_feature_token_upper_bound(text: str) -> int:
+    """Return the conservative UTF-8 token ceiling used for one router feature.
+
+    Args:
+        text: Exact request-visible router feature.
+
+    Returns:
+        A byte-count upper bound with fixed request framing allowance.
+    """
+    return len(text.encode("utf-8")) + 4

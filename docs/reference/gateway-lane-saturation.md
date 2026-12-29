@@ -219,3 +219,53 @@ provider HTTP 429 is not proof of an unpaid request.
 the observability snapshot and the text metrics expose `rung_saturation_refusals` beside
 `rung_saturated_overflows`. A rising refusal count with a flat overflow count is a pool whose
 every rung is at its default share on this worker: author a bound (or a second lane) for it.
+
+## Strict lane share (default off)
+
+Weighted max-min fair share runs on every bounded rung, but it is soft: an organization
+over its share is shed with `fair_share_shed` and then force-admitted anyway when its ladder
+is exhausted (a free caller on an authored overflow bound, a priority caller up to its
+1.25x / 1.5x ceiling). One organization flooding a lane therefore fills it, and a neighbor
+arriving at the full rung is refused with the `lane_saturated` 429 although it holds nothing.
+
+A host turns on strict lane share with `NativeControlPlane(..., strict_lane_share=True)`
+(threaded to `NativeAttemptAccounting(strict_lane_share=)` and
+`RungLoadRegistry(strict_share=)`). Off, every decision is byte-for-byte the historical one.
+On, every bounded rung (authored or the worker default) applies, per authenticated
+organization (`AuthorizationSnapshot.organization_id`, never a header):
+
+1. **Borrowable.** An organization alone on the rung (no other organization active in the
+   ten-second activity window) uses the whole bound, as before.
+2. **Hard while another waits.** An organization already at its weighted share
+   (`holding + 1 > share`) is refused while another organization is *waiting*: active in
+   the window and holding less than its own share. The shed is `fair_share_shed` with
+   `RungShed.share_refused` and `overflow_ceiling` set, so `overflow_target` never
+   force-admits it, for a free or a priority caller, and a forced pass (the priority
+   overflow, a caller-selected first dial) is judged by the same rule rather than skipping
+   fairness. The caller gets the retryable `lane_saturated` 429 and the freed slots go to
+   the waiting organization.
+3. **Borrow-back.** An under-share organization arriving at a full rung while another
+   organization holds more than its share is admitted past the bound, up to
+   `lane_share.borrow_ceiling(bound)` = `max(bound + 1, floor(bound * 1.25))` (the paying
+   factor of `DEFAULT_BOUND_OVERFLOW_FACTORS`). A trickling neighbor is not refused for
+   slots the flooder took while it was alone; past the ceiling the bound sheds as before.
+   1.25 x half the worker's permits stays below all of them, so the 2026-09-19 protection
+   holds.
+
+A departing organization's share redistributes once its window lapses with nothing in
+flight. Strict share judges a request's FIRST dispatch only: a failover, a throttle redial,
+a tool-search or reasoning-repair round, and a reasoning-pinned or refusing cache-placed
+rung keep the historical decision for continuity, and still count toward the
+organization's holding. A `:fast` reservation keeps its own class rules.
+
+Counters are kept in memory per worker and are monotonic:
+`RungLoadRegistry.share_counters()` (and `NativeControlPlane.lane_share_counters()`)
+returns `LaneShareCounter(deployment_id, connection, organization_id, share_refusals,
+share_borrows)` per (rung, organization), at most 256 organizations per rung (least
+recently counted evicted first); `per_rung=True` returns each rung's aggregate with
+`organization_id=None`, never evicted. The metrics snapshot carries the worker totals
+`rung_share_refusals` / `rung_share_borrows` (also in the text exposition as
+`exp_gateway_rung_share_refusals_total` / `exp_gateway_rung_share_borrows_total`) and the
+per-rung split as the JSON-only `rung_share_counters`, like the learned ceilings, so the
+exposition carries no per-rung label cardinality. A refusal also counts in
+`rung_saturation_refusals`.

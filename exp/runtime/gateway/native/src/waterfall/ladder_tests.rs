@@ -3,8 +3,7 @@
 //! advance, exhaustion `Retry-After`) on the real loop rather than on its parts.
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::AtomicUsize, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use pyo3::prelude::*;
@@ -16,11 +15,10 @@ use crate::bridge::Bridge;
 use crate::throttle_backoff::ThrottleRedial;
 use crate::upstream::build_client;
 
-/// A control plane that mirrors the python candidate policy for one two-rung
-/// route: a `throttle_backoff` reservation redials the same depth while the
-/// per-rung redial cap allows, a failover-eligible failure advances, and
-/// anything else exhausts with the failure echoed back. Every call is
-/// recorded so the test can read the ledger story.
+/// A control plane mirroring the python candidate policy for one two-rung route:
+/// a `throttle_backoff` reservation redials the same depth while the per-rung
+/// redial cap allows, a failover-eligible failure advances, and anything else
+/// exhausts with the failure echoed back, every call recorded for the test.
 const PLANE_SOURCE: &std::ffi::CStr = cr#"
 import json
 import threading
@@ -39,15 +37,14 @@ class Plane:
         # `native_fallback_rules.eligible_depths`; and a scripted first depth
         # for the contract-violation test.
         self.rules = [None, None]
-        self.first_depth = None
-        self.refusal_failover = False
+        self.first_depth = None; self.refusal_failover = False; self.same_redial = 0
 
     def configure(self, argument):
         data = json.loads(argument)
         with self.lock:
-            self.rules = data.get("rules", self.rules)
+            self.rules = data.get("rules", self.rules); self.counts = [0] * len(self.rules)
             self.first_depth = data.get("first_depth")
-            self.refusal_failover = data.get("refusal_failover", self.refusal_failover)
+            self.refusal_failover = data.get("refusal_failover", self.refusal_failover); self.same_redial = data.get("same_redial", 0)
         return "{}"
 
     def admits(self, depth, failure):
@@ -81,6 +78,7 @@ class Plane:
                 candidate = depth
             elif depth + 1 < len(self.counts) and self.admits(depth + 1, failure):
                 candidate = depth + 1
+            elif self.same_redial and failure.get("retryable_same_deployment") and self.counts[depth] < self.same_redial: candidate = depth
             else:
                 return json.dumps({"exhausted": True, "failure": failure})
             self.counts[candidate] += 1
@@ -129,9 +127,8 @@ pub(super) enum Answer {
     Forbidden(&'static str),
     /// A 200 event stream carrying these SSE frames, then `[DONE]`.
     Stream(&'static [&'static str]),
-    /// A 200 native Responses event stream carrying these SSE frames and
-    /// then a `response.completed` terminal (the Responses wire has no
-    /// `[DONE]`).
+    /// A 200 native Responses event stream carrying these SSE frames, then a
+    /// `response.completed` terminal (the Responses wire has no `[DONE]`).
     ResponsesStream(&'static [&'static str]),
     /// A 200 native Responses event stream whose only frame is this
     /// `response.failed` terminal (how OpenRouter's Responses relay reports
@@ -288,6 +285,7 @@ pub(super) fn wire(deployment_id: &str, url: &str, throttle_redial_budget: u32) 
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: "openai".to_string(),
+        upstream: "openai".to_string(),
         deployment_id: deployment_id.to_string(),
         exact_model_id: "fixture-model".into(),
         dialect: "openai_compatible".to_string(),
@@ -300,12 +298,11 @@ pub(super) fn wire(deployment_id: &str, url: &str, throttle_redial_budget: u32) 
         automatic_cache: false,
         automatic_cache_written_tokens: None,
         timeout_seconds: 10.0,
-        upstream_payload: json!({
-            "model": "gpt-test",
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": true,
-        }),
+        upstream_payload: std::sync::Arc::new(json!({
+            "model": "gpt-test", "messages": [{"role": "user", "content": "hi"}], "stream": true,
+        })),
         upstream_body: None,
+        upstream_payload_from: None,
         fireworks_reasoning_route_sha256: None,
         hunyuan_reasoning_route_sha256: None,
         reasoning_output_exposed: false,
@@ -322,15 +319,17 @@ pub(super) fn wire(deployment_id: &str, url: &str, throttle_redial_budget: u32) 
         throttle_redial: None,
         failover_only_on: None,
         zdr_constrained: false,
+        code_assist_envelope: false,
         capture_logprobs: false,
+        rung_family: None,
+        public_provider: None,
     }
 }
 
-/// One native Responses rung whose replayed input carries these reasoning
-/// payloads (sealed elsewhere, as far as the scripted rung is concerned)
-/// beside the caller's visible turns. Every test names its own payloads: the
-/// per-worker repair memory is process-global, so a payload one test's
-/// refusal remembers would be stripped proactively in another.
+/// One native Responses rung whose replayed input carries these reasoning payloads (sealed
+/// elsewhere, as far as the scripted rung is concerned) beside the caller's visible turns.
+/// Every test names its own payloads: the per-worker repair memory is process-global, so a
+/// payload one test's refusal remembers would be stripped proactively in another.
 pub(super) fn responses_wire(deployment_id: &str, url: &str, encrypted: &[&str]) -> DeploymentWire {
     // The Codex shape: the call replays with the provider id of its turn.
     let mut input = vec![
@@ -349,13 +348,13 @@ pub(super) fn responses_wire(deployment_id: &str, url: &str, encrypted: &[&str])
         native_tool_translation: Default::default(),
         dialect: "openai_responses".to_string(),
         url: url.replace("/v1/chat/completions", "/v1/responses"),
-        upstream_payload: json!({
+        upstream_payload: std::sync::Arc::new(json!({
             "model": "gpt-test",
             "input": input,
             "store": false,
             "stream": true,
             "include": ["reasoning.encrypted_content"],
-        }),
+        })),
         ..wire(deployment_id, url, 0)
     }
 }
@@ -399,7 +398,7 @@ pub(super) const SCHEDULE: ThrottleRedial = ThrottleRedial {
     max_delay_ms: 2_000,
 };
 
-const TEXT_FRAME: &str = "{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}";
+pub(super) const TEXT_FRAME: &str = "{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}";
 const THROTTLE_FRAME: &str = "{\"error\":{\"code\":\"rate_limit_exceeded\",\
                               \"message\":\"Rate limit reached\"}}";
 
@@ -496,6 +495,7 @@ impl Harness {
             output_token_cap: None,
             tool_search: None,
             output_guardrails: None,
+            buffered: &[],
         };
         let won = acquire_attempt(&context, &mut guard).await;
         (won, guard)
@@ -864,7 +864,7 @@ fn gemini_relay_refusal_http_and_sse_stop_the_default_ladder_and_settle_once() {
             assert_eq!(error.error_type, "invalid_request_error");
             assert_eq!(
                 error.message,
-                "provider refused the request: content policy"
+                "The model's provider declined this request (content policy). Rephrase the request or choose another model."
             );
             assert_eq!(
                 error.json_body()["error"]["refusal_reason"],
@@ -888,7 +888,7 @@ fn gemini_relay_refusal_http_and_sse_stop_the_default_ladder_and_settle_once() {
                     "refusal_reason": "content_policy",
                     "provider_detail": detail,
                     "customer_owned": false,
-                    "retry_after_seconds": null,
+                    "retry_after_seconds": null, "provider_content_filter": true,
                 }),
             );
         });
@@ -966,8 +966,7 @@ fn a_failover_only_rung_is_skipped_for_failures_its_set_does_not_name() {
 fn a_first_dial_reserved_on_a_failover_only_rung_fails_closed() {
     block_on(async {
         let harness = Harness::new();
-        // A control plane that violates the contract by answering the rule
-        // rung for the first dial.
+        // A control plane that violates the contract by answering the rule rung for the first dial.
         harness
             .configure(json!({"rules": [null, ["refusal:cyber_policy"]], "first_depth": 1}))
             .await;

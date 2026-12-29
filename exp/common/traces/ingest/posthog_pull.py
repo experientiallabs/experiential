@@ -68,7 +68,15 @@ class PostHogHttpClient(Protocol):
 
 @dataclass(frozen=True)
 class PostHogPullRequest:
-    """Authorized PostHog pull settings, excluding persisted credential values."""
+    """Authorized PostHog pull settings, excluding persisted credential values.
+
+    Attributes:
+        project_id: PostHog project to query.
+        limit: Maximum number of events to retrieve. Defaults to 1000.
+        since: Lower time bound on the query.
+        host: PostHog API origin.
+        api_key: Credential used for this query, omitted from stored evidence.
+    """
 
     project_id: str
     limit: int = 1_000

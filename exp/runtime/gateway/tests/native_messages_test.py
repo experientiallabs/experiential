@@ -33,7 +33,7 @@ import pytest
 from openai import OpenAI
 from websockets.sync.client import connect
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, JsonValue
 from exp.common.models import ModelCapabilities
 from exp.runtime.gateway.lifecycle_test import _configured_gateway
 from exp.runtime.gateway.management import GatewayManagement
@@ -78,9 +78,9 @@ _DRIVER_SOURCE = textwrap.dedent(
             class LoopbackControlPlane(NativeControlPlane):
                 """Redirect only the admitted network destination to the local mock."""
 
-                def admit(self, argument: str) -> str:
+                def admit(self, argument: str, body: bytes | None = None) -> str:
                     """Keep real decoding, admission and frozen payloads; replace the URL."""
-                    admitted = json.loads(super().admit(argument))
+                    admitted = json.loads(super().admit(argument, body))
                     for rung in admitted["route"]:
                         assert rung["url"] == config["expected_destination"]
                         rung["url"] = config["mock_destination"]
@@ -982,7 +982,13 @@ class _ResponsesUpstream(BaseHTTPRequestHandler):
 
 @dataclass(frozen=True)
 class _ServingEngine:
-    """One live native serving subprocess and its access facts."""
+    """One live native serving subprocess and its access facts.
+
+    Attributes:
+        port: Local listener port assigned to the fixture.
+        raw_key: One-time key material to deliver to the authorized caller.
+        root: Local artifact storage root.
+    """
 
     port: int
     raw_key: str
@@ -1639,6 +1645,60 @@ def test_protocol_and_key_failures_are_anthropic_shaped(engine: _ServingEngine) 
     assert malformed_count.json()["error"]["type"] == "invalid_request_error"
 
 
+def test_openai_stream_options_serve_on_a_messages_stream(engine: _ServingEngine) -> None:
+    """Chat's ``stream_options`` on /v1/messages serves instead of a named 400.
+
+    Clients with a configured OpenAI-style body overlay (opencode, for
+    example) send ``{"include_usage": true}`` on Messages streams. The
+    Anthropic stream always carries usage, so the request is already
+    satisfied and nothing is disclosed; ``include_usage: false`` serves with the field disclosed on
+    the message object, and an unknown key inside the object stays a 400.
+    """
+
+    def stream(options: JsonValue) -> list[JsonObject]:
+        """Send one Messages stream carrying ``options`` and decode its SSE payloads."""
+        with httpx.stream(
+            "POST",
+            f"{engine.base}/v1/messages",
+            headers={"x-api-key": engine.raw_key},
+            json={**_messages_body("fast-token", stream=True), "stream_options": options},
+            timeout=30.0,
+        ) as response:
+            assert response.status_code == 200
+            raw = b"".join(response.iter_bytes()).decode()
+        payloads: list[JsonObject] = []
+        for line in raw.splitlines():
+            if line.startswith("data: "):
+                payload = json.loads(line.removeprefix("data: "))
+                assert isinstance(payload, dict)
+                payloads.append(payload)
+        return payloads
+
+    honored = stream({"include_usage": True})
+    message_delta = next(payload for payload in honored if payload["type"] == "message_delta")
+    assert cast("JsonObject", message_delta["usage"])["output_tokens"] == 4
+    honored_start = next(payload for payload in honored if payload["type"] == "message_start")
+    assert "x-experiential-ignored-parameters" not in cast("JsonObject", honored_start["message"])
+
+    opted_out = stream({"include_usage": False})
+    opted_out_start = next(payload for payload in opted_out if payload["type"] == "message_start")
+    opted_out_message = cast("JsonObject", opted_out_start["message"])
+    assert opted_out_message["x-experiential-ignored-parameters"] == [
+        "stream_options.include_usage->ignored(always_included)"
+    ]
+    assert any(payload["type"] == "message_delta" for payload in opted_out)
+
+    malformed = httpx.post(
+        f"{engine.base}/v1/messages",
+        headers={"x-api-key": engine.raw_key},
+        json={**_messages_body("fast-token", stream=True), "stream_options": {"chunk": 1}},
+        timeout=10.0,
+    )
+    assert malformed.status_code == 400
+    assert malformed.json()["error"]["type"] == "invalid_request_error"
+    assert "stream_options.chunk" in malformed.json()["error"]["message"]
+
+
 def test_count_tokens_answers_anthropic_shape_from_the_gateway_estimate(
     engine: _ServingEngine,
 ) -> None:
@@ -1651,6 +1711,7 @@ def test_count_tokens_answers_anthropic_shape_from_the_gateway_estimate(
     """
 
     def counted_requests() -> int:
+        """Read the identity-scoped count of accepted Messages requests."""
         report = httpx.get(
             f"{engine.base}/usage.json", headers={"x-api-key": engine.raw_key}, timeout=10.0
         ).json()
@@ -1724,10 +1785,13 @@ def test_native_serves_an_effort_on_a_reasoning_less_route_by_dropping_it(
 def test_native_drops_unsupported_top_k_with_disclosure(
     engine: _ServingEngine,
 ) -> None:
-    """A route without top-k support serves the request with top_k dropped and disclosed,
+    """Disclose omitted top-k sampling.
+
+    A route without top-k support serves the request with top_k dropped and disclosed,
     not a hard field-error reject (the owner-approved adapt-on-disagreement policy): top_k
     is a sampling preference whose absence still returns a valid answer, and the /v1/messages
-    envelope discloses the drop the same way the Chat path does."""
+    envelope discloses the drop the same way the Chat path does.
+    """
     payload = {**_messages_body("fast-token"), "top_k": 3}
     headers = {"x-api-key": engine.raw_key}
     native = httpx.post(
@@ -2768,10 +2832,13 @@ def test_provider_400_keeps_the_generic_message_for_a_body_dump(
 def test_custom_tool_calls_round_trip_through_the_native_responses_lane(
     responses_engine: _ServingEngine,
 ) -> None:
-    """Codex-native custom tools serve end to end: the additional_tools input
+    """Round-trip custom tool calls through native Responses.
+
+    Codex-native custom tools serve end to end: the additional_tools input
     item forwards byte-for-byte to the provider, and the provider's freeform
     custom_tool_call streams back to the caller with its native event names
-    (all shapes captured live 2026-08-30)."""
+    (all shapes captured live 2026-08-30).
+    """
     with _ResponsesUpstream.payloads_lock:
         _ResponsesUpstream.payloads.clear()
     additional_tools = {
@@ -2825,13 +2892,16 @@ def test_hosted_web_search_serves_and_continues_through_the_native_responses_lan
     responses_engine: _ServingEngine,
     stream: bool,
 ) -> None:
-    """Hosted web search serves end to end: the native web_search declaration
+    """Continue a native Responses turn after hosted search.
+
+    Hosted web search serves end to end: the native web_search declaration
     forwards verbatim, the provider's web_search_call item and its lifecycle
     frames reach the caller intact with the answer's URL citation attached,
     and a previous_response_id continuation replays the verbatim item.
 
     Production incident (2026-09-04): the web_search_call output item killed
-    the stream as malformed_response post-dispatch across three orgs."""
+    the stream as malformed_response post-dispatch across three orgs.
+    """
     with _ResponsesUpstream.payloads_lock:
         _ResponsesUpstream.payloads.clear()
     headers = {"authorization": f"Bearer {responses_engine.raw_key}"}
@@ -3523,3 +3593,79 @@ def test_incapable_numeric_budget_never_reaches_upstream(
     assert response.json()["error"]["param"] == "thinking_budget"
     with _SseUpstream.payloads_lock:
         assert _SseUpstream.payloads == []
+
+
+def test_responses_max_tool_calls_reaches_the_native_responses_provider(
+    responses_engine: _ServingEngine,
+) -> None:
+    """Serve the built-in tool-call budget and forward it on the native Responses wire.
+
+    Production 2026-11-16: the field was refused pre-admission as unsupported.
+    """
+    with _ResponsesUpstream.payloads_lock:
+        before = len(_ResponsesUpstream.payloads)
+    response = httpx.post(
+        f"{responses_engine.base}/v1/responses",
+        headers={"authorization": f"Bearer {responses_engine.raw_key}"},
+        json={
+            "model": "responses",
+            "input": "count-only",
+            "tools": [{"type": "web_search"}],
+            "max_tool_calls": 2,
+        },
+        timeout=30.0,
+    )
+    assert response.status_code == 200, response.text
+    assert "x-experiential-ignored-parameters" not in response.json()
+    # The accepted cap is reflected on the response object, as OpenAI does.
+    assert response.json()["max_tool_calls"] == 2
+    with _ResponsesUpstream.payloads_lock:
+        dispatched = _ResponsesUpstream.payloads[before:]
+    assert len(dispatched) == 1
+    assert dispatched[0]["max_tool_calls"] == 2
+
+
+def test_responses_max_tool_calls_is_gateway_enforced_on_a_compatible_provider(
+    engine: _ServingEngine,
+) -> None:
+    """Limit tool calls even when the provider has no native cap.
+
+    Off the native wire no provider runs a hosted tool, so the budget is honored
+    by the gateway: served, never sent, and nothing disclosed.
+    """
+    with _SseUpstream.payloads_lock:
+        before = len(_SseUpstream.payloads)
+    response = httpx.post(
+        f"{engine.base}/v1/responses",
+        headers={"authorization": f"Bearer {engine.raw_key}"},
+        json={"model": "coding", "input": "hello", "max_tool_calls": 1},
+        timeout=30.0,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "completed"
+    assert "x-experiential-ignored-parameters" not in response.json()
+    assert response.json()["max_tool_calls"] == 1
+    with _SseUpstream.payloads_lock:
+        dispatched = _SseUpstream.payloads[before:]
+    assert len(dispatched) == 1
+    assert "max_tool_calls" not in dispatched[0]
+
+
+@pytest.mark.parametrize("value", (-1, "2"))
+def test_invalid_responses_max_tool_calls_is_rejected_before_provider_dispatch(
+    engine: _ServingEngine, value: JsonValue
+) -> None:
+    """A budget that is not a non-negative integer is a named client error, never an attempt."""
+    with _SseUpstream.payloads_lock:
+        before = len(_SseUpstream.payloads)
+    response = httpx.post(
+        f"{engine.base}/v1/responses",
+        headers={"authorization": f"Bearer {engine.raw_key}"},
+        json={"model": "coding", "input": "hello", "max_tool_calls": value},
+        timeout=30.0,
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["param"] == "max_tool_calls"
+    assert response.json()["error"]["code"] == "invalid_parameter"
+    with _SseUpstream.payloads_lock:
+        assert len(_SseUpstream.payloads) == before

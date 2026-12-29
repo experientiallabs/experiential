@@ -25,6 +25,21 @@ _REJECTED_BLOCK_HINTS = {
     )
     for kind in ("video", "audio")
 }
+# Anthropic's MCP connector (``mcp_servers``) runs remote MCP tools on
+# Anthropic's side and echoes them as ``mcp_tool_use`` / ``mcp_tool_result``
+# blocks; no route here runs that connector, so the history cannot replay them
+# (Claude Code sessions that used a claude.ai connector, 2026-11-18).
+_REJECTED_BLOCK_HINTS.update(
+    {
+        kind: (
+            f"{kind} blocks are not supported: they come from Anthropic's MCP connector "
+            "(mcp_servers), which this gateway does not run. Remove the mcp_tool_use and "
+            "mcp_tool_result blocks from the conversation (or start a new one), and expose "
+            "the MCP server's tools to the model as client tools instead"
+        )
+        for kind in ("mcp_tool_use", "mcp_tool_result")
+    }
+)
 _MESSAGE_BLOCK_TYPES = frozenset(
     {
         "text",
@@ -37,6 +52,7 @@ _MESSAGE_BLOCK_TYPES = frozenset(
         "server_tool_use",
         "web_search_tool_result",
         "tool_search_tool_result",
+        "advisor_tool_result",
         "tool_reference",
         "tool_addition",
         "tool_removal",
@@ -49,13 +65,22 @@ error would name the first arm (``Input should be 'text'``) instead of the
 block the caller actually sent."""
 
 
-def validate_wire[WireModelT: BaseModel](payload: JsonObject, wire: type[WireModelT]) -> WireModelT:
+def validate_wire[WireModelT: BaseModel](
+    payload: JsonObject,
+    wire: type[WireModelT],
+    *,
+    tagged: type[WireModelT] | None = None,
+) -> WireModelT:
     """Validate ``payload`` against the strict wire model ``wire``.
 
     Args:
         payload: Parsed JSON request body.
         wire: The closed Messages wire model to validate against (the
             generation request, or the ``count_tokens`` variant).
+        tagged: Optional subclass of ``wire`` that accepts exactly the same
+            bodies with its content blocks dispatched on ``type``. It is tried
+            first; a rejection re-validates against ``wire`` so the public
+            error is the one ``wire`` reports.
 
     Returns:
         The validated wire model.
@@ -65,6 +90,11 @@ def validate_wire[WireModelT: BaseModel](payload: JsonObject, wire: type[WireMod
             exact offending field (a known-but-unsupported block first, else
             the deepest Pydantic location) and states what was expected.
     """
+    if tagged is not None:
+        try:
+            return tagged.model_validate(payload)
+        except ValidationError:
+            pass  # Re-validate below: only ``wire`` words the public error.
     try:
         return wire.model_validate(payload)
     except ValidationError as exc:
@@ -80,8 +110,57 @@ def validate_wire[WireModelT: BaseModel](payload: JsonObject, wire: type[WireMod
         errors = exc.errors(include_url=False)
         if any(error["loc"] and error["loc"][0] == "gateway" for error in errors):
             raise validation_protocol_error(exc) from exc
-        first = max(errors, key=lambda error: len(error["loc"]))
+        first = max(_matching_arm_errors(errors), key=lambda error: len(error["loc"]))
         raise validation_error(first) from exc
+
+
+def _is_arm_label(part: str | int) -> bool:
+    """Return whether one Pydantic location part is a union arm label, not a field.
+
+    Arm labels are wire model class names (private or public), scalar type
+    names, and constrained-type spellings; real wire fields are snake_case.
+    """
+    if not isinstance(part, str):
+        return False
+    return (
+        part.startswith("_")
+        or "[" in part
+        or part[:1].isupper()
+        or part in ("str", "int", "float", "bool", "none", "list", "dict")
+    )
+
+
+def _matching_arm_errors(errors: list[ErrorDetails]) -> list[ErrorDetails]:
+    """Drop the errors of union arms whose ``type`` discriminator did not match.
+
+    A block that misses its own arm also misses every sibling arm, and a
+    sibling can fail deeper than the real problem: an image block too large
+    for the image arm also fails the document arm's narrower ``source.data``
+    bound, and that error is no answer for an image. An arm that rejected the
+    block's ``type`` literal is not the block's arm, so its errors are set
+    aside whenever another arm's remain.
+
+    Args:
+        errors: Every Pydantic error of one failed validation.
+
+    Returns:
+        The errors raised inside arms the block's ``type`` matched, or all of
+        them when no such arm remains.
+    """
+    mismatched = {
+        error["loc"][:-1]
+        for error in errors
+        if error["type"] == "literal_error"
+        and len(error["loc"]) >= 2
+        and error["loc"][-1] == "type"
+        and _is_arm_label(error["loc"][-2])
+    }
+    kept = [
+        error
+        for error in errors
+        if not any(error["loc"][: len(prefix)] == prefix for prefix in mismatched)
+    ]
+    return kept or errors
 
 
 def validation_error(first: ErrorDetails) -> OpenAIProtocolError:
@@ -95,18 +174,10 @@ def validation_error(first: ErrorDetails) -> OpenAIProtocolError:
     location = first["loc"]
     cleaned: list[str] = []
     for part in location:
-        text = str(part)
-        # Union arm labels in pydantic locations are noise for callers: wire
-        # model class names (private or public), scalar type names, and
-        # constrained-type spellings. Real wire fields are snake_case.
-        if isinstance(part, str) and (
-            part.startswith("_")
-            or "[" in text
-            or text[:1].isupper()
-            or text in ("str", "int", "float", "bool", "none", "list", "dict")
-        ):
+        # Union arm labels in pydantic locations are noise for callers.
+        if _is_arm_label(part):
             continue
-        cleaned.append(text)
+        cleaned.append(str(part))
     param = ".".join(cleaned) or "body"
     if first["type"] == "extra_forbidden":
         return invalid_field(

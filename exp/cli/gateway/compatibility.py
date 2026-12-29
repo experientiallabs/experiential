@@ -11,7 +11,6 @@ from exp.cli.gateway.key_output import (
     recover_key_output,
     settle_key_output,
 )
-from exp.optimize.router.activation import verify_automatic_router_policy
 from exp.runtime.gateway.management import GatewayManagement
 from exp.runtime.gateway.project_activation import LocalArtifactProjectActivationRepository
 from exp.runtime.gateway.project_alias import prepare_project_gateway_alias
@@ -19,7 +18,16 @@ from exp.runtime.gateway.project_alias import prepare_project_gateway_alias
 
 @dataclass(frozen=True)
 class ProjectGatewayCompatibility:
-    """Persistent resources used by the project-form gateway launch."""
+    """Persistent resources used by the project-form gateway launch.
+
+    Attributes:
+        alias: Public name used to select the configured model.
+        alias_revision_id: Revision that pins the serving target for this alias.
+        identity_id: Identity granted access to the gateway.
+        key_file: File containing the key for this project gateway.
+        policy_id: Identifier of the frozen routing policy.
+        changed: Whether applying the operation modified stored state.
+    """
 
     alias: str
     alias_revision_id: str
@@ -51,7 +59,6 @@ def prepare_project_gateway(
         policy_id=policy_id,
         project_repository=LocalArtifactProjectActivationRepository(
             root,
-            verifier=verify_automatic_router_policy,
         ),
     )
     manager = GatewayManagement(root)

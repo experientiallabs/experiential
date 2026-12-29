@@ -406,6 +406,7 @@ def anthropic_input_schema(schema: JsonObject) -> JsonObject:
     order: list[str] = []
 
     def record(bucket: dict[str, list[JsonValue]], name: str, subschema: JsonValue) -> None:
+        """Collect distinct schema definitions under the referenced name."""
         if name not in order:
             order.append(name)
         definitions = bucket.setdefault(name, [])

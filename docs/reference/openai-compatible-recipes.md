@@ -34,8 +34,9 @@ exp config gateway provider add fireworks \
 ```
 
 Then bind one exact model as a direct alias. The capability flags are the template for a
-current Fireworks chat model: most support tools and structured output, and none require
-developer messages. Confirm the flags and the nano-USD prices per million tokens against
+current Fireworks chat model: most support tools (streamed as incremental arguments, which
+the gateway needs to serve tools on an openai-compatible route) and structured output, and none
+require developer messages. Confirm the flags and the nano-USD prices per million tokens against
 the Fireworks model page before authoring, because the gateway treats both as frozen
 authority for routing and accounting.
 
@@ -47,7 +48,7 @@ separated by `.`, `_`, or `-` (for example `llama-v3p1-70b-instruct`).
 exp config gateway alias create coding \
   --deployment fireworks:accounts/fireworks/models/llama-v3p1-70b-instruct \
   --exact-model llama-v3p1-70b-instruct \
-  --supports-tools --supports-structured-output \
+  --supports-tools --supports-streaming-tool-arguments --supports-structured-output \
   --input-price 900000 --output-price 900000 \
   --pricing-source "https://fireworks.ai/pricing" \
   --root ROOT --non-interactive --json
@@ -88,6 +89,11 @@ exp config gateway alias create local-serve \
   --root ROOT --non-interactive --json
 ```
 
+If the served model was started with tool calling (for vLLM, `--enable-auto-tool-choice` and a
+tool-call parser), add `--supports-tools --supports-streaming-tool-arguments` to the alias;
+without them the gateway refuses every request that carries `tools`, which is every request
+from a coding agent.
+
 `SERVED_MODEL_ID` is the model name the deployment reports in its own `GET /v1/models`;
 self-hosted deployments usually bill through Modal compute rather than per token, so zero
 token prices with an explicit `--pricing-source` keep the accounting honest. If the
@@ -95,16 +101,14 @@ served endpoint reports a different model identity than the one requested, pin i
 `exp config providers` setup with `served_model_id` instead of authoring a mismatched
 alias.
 
-## Build-time equivalents
+## Provider catalog
 
-The same two connections work for evidence builds and router optimization through
-`exp config providers` by choosing the `openai-compatible` provider with the identical
-`base_url` and credential environment variable; see `reference/providers.md` for that
-flow.
+Register either connection with `exp config providers` by choosing `openai-compatible` and
+providing the same endpoint and credential reference. See [model providers](providers.md).
 
 Any trusted OpenAI-compatible host is usable from that command, including an identity-only
 `GET /v1/models` response. Setup lists those identities and labels missing capabilities and
-prices as unknown. The operator then declares the minimum fields for the selected role in the
+prices as unknown. The operator then declares the missing fields for the selected model in the
 interactive screens, or authors the same configured metadata with `--non-interactive`
 `--connection-json` / `--model-json` (or a hand-written `.exp/models.toml` record). Setup never
 infers tools, structured output, token limits, or prices.
@@ -131,7 +135,7 @@ exp login --root ROOT
 Login registers the `experiential-cloud` connection and synchronizes every model identity returned
 by the hosted `/v1/models` endpoint for the authenticated account. Local gateway setup can select
 those models immediately. Use `exp config providers --provider experiential-cloud --root ROOT`
-later only when assigning build roles or explicitly refreshing the catalog.
+later to refresh the catalog or add model aliases.
 
 For headless or CI setup, export `EXPLABS_API_KEY` before running the same command. Preview or
 staging may replace the browser origin with `EXP_PLATFORM_URL` and the API origin with

@@ -10,7 +10,6 @@ from exp.common.models.catalog import (
     ModelCatalogError,
     ModelRecord,
     ModelRoles,
-    SFTModelProvenance,
     load_model_catalog,
     write_model_catalog,
 )
@@ -36,7 +35,13 @@ from exp.common.models.discovery import (
     served_roles,
     serves_role,
 )
-from exp.common.models.dispatch_policy import GatewayRungDispatchPolicy
+from exp.common.models.dispatch_policy import GatewayFleetLanePolicy, GatewayRungDispatchPolicy
+from exp.common.models.economics import (
+    NumericMeasurement,
+    OperationEconomics,
+    Usage,
+    combine_economics,
+)
 from exp.common.models.gateway_catalog import (
     FIRST_NANO_USD_SNAPSHOT_SCHEMA_VERSION,
     GATEWAY_EXCLUDED_PROVIDERS,
@@ -66,6 +71,7 @@ from exp.common.models.model import (
     DEFAULT_REASONING_EFFORT,
     AssistantAction,
     BillingSource,
+    CachePointPosition,
     ChatMaxTokensField,
     Embedding,
     ModelAlias,
@@ -75,16 +81,12 @@ from exp.common.models.model import (
     ModelRequest,
     ModelResponse,
     ModelSnapshot,
-    NumericMeasurement,
-    OperationEconomics,
     RawEmbedding,
     RawEmbeddingBatch,
     ReasoningEffort,
     RoutedCandidateSnapshot,
     ToolCall,
     ToolChoice,
-    Usage,
-    combine_economics,
 )
 from exp.common.models.pricing import (
     CandidateTokenPrice,
@@ -99,15 +101,7 @@ from exp.common.models.pricing import (
     verify_completion_reservation,
 )
 from exp.common.models.router_candidates import (
-    RouterCandidateSelection,
-    RouterCandidateSetupError,
-    completion_candidate_aliases,
-    configure_provider_catalog_with_router_candidates,
-    configure_router_candidates,
     router_candidate_capabilities_sha256,
-    router_candidate_prices,
-    validate_router_candidate_selection,
-    verify_router_candidate_catalog_state,
 )
 from exp.common.models.setup import (
     ProviderConnection,
@@ -122,6 +116,7 @@ from exp.common.models.structured import structured_json_text
 __all__ = [
     "AssistantAction",
     "BillingSource",
+    "CachePointPosition",
     "CandidateTokenPrice",
     "ChatMaxTokensField",
     "CompletionCostReservation",
@@ -144,6 +139,7 @@ __all__ = [
     "GatewayLongContextTier",
     "GatewayOffPeakPrices",
     "GatewayPriceWindow",
+    "GatewayFleetLanePolicy",
     "GatewayRungDispatchPolicy",
     "GatewayTokenPrices",
     "GatewayUnitPrices",
@@ -177,9 +173,6 @@ __all__ = [
     "RawEmbeddingBatch",
     "ResolvedDiscoveredModel",
     "RoutedCandidateSnapshot",
-    "RouterCandidateSelection",
-    "RouterCandidateSetupError",
-    "SFTModelProvenance",
     "SetupRole",
     "ToolCall",
     "ToolChoice",
@@ -187,13 +180,10 @@ __all__ = [
     "canonical_model_id",
     "catalog_state_sha256",
     "combine_economics",
-    "completion_candidate_aliases",
-    "configure_provider_catalog_with_router_candidates",
     "completion_cost_reservation",
     "completion_request_cost_usd",
     "configure_provider_catalog",
     "sync_provider_models",
-    "configure_router_candidates",
     "derive_connection_name",
     "derive_model_alias",
     "known_model_metadata",
@@ -213,12 +203,9 @@ __all__ = [
     "reconcile_completion_economics",
     "resolve_discovered_model",
     "router_candidate_capabilities_sha256",
-    "router_candidate_prices",
     "served_roles",
     "serves_role",
     "structured_json_text",
-    "validate_router_candidate_selection",
-    "verify_router_candidate_catalog_state",
     "verify_completion_reservation",
     "write_model_catalog",
 ]

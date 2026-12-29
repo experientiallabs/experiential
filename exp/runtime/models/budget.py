@@ -9,19 +9,18 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from exp.common.core.artifacts import sha256_json
+from exp.common.models.client import RequestAdmissionRefused
+from exp.common.models.unknown_outcome import DispatchOutcomeUnknown
 from exp.common.project import ProjectStore
 from exp.common.project.request_budget import RequestBudgetStore, RequestReceipt
-from exp.runtime.models.providers.transport import (
-    known_unbilled_attempts,
-    retain_request_attempt_evidence,
-)
+from exp.runtime.transport.retry import known_unbilled_attempts, retain_request_attempt_evidence
 
 
-class SpendLimitReached(BaseException):
+class SpendLimitReached(RequestAdmissionRefused):
     """Pause execution before an unaffordable request, without producing a failed rollout.
 
     Attributes:
-        limit_usd: Total amount explicitly approved for this evaluation.
+        limit_usd: Total amount explicitly approved for this operation.
         accounted_usd: Completed charges and unresolved request reservations.
         required_usd: Minimum total allowance that would admit the pending request.
     """
@@ -77,7 +76,7 @@ class RequestBudget:
 
     @contextmanager
     def scope(self, identity: str) -> Iterator[None]:
-        """Reset per-role ordinals for one exact episode attempt or one rollout judgment."""
+        """Reset per-role ordinals for one provider operation."""
         token = self._scope.set((identity, {}))
         try:
             yield
@@ -132,7 +131,7 @@ class RequestBudget:
         """Reserve an exact request, replay a saved answer, or pause before dispatch.
 
         Args:
-            role: Distinguishes assistant aliases, world model, embedder and judge.
+            role: Identifies the caller within an operation.
             fingerprint: Exact request, model, reservation and execution digest.
             maximum_cost_usd: Retry-inclusive known-rate reservation for this pending call.
                 It is a strict bound only when ``cost_is_upper_bound`` is true.
@@ -150,6 +149,7 @@ class RequestBudget:
 
         Raises:
             SpendLimitReached: No in-flight request can release enough allowance.
+            DispatchOutcomeUnknown: An earlier dispatch of this coordinate saved no response.
             ValueError: A saved coordinate drifted, previously failed, or violates its bound.
             Exception: The provider failed. Unknown dispatch retains its full reservation;
                 certified wholly unpaid refusal retains a zero-charge failed receipt.
@@ -213,16 +213,19 @@ class RequestBudget:
         """Atomically admit concurrent requests without multiplying the approved allowance.
 
         Args:
-            key: Cell, role and ordinal digest within this evaluation.
+            key: Cell, role and ordinal digest within this operation.
             fingerprint: Exact request and pricing digest to verify on replay.
             maximum: Conservative pending request reservation in dollars.
+            cost_is_upper_bound: Whether the quoted cost bounds the provider charge for this
+                reservation.
 
         Returns:
             Serialized saved response, or None after reserving a new dispatch.
 
         Raises:
             SpendLimitReached: Settled spend leaves insufficient room for this request.
-            ValueError: Replay identity changed or an earlier dispatch has unknown results.
+            DispatchOutcomeUnknown: An earlier dispatch has no saved response.
+            ValueError: Replay identity changed.
         """
         with self._condition:
             while True:
@@ -231,7 +234,7 @@ class RequestBudget:
                     if row is not None:
                         if row.fingerprint != fingerprint:
                             raise ValueError(
-                                "saved provider request changed; start a new evaluation"
+                                "saved provider request changed. Start a new operation."
                             )
                         if row.state == "unbilled":
                             failure = ValueError(
@@ -247,7 +250,7 @@ class RequestBudget:
                         if row.state != "complete" and not (
                             row.state == "unknown" and row.response is not None
                         ):
-                            raise ValueError(
+                            raise DispatchOutcomeUnknown(
                                 "saved provider dispatch has unresolved spend; not replayed"
                             )
                         return self._store.response(row)

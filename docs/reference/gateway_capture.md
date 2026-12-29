@@ -1,5 +1,16 @@
 # Gateway capture hosting interface
 
+Input rejected by a content guardrail is eligible for input-only capture under the
+same authenticated host policy as allowed input. This includes serial admission,
+parallel checks and later refusals after request preparation. Capture never grants
+provider execution. Hosted collectors still wait for the ledger's retention verdict;
+storage opt-out, consent expiry and erasure remain the host's authority. No rejected
+provider output, reasoning, tool calls or log probabilities are retained. A full or
+unavailable capture collector preserves the original moderation refusal.
+Cancellation that wins before the input gate commits a refusal keeps the existing
+cancelled disposition and does not become a captured moderation block. A committed
+refusal permanently seals its capture against late provider or relay output.
+
 Experiential owns one Rust collector for authenticated request context, HTTP
 response capture, bounded lifecycle state and worker-owned delivery. Python
 prepares the effective request during admission and configures a destination.
@@ -47,6 +58,12 @@ only the prompt. This avoids a delayed prompt update overwriting a full response
 A hosted collector can persist an early prompt checkpoint once the selected lane
 permits capture. Final settlement independently gates the response. The destination
 rechecks current privacy policy for every write, including delayed checkpoints.
+By default a checkpoint that cannot be handed to delivery (the pending budget is
+full, delivery refuses it, or its deadline passes) fails the request before any
+output is exposed. A host for which capture must never fail a request sets
+`checkpoint_failure="discard"`: that request's capture is dropped, counted by
+`CaptureCollector.checkpoint_discarded()`, and the response is returned unchanged.
+Monitor that counter; a discarded request leaves no capture record.
 
 Chat Completions, Responses and Messages HTTP surfaces share the same native tap.
 JSON bodies and ordered SSE data payloads retain unknown fields. The observation
@@ -54,7 +71,10 @@ boundary is the native HTTP listener, which may feed a hosted relay; it does not
 prove that an end user consumed every byte. `truncated` and
 `client_disconnected` explicitly distinguish a prefix from complete evidence.
 Output and settlement may arrive in either order. Keyed replays do not attach a
-second response tap. WebSocket and batch response capture are not added here.
+second response tap. Responses WebSocket frames reuse the same native capture
+tap and settlement permissions. They complete without waiting for outer HTTP
+relay metadata, even when `relay_metadata=True`; HTTP requests still await that
+metadata when configured. Batch response capture is not supported.
 
 The winning rung's provider-returned plaintext reasoning is retained separately
 in `provider_reasoning` when that rung explicitly permits reasoning exposure.
@@ -86,11 +106,35 @@ probabilities too. Retention is bounded at 4 MiB per attempt, by the collector's
 response and pending budgets, and by the destination's record ceiling after the
 request and the largest admissible response; an overflow sets `truncated` and
 keeps the exchange. A token text carrying NUL is stored with U+FFFD and flags
-`nul_replaced` (the token's `bytes` keep it exactly). A malformed probability
-channel, or a frame whose answer text (not typed thinking or reference parts)
-its records do not reproduce exactly (by their bytes, else their token text),
-is never a
-failure: it ends retention before that frame and marks the prefix `truncated`.
+`nul_replaced` (the token's `bytes` keep it exactly). Alignment is judged on the
+whole sequence: the records (by their bytes, else their token text) must spell
+the emitted reasoning text (`reasoning_content` / `reasoning` and typed thinking
+parts, when the provider prices reasoning tokens at all) followed by the answer
+text (not reference parts). Whether reasoning is priced is decided by the first
+reasoning frame (its own records, or records queued ahead of its text); records
+beside reasoning text after that verdict was no are a hole. Records may run
+ahead of the text by at most 1 KiB, because
+an OpenAI-compatible server detokenizes incrementally and can emit a token's text
+a frame late. Tokens that emit no text are kept at exactly two places: once
+before the first answer text (a template's end-of-thinking delimiter such as
+`</think>`), and on the frame that finishes (stop or end-of-turn tokens); a
+record from an earlier frame still unmatched at the finish, a token only partly
+emitted, a record with empty bytes anywhere else, or priced reasoning after the
+answer started is a hole. A first reasoning frame with records (its own, or queued ahead
+of it) keeps two readings, priced (the records spell the reasoning) and
+answer-only (the records must spell the answer), and an answer that opens with
+a strict prefix of the front token keeps both the delimiter and the partial
+token reading; each pair lasts until later text rules a reading out, and a
+frame is a hole only when no reading survives it. Any record, text, tool call or image after
+the finishing frame is a hole. So a
+self-hosted reasoning model (vLLM with a reasoning parser, speculative decoding
+included) retains its full token sequence, reasoning first. A malformed
+probability channel, text the records never spelled, a silent token anywhere
+else, or records on (or still waiting for text before) a tool-call or image frame is
+never a failure: it ends retention before that frame and marks the prefix `truncated`.
+A truncated prefix's last records (within the 1 KiB lead) may not have been
+confirmed by text yet. A stream that ends (`[DONE]`) with records still waiting
+for text, and no finishing frame to place them, is marked `truncated` too.
 Refusal text is not rendered on every surface, so a refusal frame ends
 retention the same way. The record's
 sidecar is reserved when injection is decided, so a dial is injected only when
@@ -166,12 +210,52 @@ booleans in the same order: `True` acknowledges durable storage or an intentiona
 privacy exclusion, and `False` retains that record for retry. Exceptions or an
 incorrect receipt count acknowledge nothing. Failed members retain the exact same
 prepared string object; acknowledged members are released independently.
+A destination with idempotent, monotonic updates can set
+`independent_retries=True`: deferred records retain their admission and byte
+charges while later ready records get delivery turns. This prevents a full retry
+batch from blocking unrelated captures. Updates can arrive out of order, so the
+destination must refuse to replace newer evidence with an older update and must
+retry a completion reference until its prompt exists. Sequential destinations
+leave this option disabled. Retried payloads remain within the delivery byte
+budget; genuine capacity exhaustion still refuses admission. If a prepared
+payload expands beyond the remaining retained-byte budget, it must stay in the
+single preparation workspace. Already-accepted neighbors can then wait until
+that write recovers. Independent retries do not promise progress through this
+exhausted-budget case; moving that payload aside would require bounded spill
+storage or another explicitly budgeted workspace.
 Destinations that accept UTF-8 can set `bytes_output=True` to receive immutable
 bytes instead of strings. This skips Unicode decoding and re-encoding at the
 storage boundary; the JSON, size limits and acknowledgement semantics are
 identical. Failed members retain the same bytes object across retries.
 Once preparation succeeds, the redundant decoded record tree is released before
 preparing the next member. Its admission charge remains until acknowledgement.
+A bytes destination can also set `facts_output=True` (advertised as
+`exp_gateway_native.CAPTURE_FACTS_VERSION`). Each member then arrives as
+`("facts", facts, record)`: `record` is exactly the value bytes output hands
+(record bytes or a split tuple) and `facts` is a small content-free JSON document
+(`exp/runtime/gateway/native_capture_facts.py`, `CaptureRecordFacts`) computed while
+the record is encoded: request id, scope, protocol, model and deployment ids,
+capture time, whether a response is present with its kind, status and loss flags,
+the record's byte length, and for a whole record the span of its request id
+(checked with the length before any splice, so facts paired with another
+request's record are refused) and the byte spans of the parts a storage plan
+may drop: the messages value and the `source_json`,
+`provider_context` and `wire_request` members (with one separating comma each)
+for the prompt; the response value, the response-derived fields the collector
+clears itself when response retention is denied (reasoning and its source, tool
+calls, metrics, Gemini parts and their source) and the `provider_logprobs` and
+`transport` members for the response (the collector delivers no relay evidence
+for a request whose response it may not keep; `wire_request` lies inside
+`transport`). A destination identifies and frames a record without
+decoding it, and `CaptureRecordFacts.planned` applies a plan as a byte splice
+whose result equals the decoded rewrite. Keeping the prompt out removes the
+conversation and every verbatim copy of the request but keeps the effective
+configuration (model, parameters, tool declarations, metadata); a destination
+that may not keep that either stores no record, as the collector does itself. Spans cost a position read per wrapped
+value during the one encoding the record needs anyway. A split skeleton carries
+no spans, and its response flags are read from the skeleton as delivered, so a
+spilled stream cut on the way to disk reports `truncated`. A facts document over 16 KiB refuses its
+record like an oversized payload.
 
 By default, batched storage retains complete schema-1 records. A destination that
 supports incremental updates can explicitly set `completion_references=True` to
@@ -253,7 +337,13 @@ while releasing the GIL; a blocked destination cannot extend that caller's deadl
 A drain timeout returns false and leaves accepted delivery records queued, including
 producers already waiting for space. It does not purge them. The host must keep the
 process and destination alive to finish draining; closing its database before a
-successful drain is unsafe. This memory queue is not a crash-recovery journal.
+successful drain is unsafe. Destroying the collector allows two final seconds to drain, then ends retries
+and relinquishes remaining captures: unfinished delivery receipts fail and undelivered records
+are counted as dropped, never persisted. Teardown signals cancellation without
+joining a potentially blocked external callback; the worker exits when that
+callback returns and observes cancellation. A host that needs lossless shutdown
+must retain the collector until `close()` succeeds. This memory queue is not a
+crash-recovery journal.
 Unsettled hosted records remain pending until permission arrives or their TTL expires;
 closing does not grant permission or purge them. Per-record size limits and explicit retention
 policies still apply; this overload guarantee does not mean unlimited retention.

@@ -16,14 +16,35 @@ from exp.runtime.gateway.client_apps import ClientApp
 
 
 class UsageTerminalCount(ContractModel):
-    """Count of attempts ending in one normalized terminal state."""
+    """Count of attempts ending in one normalized terminal state.
+
+    Attributes:
+        state: Recorded terminal outcome of the attempt.
+        attempts: Physical provider attempts included in the total.
+    """
 
     state: str
     attempts: int
 
 
 class IdentityUsage(ContractModel):
-    """Content-free usage totals for one identity."""
+    """Content-free usage totals for one identity.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        requests: Logical requests in the selected scope.
+        attempts: Physical provider attempts included in the total.
+        input_tokens: Input token count reported by the provider.
+        cached_input_tokens: Input tokens served from cache.
+        output_tokens: Generated token count reported by the provider.
+        reasoning_tokens: Generated tokens attributed to reasoning.
+        known_estimated_cost_nano_usd: Estimated charge for attempts with known prices in nano-USD.
+        unknown_cost_attempts: Attempts for which the charge could not be established.
+        total_latency_ms: Sum of recorded latencies in milliseconds.
+        average_latency_ms: Mean latency in milliseconds when observations exist.
+        terminal_counts: Counts grouped by terminal outcome.
+    """
 
     organization_id: str
     identity_id: str
@@ -41,7 +62,19 @@ class IdentityUsage(ContractModel):
 
 
 class BillingSourceUsage(ContractModel):
-    """Content-free physical-attempt totals for one credential ownership source."""
+    """Content-free physical-attempt totals for one credential ownership source.
+
+    Attributes:
+        billing_source: Party responsible for the provider charge.
+        attempts: Physical provider attempts included in the total.
+        input_tokens: Input token count reported by the provider.
+        cached_input_tokens: Input tokens served from cache.
+        output_tokens: Generated token count reported by the provider.
+        reasoning_tokens: Generated tokens attributed to reasoning.
+        known_estimated_cost_nano_usd: Estimated charge for attempts with known prices in nano-USD.
+        unknown_cost_attempts: Attempts for which the charge could not be established.
+        terminal_counts: Counts grouped by terminal outcome.
+    """
 
     billing_source: BillingSource
     attempts: int

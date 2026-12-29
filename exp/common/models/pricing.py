@@ -15,13 +15,8 @@ from exp.common.core.artifacts import (
     stable_id,
 )
 from exp.common.models.catalog_prices import GatewayTokenPrices
-from exp.common.models.model import (
-    ModelAlias,
-    ModelCapabilities,
-    ModelSnapshot,
-    NumericMeasurement,
-    OperationEconomics,
-)
+from exp.common.models.economics import NumericMeasurement, OperationEconomics
+from exp.common.models.model import ModelAlias, ModelCapabilities, ModelSnapshot
 from exp.common.models.token_cost import (
     schedule_maximum_cost_nano_usd,
     schedule_prices_complete,
@@ -34,8 +29,7 @@ class ProviderPricingUnavailableError(ValueError):
     """A completed response lacks the evidence needed to price its usage.
 
     Execution owners must retain the paid response and unknown liability before exposing
-    this error. It never authorizes HTTP retry or use of the unpriceable answer. Explicitly
-    uncapped evaluations may retry the failed cell as a fresh rollout generation. Identity,
+    this error. It never authorizes HTTP retry or use of the unpriceable answer. Identity,
     bounds, and persistence failures must retain their own exception types.
     """
 
@@ -70,6 +64,7 @@ class CandidateTokenPrice(ContractModel):
     )
     @classmethod
     def _finite(cls, value: float | None) -> float | None:
+        """Allow an unknown rate and reject non-finite prices."""
         if value is not None and not math.isfinite(value):
             raise ValueError("candidate token prices must be finite")
         return value
@@ -116,7 +111,14 @@ def _verify_base_prices(
 
 
 class EmbeddingCostReservation(ContractModel):
-    """Exact model, price, and retry bound reserved for one embedding request."""
+    """Exact model, price, and retry bound reserved for one embedding request.
+
+    Attributes:
+        model: Frozen model identity and connection digests.
+        input_usd_per_million_tokens: USD per million uncached input tokens. At least 0.
+        maximum_attempts: Maximum physical attempts allowed for this operation. Above 0.
+        maximum_input_tokens: Upper bound on input tokens per attempt. Above 0.
+    """
 
     model: ModelSnapshot
     input_usd_per_million_tokens: float = Field(ge=0)
@@ -155,6 +157,16 @@ class CompletionCostReservation(ContractModel):
 
     Attributes:
         token_prices: Full immutable tariff, or None for the explicit four-rate contract.
+        model: Frozen model identity and connection digests.
+        input_usd_per_million_tokens: USD per million uncached input tokens. At least 0.
+        output_usd_per_million_tokens: USD per million generated tokens. At least 0.
+        cached_input_usd_per_million_tokens: USD per million tokens read from cache. At least 0.
+        cache_write_usd_per_million_tokens: USD per million tokens written to cache. At least 0.
+        maximum_attempts: Maximum physical attempts allowed for this operation. Above 0.
+        maximum_input_tokens: Upper bound on input tokens per attempt. Above 0.
+        maximum_output_tokens: Upper bound on generated tokens. Above 0.
+        estimated_input_tokens: Estimated prompt size used to reserve spend. Above 0.
+        estimated_maximum_call_cost_usd: Worst-case charge in USD for a single call. At least 0.
     """
 
     model: ModelSnapshot
@@ -578,7 +590,6 @@ def verify_completion_reservation(
     if reservation.maximum_attempts != maximum_attempts:
         raise ValueError("completion reservation retry bound differs from the active client")
     # Without a separate provider output limit, these are independent conservative ceilings.
-    # The simulator bounds each full request's combined input/output size before dispatch.
     reserved_context = (
         max(reservation.maximum_input_tokens, reservation.maximum_output_tokens)
         if capabilities.maximum_output_tokens is None
@@ -597,7 +608,12 @@ def verify_completion_reservation(
 
 
 class PricingSnapshot(ArtifactEnvelope):
-    """Frozen candidate aliases and token-price units used by evaluation and routing."""
+    """Frozen candidate aliases and token-price units used by the router.
+
+    Attributes:
+        pricing_snapshot_id: Identifier of the pinned pricing snapshot.
+        candidate_prices: Frozen prices for the eligible candidates.
+    """
 
     pricing_snapshot_id: ArtifactId
     candidate_prices: tuple[CandidateTokenPrice, ...]
@@ -607,6 +623,7 @@ class PricingSnapshot(ArtifactEnvelope):
     def _unique_candidates(
         cls, values: tuple[CandidateTokenPrice, ...]
     ) -> tuple[CandidateTokenPrice, ...]:
+        """Reject duplicate candidate aliases in the price snapshot."""
         aliases = tuple(value.candidate_alias for value in values)
         if not aliases or len(set(aliases)) != len(aliases):
             raise ValueError("pricing snapshot needs unique candidate aliases")
@@ -646,7 +663,7 @@ def persist_pricing_snapshot(
 ) -> PricingSnapshot:
     """Persist or exactly replay candidate prices scoped to their producer revision.
 
-    A new producer revision gets a distinct snapshot so prior evaluations retain their
+    A new producer revision gets a distinct snapshot so prior policies retain their
     original prices and provenance. Repeated preparation within that revision replays exactly.
 
     Args:

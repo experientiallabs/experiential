@@ -56,9 +56,17 @@ from exp.runtime.gateway.video.contracts import (
     VideoRequest,
     VideoStatus,
 )
-from exp.runtime.gateway.video.engine import DISPATCH_GRACE_SECONDS, VideoEngine
-from exp.runtime.gateway.video.output import InMemoryVideoOutputStore, VideoUploadTarget
-from exp.runtime.gateway.video.providers import VeoVideoClient, XaiVideoClient
+from exp.runtime.gateway.video.engine import (
+    DISPATCH_GRACE_SECONDS,
+    POLL_INTERVAL_SECONDS,
+    VideoEngine,
+)
+from exp.runtime.gateway.video.memory_output import InMemoryVideoOutputStore
+from exp.runtime.gateway.video.output import VideoOutputStore, VideoUploadTarget
+from exp.runtime.gateway.video.providers import VideoProviderClient, VideoProviderSnapshot
+from exp.runtime.gateway.video.registry import default_video_clients
+from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 _KEY = "provider-secret-canary"
 _VEO_RATE = 100_000_000
@@ -135,7 +143,11 @@ class _Provider:
 
 @dataclass
 class _Clock:
-    """A settable wall clock."""
+    """A settable wall clock.
+
+    Attributes:
+        now: Current value of the controlled clock.
+    """
 
     now: datetime = field(default_factory=lambda: datetime(2026, 10, 18, 12, tzinfo=UTC))
 
@@ -146,7 +158,16 @@ class _Clock:
 
 @dataclass(frozen=True)
 class _Setup:
-    """The seeded components, key, engine, and its scripted provider."""
+    """The seeded components, key, engine, and its scripted provider.
+
+    Attributes:
+        components: Gateway services used by the test.
+        raw_key: One-time key material to deliver to the authorized caller.
+        engine: Video job engine under test.
+        provider: Upstream service simulated by the fixture.
+        clock: Clock controlling the timing of test events.
+        database: Test database holding job state.
+    """
 
     components: LocalGatewayComponents
     raw_key: str
@@ -281,7 +302,7 @@ def _setup(tmp_path: Path) -> Iterator[_Setup]:
         components=components,
         ledger=components.ledger,
         jobs=components.video_jobs,
-        clients={"veo": VeoVideoClient(http=http), "xai_videos": XaiVideoClient(http=http)},
+        clients=default_video_clients(http=http),
         clock=clock,
         poll_interval_seconds=0,
     )
@@ -448,6 +469,51 @@ def test_a_request_rejection_is_the_callers_and_never_fails_over(setup: _Setup) 
     assert len(setup.provider.posts) == 1
 
 
+def test_a_team_budget_refusal_is_the_hosts_quota_answer_not_a_500(setup: _Setup) -> None:
+    """Return the host or gateway quota error before submitting an over-budget video."""
+    budgets = SQLiteBudgetStore(setup.database)
+    budgets.set_limit(
+        organization_id=setup.components.organization_id,
+        period=datetime.now(UTC).strftime("%Y-%m"),
+        scope=BudgetScope(kind=BudgetScopeKind.TEAM),
+        limit_nano_usd=1,
+    )
+    with pytest.raises(NativeBridgeError) as refused:
+        _create(setup)
+    assert _status_of(refused.value) in {402, 429}
+    assert "internal_error" not in refused.value.public_error_json
+    assert setup.provider.posts == []
+
+    mapped = NativeBridgeError(
+        OpenAIProtocolError(status_code=402, code="insufficient_credits", message="Add credits.")
+    )
+    keys: list[str] = []
+
+    def factory(raw_key: str) -> NativeBridgeError:
+        """Record the key used to select the host's quota error."""
+        keys.append(raw_key)
+        return mapped
+
+    assert setup.components.video_jobs is not None
+    hosted = VideoEngine(
+        components=setup.components,
+        ledger=setup.components.ledger,
+        jobs=setup.components.video_jobs,
+        clients=setup.engine._clients,  # noqa: SLF001 - the fixture's scripted clients
+        clock=setup.clock,
+        poll_interval_seconds=0,
+        budget_error_factory=factory,
+    )
+    try:
+        with pytest.raises(NativeBridgeError) as refused:
+            _create_on(hosted, setup, "veo", 8)
+    finally:
+        assert hosted.close(5)
+    assert refused.value is mapped
+    assert keys == [setup.raw_key]
+    assert setup.provider.posts == []
+
+
 def test_an_ambiguous_submit_settles_conservatively_and_is_never_resent(setup: _Setup) -> None:
     """A lost submit answer may have created a job: no failover, the hold is kept."""
     setup.provider.submits = [httpx.ReadTimeout, None]
@@ -525,6 +591,50 @@ def test_a_transient_poll_failure_keeps_the_job_open(setup: _Setup) -> None:
     assert _attempts(setup)[0]["state"] == "dispatched"
 
 
+def test_a_worker_polling_concurrently_with_another_never_polls_the_same_job(
+    setup: _Setup,
+) -> None:
+    """Workers share the job store: a second worker arriving mid-poll does not poll again.
+
+    The poll's own save lands only after the provider answers, so a read-only
+    interval check let every worker that passed the job during that call poll
+    it too (production 2026-12-24: ~4 polls a second per xAI video across ~40
+    workers). The atomic claim makes it one poll per interval.
+    """
+    setup.provider.done = False
+    job = _create(setup, alias="grok-video", seconds=6)
+    first = _stored_engine(
+        setup, InMemoryVideoOutputStore(), poll_interval_seconds=POLL_INTERVAL_SECONDS
+    )
+    second = _stored_engine(
+        setup, InMemoryVideoOutputStore(), poll_interval_seconds=POLL_INTERVAL_SECONDS
+    )
+    original = first._poll_snapshot  # noqa: SLF001 - the provider call under test
+    arrived: list[bool] = []
+
+    def during_poll(
+        polled: VideoJob, resolved: tuple[GatewayWireProfile, VideoProviderClient]
+    ) -> VideoProviderSnapshot:
+        """Run the other worker's pass once, while this poll is in flight."""
+        if not arrived:
+            arrived.append(True)
+            second.refresh(job)  # the other worker's pass lands while this poll is in flight
+        return original(polled, resolved)
+
+    try:
+        before = len(setup.provider.polls)
+        with patch.object(first, "_poll_snapshot", side_effect=during_poll):
+            first.refresh(job)
+        assert arrived
+        assert len(setup.provider.polls) == before + 1
+        setup.clock.now += timedelta(seconds=POLL_INTERVAL_SECONDS)
+        second.refresh(job)
+        assert len(setup.provider.polls) == before + 2
+    finally:
+        assert first.close(5)
+        assert second.close(5)
+
+
 def test_racing_settlements_bill_once(setup: _Setup) -> None:
     """Two observers of the same terminal state settle the attempt exactly once."""
     job = _create(setup)
@@ -573,9 +683,14 @@ def _unpublished_terminal(setup: _Setup, *, failed: bool = False) -> VideoJob:
     # only the durable open job and the independently committed ledger terminal.
     lost = setup.engine._pending.pop(job.video_id)
     assert lost.ledger_written
-    assert jobs.load_any(video_id=job.video_id) == job
+    # The durable row is the created job plus the poll claim's time (the claim
+    # is its own write, so it landed although the job write failed).
+    durable = jobs.load_any(video_id=job.video_id)
+    assert durable is not None
+    assert durable.last_polled_at == setup.clock.now
+    assert durable.model_copy(update={"last_polled_at": job.last_polled_at}) == job
     setup.clock.now += timedelta(seconds=VIDEO_JOB_SETTLEMENT_SECONDS + 1)
-    return job
+    return durable
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -1495,7 +1610,7 @@ def test_shutdown_joins_active_poll_and_does_not_start_the_next_job(setup: _Setu
 
 
 def test_xai_bills_the_rendered_seconds_never_more_than_requested(setup: _Setup) -> None:
-    """xAI reports the rendered length: a shorter render bills only its seconds."""
+    """Verify xAI reports the rendered length: a shorter render bills only its seconds."""
     job = _create(setup, alias="grok-video", seconds=6)
     assert job.dialect == "xai_videos"
     assert setup.provider.posts == ["https://api.x.ai/v1/videos/generations"]
@@ -1565,7 +1680,7 @@ class _BrokenOutputs(InMemoryVideoOutputStore):
 
 
 def _stored_engine(
-    setup: _Setup, outputs: InMemoryVideoOutputStore, *, poll_interval_seconds: float = 0
+    setup: _Setup, outputs: VideoOutputStore, *, poll_interval_seconds: float = 0
 ) -> VideoEngine:
     """A second engine over the same seams with host output storage installed."""
 
@@ -1578,7 +1693,7 @@ def _stored_engine(
         components=setup.components,
         ledger=setup.components.ledger,
         jobs=setup.components.video_jobs,
-        clients={"veo": VeoVideoClient(http=http), "xai_videos": XaiVideoClient(http=http)},
+        clients=default_video_clients(http=http),
         clock=setup.clock,
         poll_interval_seconds=poll_interval_seconds,
         outputs=outputs,

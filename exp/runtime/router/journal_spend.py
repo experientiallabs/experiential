@@ -17,7 +17,18 @@ from exp.runtime.router.economics import (
 
 
 class RuntimeSpendCheckpointEvent(ContractModel):
-    """One durable reservation or settlement for an alias-free provider operation."""
+    """One durable reservation or settlement for an alias-free provider operation.
+
+    Attributes:
+        event: Fixed discriminator 'provider_spend_checkpoint'.
+        event_id: Content identity of the journal event.
+        ordinal: Position of this record in the append-only journal. Above 0.
+        interaction_id: Content identity of the logical interaction.
+        identity_sha256: Digest of the interaction identity.
+        accepted_attempt_ordinal: Attempt number to which the checkpoint belongs. Above 0.
+        operation: Provider operation recorded by this checkpoint.
+        recorded_at: Time of the durable observation.
+    """
 
     event: Literal["provider_spend_checkpoint"] = "provider_spend_checkpoint"
     event_id: str = Field(pattern=r"^runtime-spend-event-[0-9a-f]{20}$")

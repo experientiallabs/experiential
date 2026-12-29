@@ -32,10 +32,12 @@ _ANSWER = "It is 18C in Bern."
 
 
 def _frame(payload: JsonObject) -> bytes:
+    """Encode one tool-search event as a server-sent event."""
     return f"data: {json.dumps(payload)}\n\n".encode()
 
 
 def _search_call_turn(tool_name: str) -> bytes:
+    """Stream a request to invoke the search tool."""
     return (
         _frame(
             {
@@ -67,6 +69,7 @@ def _search_call_turn(tool_name: str) -> bytes:
 
 
 def _text_turn() -> bytes:
+    """Emit the final text response after tool discovery."""
     return (
         _frame({"choices": [{"index": 0, "delta": {"content": _ANSWER}, "finish_reason": "stop"}]})
         + _frame({"choices": [], "usage": {"prompt_tokens": 90, "completion_tokens": 7}})
@@ -75,12 +78,18 @@ def _text_turn() -> bytes:
 
 
 class _Provider:
+    """Recording upstream for a complete tool discovery conversation."""
+
     def __init__(self) -> None:
+        """Record incoming requests and start the local provider."""
         self.requests: list[Any] = []
         provider = self
 
         class Handler(BaseHTTPRequestHandler):
+            """Serve the model turns for one tool discovery test."""
+
             def do_POST(self) -> None:  # noqa: N802
+                """Record the request and send the corresponding model turn."""
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 provider.requests.append(body)
                 tool_names = [
@@ -100,6 +109,7 @@ class _Provider:
                 self.wfile.write(payload)
 
             def log_message(self, format: str, *args: object) -> None:
+                """Silence routine request logs from the local provider."""
                 del format, args
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -107,6 +117,7 @@ class _Provider:
         self.thread.start()
 
     def close(self) -> None:
+        """Stop the fixture listener and join its serving thread."""
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
@@ -265,6 +276,7 @@ def test_chat_tool_search_round_trip_is_served_by_the_gateway(
 def test_messages_tool_search_renders_the_round_trip_blocks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Render the search call and result in Messages block order."""
     provider = _Provider()
     monkeypatch.setenv("TEST_PROVIDER_KEY", "synthetic-provider-key")
     raw_key = _configure(tmp_path, f"http://127.0.0.1:{provider.server.server_port}/v1")
@@ -313,6 +325,7 @@ def test_messages_tool_search_renders_the_round_trip_blocks(
 def test_responses_tool_search_renders_hosted_items(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Expose tool search as hosted items on the Responses wire."""
     provider = _Provider()
     monkeypatch.setenv("TEST_PROVIDER_KEY", "synthetic-provider-key")
     raw_key = _configure(tmp_path, f"http://127.0.0.1:{provider.server.server_port}/v1")

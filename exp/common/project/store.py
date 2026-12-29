@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from exp.common.core.artifacts import (
     ArtifactEnvelope,
-    ArtifactId,
-    ArtifactInput,
     SecretBoundaryError,
     assert_secret_free,
     assert_text_secret_free,
@@ -21,7 +17,7 @@ from exp.common.core.artifacts import (
     envelope_matches_manifest,
     validate_artifact_file_path,
 )
-from exp.common.core.locks import file_write_lock
+from exp.common.core.verified_cache import VerifiedCache
 from exp.common.project.artifact_sqlite import (
     StoredArtifact,
     artifact_exists,
@@ -37,24 +33,16 @@ from exp.common.project.errors import (
     ArtifactStoreError,
     ProjectStoreError,
 )
-from exp.common.project.hosted_state import HostedProjectStoreMixin
-from exp.common.project.manifests import ArtifactManifest, artifact_input, file_digest
+from exp.common.project.manifests import ArtifactManifest, file_digest
 from exp.common.project.paths import ProjectPaths, validate_local_id
 from exp.common.project.project import (
-    ProjectBuildArtifacts,
     ProjectConfig,
-    ProjectProviderFreeStage,
     load_project_config,
-    require_durable_source_id,
     write_project_config,
 )
 from exp.common.project.records import ProjectRecords
 
 _JSON_VALUE_ADAPTER = TypeAdapter(JsonValue)
-_ACTIVE_COMPLETED_BUILD_COORDINATION: ContextVar[str | None] = ContextVar(
-    "active_completed_build_coordination",
-    default=None,
-)
 
 
 class ArtifactStore:
@@ -93,7 +81,7 @@ class ArtifactStore:
 
         Args:
             artifact_id: New stable artifact identifier. Existing IDs cannot be overwritten.
-            artifact_type: Stable domain type, such as ``task-set`` or ``evaluation``.
+            artifact_type: Stable domain type, such as ``prepared-corpus``.
             envelope: Shared provenance for the completed artifact.
             files: Complete data-file payloads keyed by safe relative POSIX path.
 
@@ -122,10 +110,11 @@ class ArtifactStore:
                 raise ArtifactStoreError(
                     f"artifact data files repeat normalized path {validated_path}"
                 )
-            _assert_payload_secret_free(validated_path, payload)
+            entry = file_digest(validated_path, payload)
+            _assert_payload_secret_free(validated_path, payload, entry.sha256)
             seen_paths.add(validated_path)
             normalized_files.append((validated_path, payload))
-            manifest_files.append(file_digest(validated_path, payload))
+            manifest_files.append(entry)
         manifest = ArtifactManifest(
             artifact_id=validated_artifact_id,
             artifact_type=validated_artifact_type,
@@ -397,8 +386,9 @@ class ArtifactStore:
         validate_local_id(artifact_id, label="artifact ID")
         stored = read_artifact(self._paths, artifact_id)
         assert_secret_free(stored.manifest)
+        digests = {entry.path: entry.sha256 for entry in stored.manifest.files}
         for path, payload in stored.payloads.items():
-            _assert_payload_secret_free(path, payload)
+            _assert_payload_secret_free(path, payload, digests[path])
         return stored
 
     def read_bytes(self, artifact_id: str, relative_path: str) -> bytes:
@@ -435,7 +425,7 @@ class ArtifactStore:
         return artifact_exists(self._paths, artifact_id)
 
 
-class ProjectStore(HostedProjectStoreMixin):
+class ProjectStore:
     """Own project configuration, immutable pointer bindings, review draft, and artifacts."""
 
     def __init__(self, root: Path, project_id: str, *, config_sha256: str | None = None) -> None:
@@ -511,182 +501,6 @@ class ProjectStore(HostedProjectStoreMixin):
         except ValueError as exc:
             raise ProjectStoreError(str(exc)) from exc
 
-    def bind_provider_free_stage(self, stage: ProjectProviderFreeStage) -> ProjectConfig:
-        """Atomically select one verified provider-free graph or accept its exact replay.
-
-        Args:
-            stage: Exact trace and task manifest pointers to select.
-
-        Returns:
-            Existing or newly updated Project configuration naming the stage.
-
-        Raises:
-            ProjectStoreError: The graph is invalid, settings are absent, or another stage won.
-        """
-        self._require_mutable_config()
-        with project_connection(self.paths.root, write=True):
-            try:
-                self._verify_provider_free_stage(stage)
-                existing = load_project_config(self.paths)
-                if existing.trace_preparation is None:
-                    raise ValueError("Project has no provider-free trace preparation settings")
-                if existing.provider_free_stage == stage:
-                    return existing
-                if existing.provider_free_stage is not None:
-                    raise ValueError("project already selects a different provider-free stage")
-                updated = existing.model_copy(update={"provider_free_stage": stage})
-                write_project_config(self.paths, updated)
-            except (ArtifactStoreError, ValueError) as exc:
-                raise ProjectStoreError(f"cannot bind provider-free stage: {exc}") from exc
-            return updated
-
-    def _verify_provider_free_stage(self, stage: ProjectProviderFreeStage) -> None:
-        """Verify exact manifests, derived provenance, and lineage behind one stage pointer."""
-        trace = self.artifacts.read(stage.trace_dataset.artifact_id).manifest
-        task = self.artifacts.read(stage.task_set.artifact_id).manifest
-        if trace.artifact_type != "trace-dataset":
-            raise ValueError("provider-free trace pointer does not name a trace-dataset artifact")
-        if task.artifact_type != "task-set":
-            raise ValueError("provider-free task pointer does not name a task-set artifact")
-        if artifact_input(trace) != stage.trace_dataset:
-            raise ValueError("provider-free trace manifest digest changed")
-        if artifact_input(task) != stage.task_set:
-            raise ValueError("provider-free task manifest digest changed")
-        if trace.inputs:
-            raise ValueError("provider-free trace dataset must not have artifact inputs")
-        if task.inputs != (stage.trace_dataset,):
-            raise ValueError("provider-free task set does not bind the selected trace dataset")
-        source = trace.source
-        if source is None or source.sha256 is None:
-            raise ValueError("provider-free trace manifest source requires a byte digest")
-        require_durable_source_id(source.source_id)
-        if task.code_revision != trace.code_revision:
-            raise ValueError("provider-free trace and task manifest revisions differ")
-
-    def bind_completed_build(
-        self, build: ProjectBuildArtifacts, *, trace_import_id: ArtifactId | None = None
-    ) -> ProjectConfig:
-        """Atomically select a fully verified immutable build for future project workflows.
-
-        Args:
-            build: Exact trace, task, RAG, and world-model artifact manifest references.
-            trace_import_id: Optional exact stored corpus backing the selected graph.
-
-        Returns:
-            Updated project configuration naming the completed build.
-
-        Raises:
-            ProjectStoreError: A pointer is stale, has the wrong type, or configuration is invalid.
-        """
-        expected_types = {
-            "trace_dataset": "trace-dataset",
-            "task_set": "task-set",
-            "serving_rag": "trace-rag-index",
-            "fit_rag": "trace-rag-index",
-            "world_model": "grounded-world-model",
-        }
-        self._require_mutable_config()
-        with project_connection(self.paths.root, write=True):
-            try:
-                manifests: dict[str, ArtifactManifest] = {}
-                for field_name, artifact_type in expected_types.items():
-                    pointer = getattr(build, field_name)
-                    stored = self.artifacts.read(pointer.artifact_id)
-                    if stored.manifest.artifact_type != artifact_type:
-                        raise ValueError(
-                            f"{field_name} artifact is {stored.manifest.artifact_type!r}, "
-                            f"not {artifact_type!r}"
-                        )
-                    if artifact_input(stored.manifest) != pointer:
-                        raise ValueError(f"{field_name} artifact manifest digest changed")
-                    manifests[field_name] = stored.manifest
-                expected_inputs = {
-                    "task_set": (build.trace_dataset,),
-                    "serving_rag": (build.trace_dataset,),
-                    "fit_rag": (build.trace_dataset,),
-                    "world_model": (build.serving_rag,),
-                }
-                for field_name, inputs in expected_inputs.items():
-                    if manifests[field_name].inputs != inputs:
-                        raise ValueError(
-                            f"{field_name} artifact does not bind the completed build graph"
-                        )
-                existing = load_project_config(self.paths)
-                updated = existing.model_copy(
-                    update={"build": build, "trace_import_id": trace_import_id}
-                )
-                write_project_config(self.paths, updated)
-            except (ArtifactCorruptionError, ValueError) as exc:
-                raise ProjectStoreError(f"cannot bind completed build: {exc}") from exc
-            return updated
-
-    def bind_model_optimization_config(
-        self, config: ArtifactInput, *, artifact_type: str
-    ) -> ProjectConfig:
-        """Atomically bind one verified immutable SFT config artifact to this project.
-
-        The pointer is deliberately write-once.  The referenced config remains an immutable
-        artifact, while this narrow project-level binding makes ``exp optimize model <project>``
-        unambiguous after the W12 dataset has been persisted.
-
-        Args:
-            config: Exact manifest input for the persisted local config artifact.
-            artifact_type: Expected domain-specific immutable artifact type.
-
-        Returns:
-            The existing or newly bound project configuration.
-
-        Raises:
-            ProjectStoreError: The project is missing, invalid, or already names another config.
-        """
-        try:
-            validated_type = validate_local_id(
-                artifact_type, label="model optimization artifact type"
-            )
-            self._verify_model_optimization_config_input(config, artifact_type=validated_type)
-        except (ArtifactCorruptionError, ValueError) as exc:
-            raise ProjectStoreError(
-                f"model optimization config binding is not a verified immutable artifact: {exc}"
-            ) from exc
-        self._require_mutable_config()
-        with project_connection(self.paths.root, write=True):
-            try:
-                self._verify_model_optimization_config_input(config, artifact_type=validated_type)
-            except (ArtifactCorruptionError, ValueError) as exc:
-                raise ProjectStoreError(
-                    f"model optimization config binding changed before commit: {exc}"
-                ) from exc
-            try:
-                existing = load_project_config(self.paths)
-            except ValueError as exc:
-                raise ProjectStoreError(str(exc)) from exc
-            current_config = existing.model_optimization_config
-            if current_config == config:
-                return existing
-            if current_config is not None:
-                raise ProjectStoreError(
-                    "project already names a different immutable model optimization config"
-                )
-            updated = existing.model_copy(update={"model_optimization_config": config})
-            try:
-                write_project_config(self.paths, updated)
-            except ValueError as exc:
-                raise ProjectStoreError(str(exc)) from exc
-            return updated
-
-    def _verify_model_optimization_config_input(
-        self, config: ArtifactInput, *, artifact_type: str
-    ) -> None:
-        """Require a project pointer to name this exact completed artifact manifest."""
-        stored = self.artifacts.read(config.artifact_id)
-        if stored.manifest.artifact_type != artifact_type:
-            raise ValueError(
-                f"artifact {config.artifact_id} is {stored.manifest.artifact_type!r}, "
-                f"not {artifact_type!r}"
-            )
-        if artifact_input(stored.manifest) != config:
-            raise ValueError("artifact manifest digest differs from the requested project binding")
-
     def write_review(self, review: BaseModel | JsonValue) -> None:
         """Lock and atomically replace the sole mutable local review draft.
 
@@ -756,76 +570,30 @@ class ProjectStore(HostedProjectStoreMixin):
             raise ProjectStoreError("project review is not valid JSON") from exc
 
 
-@contextmanager
-def coordinate_completed_build_selection(
-    store: ProjectStore,
-    *,
-    task_set_id: ArtifactId | None = None,
-) -> Iterator[None]:
-    """Serialize build selection with mutable review writers for the selected task set.
-
-    The coordination lock is reentrant only for the same project inside one execution context.
-    This lets a workflow coordinate common review services without reacquiring
-    the non-reentrant filesystem lock. A task-set-bound writer verifies the current selection
-    after acquiring the lock, so a service opened for an older build cannot restore its namespace
-    after a replacement commits.
-
-    Args:
-        store: Project whose completed build and review namespaces must change atomically.
-        task_set_id: Optional immutable task-set identity required by the review mutation.
-
-    Yields:
-        None while completed-build replacement is excluded.
-
-    Raises:
-        ProjectStoreError: Nested coordination targets another project, or the selected build uses
-            a different task set from the review writer.
-    """
-    project_key = str(store.paths.project_directory.absolute())
-    active = _ACTIVE_COMPLETED_BUILD_COORDINATION.get()
-    if active is not None:
-        if active != project_key:
-            raise ProjectStoreError(
-                "nested completed-build coordination cannot target another project"
-            )
-        _require_selected_task_set(store, task_set_id)
-        yield
-        return
-    coordination_path = store.paths.project_directory / "completed-build-selection"
-    with file_write_lock(coordination_path, what="completed build and review state"):
-        token = _ACTIVE_COMPLETED_BUILD_COORDINATION.set(project_key)
-        try:
-            _require_selected_task_set(store, task_set_id)
-            yield
-        finally:
-            _ACTIVE_COMPLETED_BUILD_COORDINATION.reset(token)
+# Only reuse a secret scan after read has verified the payload against its manifest.
+SECRET_FREE_PAYLOADS: VerifiedCache[tuple[str, str], bool] = VerifiedCache(65_536)
 
 
-def _require_selected_task_set(
-    store: ProjectStore,
-    task_set_id: ArtifactId | None,
+def _scan_kind(relative_path: str) -> str:
+    """The secret scan a data file receives: by its suffix."""
+    suffix = Path(relative_path).suffix
+    return suffix if suffix in (".json", ".jsonl") else "text"
+
+
+def _assert_payload_secret_free(
+    relative_path: str, payload: bytes, sha256: str | None = None
 ) -> None:
-    """Reject a build-scoped writer whose task set is no longer selected.
+    """Apply secret checks to structured JSON and UTF-8 text artifact data.
 
     Args:
-        store: Project containing the optional completed-build selection.
-        task_set_id: Task-set identity required by the writer, or None for the selector itself.
-
-    Raises:
-        ProjectStoreError: A completed build selects a different task set.
+        relative_path: Artifact-relative path; its suffix selects the scan.
+        payload: Exact bytes.
+        sha256: Digest of ``payload`` the caller has just verified, which lets a payload this
+            process already proved secret-free skip its rescan. None always scans.
     """
-    if task_set_id is None:
+    key = (_scan_kind(relative_path), sha256) if sha256 is not None else None
+    if key is not None and SECRET_FREE_PAYLOADS.get(key):
         return
-    completed = store.load_project().build
-    if completed is not None and completed.task_set.artifact_id != task_set_id:
-        raise ProjectStoreError(
-            "review evidence differs from the selected completed build; reopen the review from "
-            "the current project build"
-        )
-
-
-def _assert_payload_secret_free(relative_path: str, payload: bytes) -> None:
-    """Apply secret checks to structured JSON and UTF-8 text artifact data."""
     suffix = Path(relative_path).suffix
     try:
         text = payload.decode("utf-8")
@@ -848,3 +616,5 @@ def _assert_payload_secret_free(relative_path: str, payload: bytes) -> None:
         raise ArtifactStoreError(
             f"artifact data file {relative_path} violates the secret boundary"
         ) from exc
+    if key is not None:
+        SECRET_FREE_PAYLOADS.put(key, True)

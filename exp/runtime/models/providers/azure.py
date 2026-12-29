@@ -7,14 +7,13 @@ from dataclasses import replace
 from typing import ClassVar
 from urllib.parse import urlsplit, urlunsplit
 
-from exp.common.models import ChatMaxTokensField, ModelSnapshot
+from exp.common.models import ChatMaxTokensField, ModelSnapshot, ReasoningEffort
 from exp.common.models.azure_endpoints import (
     AzureApiSurface,
     infer_azure_api_surface,
     strip_model_inference_root,
 )
 from exp.runtime.models.credentials import ModelCredentialError
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
@@ -22,7 +21,8 @@ from exp.runtime.models.providers.base import (
 )
 from exp.runtime.models.providers.openai import OpenAIClient
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 AZURE_OPENAI_API_KEY_ENV = "AZURE_OPENAI_API_KEY"
 AZURE_OPENAI_ENDPOINT_ENV = "AZURE_OPENAI_ENDPOINT"
@@ -170,6 +170,7 @@ def _azure_base_url(
         endpoint: Normalized Azure resource endpoint, with or without the ``/openai/v1`` root.
         deployment: Exact deployment identifier sent for this alias.
         api_version: ``v1`` or a dated Azure OpenAI API version.
+        api_surface: Azure API family that determines the expected path and version.
 
     Returns:
         Absolute request root. The root never includes a credential or query string.
@@ -223,7 +224,7 @@ class AzureClient(OpenAICompatibleClient):
         api_key: str,
         api_version: str,
         api_surface: str = "openai_deployments",
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,
@@ -233,9 +234,10 @@ class AzureClient(OpenAICompatibleClient):
         supports_frequency_penalty: bool = False,
         supports_presence_penalty: bool = False,
         supports_reasoning: bool = False,
-        reasoning_effort: str | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
         chat_max_tokens_field: ChatMaxTokensField | None = None,
         sampling_requires_reasoning_none: bool = False,
+        supports_forced_tool_choice: bool | None = None,
     ) -> None:
         """Create a client bound to one endpoint, key, API version, and deployment.
 
@@ -249,6 +251,19 @@ class AzureClient(OpenAICompatibleClient):
             retry_policy: Bounded same-endpoint retry policy.
             timeout_seconds: Per-attempt timeout floor. Completion calls scale above it from the
                 requested maximum output tokens.
+            supports_forced_tool_choice: ``False`` declares the deployment refuses a forced
+                ``tool_choice``, so the rung declines one before dispatch.
+            chat_max_tokens_field: Name of the Chat output token parameter on this endpoint.
+            reasoning_effort: Requested reasoning level when supported by the model.
+            sampling_requires_reasoning_none: Whether sampling controls require disabling
+                reasoning.
+            supports_frequency_penalty: Whether token frequency penalties can be forwarded.
+            supports_logprobs: Whether token log probabilities may be requested.
+            supports_presence_penalty: Whether token presence penalties can be forwarded.
+            supports_reasoning: Whether this model supports reasoning controls.
+            supports_temperature: Whether the upstream request accepts temperature.
+            supports_top_k: Whether the upstream model accepts top-k sampling.
+            supports_top_p: Whether the upstream model accepts nucleus sampling.
 
         Raises:
             ValueError: The key, endpoint, API version, or timeout is missing or invalid.
@@ -292,6 +307,7 @@ class AzureClient(OpenAICompatibleClient):
             reasoning_effort=reasoning_effort,
             chat_max_tokens_field=chat_max_tokens_field,
             sampling_requires_reasoning_none=sampling_requires_reasoning_none,
+            supports_forced_tool_choice=supports_forced_tool_choice,
         )
         self._api_version = api_version
         self._api_surface = api_surface
@@ -342,7 +358,7 @@ class AzureResponsesClient(OpenAIClient):
         endpoint: str,
         api_key: str,
         api_version: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,
@@ -351,7 +367,7 @@ class AzureResponsesClient(OpenAIClient):
         supports_frequency_penalty: bool = False,
         supports_presence_penalty: bool = False,
         supports_reasoning: bool = False,
-        reasoning_effort: str | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
     ) -> None:
         """Create a Responses client bound to one Azure resource, key, and deployment.
 

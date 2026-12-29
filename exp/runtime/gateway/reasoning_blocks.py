@@ -21,6 +21,11 @@ class ThinkingBlock(ContractModel):
     ``signature`` is an opaque cryptographic value the provider issued with
     the block; it must round-trip byte-exact or the provider rejects the
     replayed turn, so it is never normalized or re-encoded.
+
+    Attributes:
+        kind: Fixed discriminator 'thinking'.
+        text: Thinking text returned by the provider. Empty by default.
+        signature: Opaque provider signature preserved for replay.
     """
 
     kind: Literal["thinking"] = "thinking"
@@ -29,7 +34,12 @@ class ThinkingBlock(ContractModel):
 
 
 class RedactedThinkingBlock(ContractModel):
-    """One opaque Anthropic redacted-thinking block from assistant history."""
+    """One opaque Anthropic redacted-thinking block from assistant history.
+
+    Attributes:
+        kind: Fixed discriminator 'redacted_thinking'.
+        data: Opaque redacted thinking payload for replay.
+    """
 
     kind: Literal["redacted_thinking"] = "redacted_thinking"
     data: str
@@ -43,6 +53,13 @@ class EncryptedReasoningBlock(ContractModel):
     reasoning; it must reach the provider byte-exact. Some clients omit the
     output item's ``id`` while preserving that encrypted payload, which is
     sufficient for replay and remains absent on the provider wire.
+
+    Attributes:
+        kind: Fixed discriminator 'encrypted_reasoning'.
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        encrypted_content: Encrypted reasoning data returned by the provider. Minimum length 1.
+        output_index: Position in the ordered output stream. At least 0.
+        status: Reasoning item lifecycle state reported by the provider.
     """
 
     kind: Literal["encrypted_reasoning"] = "encrypted_reasoning"
@@ -62,6 +79,14 @@ class OpaqueReasoningContentBlock(ContractModel):
     decoding creates a sealed block, and admission replaces it with this
     plaintext form only after authenticating the carrier against the exact
     current deployment and credential authority.
+
+    Attributes:
+        kind: Fixed discriminator 'reasoning_content'.
+        route_sha256: Digest of the route authorized to replay the reasoning.
+        content: Provider reasoning text associated with the issuing assistant turn. Minimum length
+            1, maximum length 8 * 1024 * 1024.
+        carrier_size_bytes: Size of the serialized reasoning carrier in bytes. At least 0. Defaults
+            to 0.
     """
 
     kind: Literal["reasoning_content"] = "reasoning_content"
@@ -71,7 +96,14 @@ class OpaqueReasoningContentBlock(ContractModel):
 
 
 class SealedReasoningContentBlock(ContractModel):
-    """One bounded, still-encrypted Fireworks continuation carrier."""
+    """One bounded, still-encrypted Fireworks continuation carrier.
+
+    Attributes:
+        kind: Fixed discriminator 'sealed_reasoning_content'.
+        carrier: Sealed reasoning value sent through the caller. Minimum length 1.
+        deployment_hint: Deployment identity used to prefer the original issuer. Minimum length 1,
+            maximum length 256.
+    """
 
     kind: Literal["sealed_reasoning_content"] = "sealed_reasoning_content"
     carrier: str = Field(min_length=1)
@@ -88,6 +120,11 @@ class ExposedReasoningContentBlock(ContractModel):
     or null fields produce no block, and unsupported rungs omit exposed blocks
     with a disclosure. Gateway-issued sealed carriers retain their separate
     authenticated contract.
+
+    Attributes:
+        kind: Fixed discriminator 'exposed_reasoning_content'.
+        content: Provider reasoning text associated with the issuing assistant turn. Maximum length
+            8 * 1024 * 1024.
     """
 
     kind: Literal["exposed_reasoning_content"] = "exposed_reasoning_content"

@@ -57,11 +57,8 @@ from exp.runtime.gateway.guardrails.contracts import (
     ScoredVerdict,
 )
 from exp.runtime.models import RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import (
-    ProviderDeadlineExceeded,
-    RequestDeadline,
-)
 from exp.runtime.openai_protocol.model_adapter import model_request
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, RequestDeadline
 
 TAG_RULES_POLICY_ARTIFACT_TYPE: Final = "tag-router-policy"
 TAG_ROUTER_ROUTE_REASON: Final = "tag_router"

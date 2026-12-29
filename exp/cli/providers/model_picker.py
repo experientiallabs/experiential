@@ -1,38 +1,18 @@
-"""Model pool selection, role assignment, and confirmation screens for provider setup.
-
-These screens run after every selected provider has been prepared. Setup first selects any number
-of models per provider, then assigns world model, judge, embedder and optional router candidates.
-Every screen uses the shared picker with concise shorthand aliases, sorted so the recommended
-model for each role comes first. Verified metadata can be assigned immediately. Identity-only
-OpenAI-compatible models stay visible as unknown; selecting one collects an explicit operator
-declaration of the minimum capabilities and prices that role needs. Exact prior assignments remain
-retain-only choices. Each completion role then asks for a role-specific reasoning effort when the
-selected model declares supported choices, and the compact summary is shown before setup
-saves anything.
-"""
+"""Provider model selection, gateway reasoning effort and catalog summaries."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import get_args
 
 from rich.console import Console
 
-from exp.cli.providers.declaration import (
-    can_declare_role,
-    declare_model,
-    declare_role_metadata,
-    eligible_for_role,
-    role_row_detail,
-)
+from exp.cli.providers.declaration import declare_model
 from exp.cli.providers.provider_picker import (
     AvailableModel,
     PreparedEndpoint,
-    ProviderSetupResult,
     SetupCancelled,
-    SetupRoleInputs,
     SetupSession,
     ask_text,
 )
@@ -45,42 +25,22 @@ from exp.common.models import (
     ProviderModelSelection,
     ProviderSetup,
     ReasoningEffort,
-    RouterCandidateSelection,
-    SetupRole,
     derive_model_alias,
     served_roles,
-    serves_role,
 )
-from exp.common.models.known_models import recommended_model_rank
 
-_CandidateAssignment = tuple[
-    tuple[str, ...],
-    str | None,
-    dict[str, ReasoningEffort],
-    tuple[AvailableModel, ...],
-]
 _MANUAL_MODEL_ROW = "declare-model-manually"
 _REASONING_EFFORTS: tuple[ReasoningEffort, ...] = get_args(ReasoningEffort)
 
 
 @dataclass(frozen=True)
-class RoleAssignment:
-    """Confirmed build role assignments and role-specific reasoning efforts from one session."""
-
-    world_model: str
-    judge: str
-    embedder: str
-    candidates: tuple[str, ...] = ()
-    incumbent: str | None = None
-    world_model_reasoning_effort: ReasoningEffort | None = None
-    judge_reasoning_effort: ReasoningEffort | None = None
-    candidate_reasoning_efforts: dict[str, ReasoningEffort] = field(default_factory=dict)
-    declared_models: tuple[AvailableModel, ...] = ()
-
-
-@dataclass(frozen=True)
 class GatewayModelSelection:
-    """One first-run gateway model and its optional reasoning-effort pin."""
+    """One first-run gateway model and its optional reasoning-effort pin.
+
+    Attributes:
+        model: Model selected from the available catalog entries.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+    """
 
     model: AvailableModel
     reasoning_effort: ReasoningEffort | None = None
@@ -94,77 +54,6 @@ def available_models(session: SetupSession) -> tuple[AvailableModel, ...]:
 def _option(item: AvailableModel) -> PickerOption:
     """Present one configurable model as a selectable picker row."""
     return PickerOption(value=item.alias, label=item.label(), detail=item.detail())
-
-
-def _role_options(items: tuple[AvailableModel, ...]) -> list[PickerOption]:
-    """Present eligible models by shorthand alias, keeping only retain-only notes."""
-    return [
-        PickerOption(value=item.alias, label=item.label(), detail=_role_detail(item))
-        for item in items
-    ]
-
-
-def _role_detail(item: AvailableModel) -> str:
-    """Annotate one role row, keeping unknown and retain-only notes."""
-    return role_row_detail(item)
-
-
-def recommendation_key(
-    provider: str,
-    model: str,
-    capabilities: ModelCapabilities,
-    role: SetupRole,
-) -> tuple[int, int, int, float, str, str]:
-    """Rank one verified model by maintained guidance, then capability and cost.
-
-    Args:
-        provider: Provider kind publishing the model.
-        model: Exact provider-side model ID.
-        capabilities: Verified capability and price metadata.
-        role: Role being filled.
-
-    Returns:
-        Stable sort key preferring maintained provider guidance before a cost fallback.
-    """
-    rank = recommended_model_rank(provider, model, role.value)
-    provider_rank = {"openai": 0, "anthropic": 1, "gemini": 2}.get(provider, 3)
-    if role is SetupRole.EMBEDDER:
-        cost = capabilities.input_cost_per_million_tokens_usd
-    else:
-        input_cost = capabilities.input_cost_per_million_tokens_usd
-        output_cost = capabilities.output_cost_per_million_tokens_usd
-        cost = None if input_cost is None or output_cost is None else input_cost + output_cost
-    return (
-        0 if rank is not None else 1,
-        provider_rank,
-        rank if rank is not None else 10_000,
-        cost if cost is not None else math.inf,
-        provider,
-        model,
-    )
-
-
-def _role_ordered(
-    items: tuple[AvailableModel, ...],
-    role: SetupRole,
-) -> tuple[AvailableModel, ...]:
-    """Order eligible models so the recommended choice for one role comes first.
-
-    Args:
-        items: Eligible models for the role.
-        role: Role being assigned.
-
-    Returns:
-        Verified models in recommendation order, then retain-only models by alias.
-    """
-
-    def key(item: AvailableModel) -> tuple[int, tuple[int, int, int, float, str, str]]:
-        """Sort verified models by recommendation and unknown or retain-only models after them."""
-        if item.capabilities is None or not serves_role(item.capabilities, role):
-            return (1, (0, 0, 0, 0.0, item.provider, item.model))
-        return (0, recommendation_key(item.provider, item.model, item.capabilities, role))
-
-    return tuple(sorted(items, key=key))
 
 
 def select_models(session: SetupSession, *, console: Console) -> tuple[str, ...] | None:
@@ -215,7 +104,7 @@ def select_gateway_model(
     *,
     console: Console,
 ) -> GatewayModelSelection | None:
-    """Select one completion model and reuse the build effort picker for gateway setup.
+    """Select one completion model and choose a reasoning effort for gateway setup.
 
     The gateway has one initial public alias, so it selects one completion model from the same
     provider/model rows used by provider setup. Azure and Bedrock keep their provider model entry
@@ -405,395 +294,27 @@ def _ask_role_reasoning_effort(
     return _parse_reasoning_effort(result.values[0])
 
 
-def assign_roles(
-    chosen: tuple[AvailableModel, ...],
-    *,
-    role_inputs: SetupRoleInputs,
-    console: Console,
-) -> RoleAssignment | None:
-    """Assign every build role from the selected models only.
-
-    Args:
-        chosen: Models the user selected.
-        role_inputs: Role values supplied by flags or already persisted.
-        console: Terminal used for the role screens.
-
-    Returns:
-        Confirmed roles, or ``None`` when the user asked to change the model selection.
-
-    Raises:
-        SetupCancelled: The user cancelled setup.
-    """
-    models = {item.alias: item for item in chosen}
-
-    def pool() -> tuple[AvailableModel, ...]:
-        """Return the current role-assignment pool, including declared metadata."""
-        return tuple(models.values())
-
-    world_item = _assign_one_role(
-        pool(),
-        role=SetupRole.WORLD_MODEL,
-        title="World model",
-        role_name="world model",
-        default=role_inputs.world_model,
-        console=console,
-    )
-    if world_item is None:
-        return None
-    models[world_item.alias] = world_item
-    world_effort = _ask_role_reasoning_effort(
-        pool(),
-        alias=world_item.alias,
-        role_name="world model",
-        default=role_inputs.world_model_reasoning_effort
-        if world_item.alias == role_inputs.world_model
-        else None,
-        console=console,
-    )
-    if isinstance(world_effort, _RoleEffortBack):
-        return None
-    judge_item = _assign_one_role(
-        pool(),
-        role=SetupRole.JUDGE,
-        title="Judge",
-        role_name="judge",
-        default=role_inputs.judge,
-        console=console,
-    )
-    if judge_item is None:
-        return None
-    models[judge_item.alias] = judge_item
-    judge_effort = _ask_role_reasoning_effort(
-        pool(),
-        alias=judge_item.alias,
-        role_name="judge",
-        default=(
-            role_inputs.judge_reasoning_effort if judge_item.alias == role_inputs.judge else None
-        ),
-        console=console,
-    )
-    if isinstance(judge_effort, _RoleEffortBack):
-        return None
-    embedder_item = _assign_one_role(
-        pool(),
-        role=SetupRole.EMBEDDER,
-        title="Embedder",
-        role_name="embedder",
-        default=role_inputs.embedder,
-        console=console,
-    )
-    if embedder_item is None:
-        return None
-    models[embedder_item.alias] = embedder_item
-    candidates = _assign_candidates(pool(), role_inputs=role_inputs, console=console)
-    if candidates is None:
-        return None
-    for item in candidates[3]:
-        models[item.alias] = item
-    used = {
-        world_item.alias,
-        judge_item.alias,
-        embedder_item.alias,
-        *candidates[0],
-    }
-    return RoleAssignment(
-        world_model=world_item.alias,
-        judge=judge_item.alias,
-        embedder=embedder_item.alias,
-        candidates=candidates[0],
-        incumbent=candidates[1],
-        world_model_reasoning_effort=world_effort,
-        judge_reasoning_effort=judge_effort,
-        candidate_reasoning_efforts=candidates[2],
-        declared_models=tuple(models[alias] for alias in used if alias in models),
-    )
-
-
-def _assign_one_role(
-    chosen: tuple[AvailableModel, ...],
-    *,
-    role: SetupRole,
-    title: str,
-    role_name: str,
-    default: str | None,
-    console: Console,
-) -> AvailableModel | None:
-    """Choose one model for a role from the compatible selected models.
-
-    Args:
-        chosen: Models the user selected.
-        role: Build role being assigned.
-        title: Screen heading for the role.
-        role_name: Readable role name used when no selected model can serve it.
-        default: Prior alias accepted with an empty line.
-        console: Terminal used for the screen.
-
-    Returns:
-        The chosen model, possibly with operator-declared metadata, or ``None`` when the
-        model selection must change.
-
-    Raises:
-        SetupCancelled: The user cancelled setup.
-    """
-    eligible = _role_ordered(
-        tuple(item for item in chosen if eligible_for_role(item, role)),
-        role,
-    )
-    if not eligible:
-        console.print(
-            f"[yellow]No available model can serve the {role_name} role. "
-            "Choose another provider.[/yellow]"
-        )
-        return None
-    result = choose_one(
-        console,
-        title=title,
-        options=_role_options(eligible),
-        default=default,
-    )
-    if result.action is PickerAction.CANCEL:
-        raise SetupCancelled
-    if result.action is PickerAction.BACK:
-        return None
-    item = next(entry for entry in eligible if entry.alias == result.values[0])
-    if item.capabilities is not None and serves_role(item.capabilities, role):
-        return item
-    if role in item.retainable_roles and not can_declare_role(item, role):
-        return item
-    if can_declare_role(item, role):
-        return declare_role_metadata(item, role, console=console)
-    return item
-
-
-def _assign_candidates(
-    chosen: tuple[AvailableModel, ...],
-    *,
-    role_inputs: SetupRoleInputs,
-    console: Console,
-) -> _CandidateAssignment | None:
-    """Choose optional router candidates, their efforts, and the incumbent.
-
-    Args:
-        chosen: Models the user selected.
-        role_inputs: Prior candidate roles and efforts accepted with an empty line.
-        console: Terminal used for the screens.
-
-    Returns:
-        Candidate aliases, incumbent, per-candidate reasoning efforts, and any models whose
-        metadata the operator declared, or ``None`` when the selection must change.
-
-    Raises:
-        SetupCancelled: The user cancelled setup.
-    """
-    return _assign_router_candidates(
-        chosen,
-        preselected=role_inputs.candidates,
-        incumbent=role_inputs.incumbent,
-        effort_defaults=role_inputs.candidate_reasoning_efforts,
-        console=console,
-        required=False,
-    )
-
-
-def select_router_candidates(
-    models: tuple[AvailableModel, ...],
-    *,
-    preselected: tuple[str, ...] = (),
-    incumbent: str | None = None,
-    effort_defaults: Mapping[str, ReasoningEffort] | None = None,
-    console: Console,
-    declared_models: list[AvailableModel] | None = None,
-) -> RouterCandidateSelection | None:
-    """Choose at least two eligible completion models, their efforts, and one incumbent.
-
-    Args:
-        models: Configured and newly discovered models offered by provider setup.
-        preselected: Candidate aliases to retain in the multi-select screen.
-        incumbent: Explicit incumbent that skips the incumbent screen.
-        effort_defaults: Persisted per-candidate efforts accepted with an empty line.
-        console: Terminal used for the screens.
-        declared_models: Optional list that receives operator-declared candidate metadata.
-
-    Returns:
-        A confirmed candidate selection, or ``None`` when the caller should return to its
-        previous setup screen.
-
-    Raises:
-        SetupCancelled: The user cancelled interactive setup.
-        ValueError: An explicit candidate or incumbent is not eligible.
-    """
-    picked = _assign_router_candidates(
-        models,
-        preselected=preselected,
-        incumbent=incumbent,
-        effort_defaults={} if effort_defaults is None else effort_defaults,
-        console=console,
-        required=True,
-    )
-    if picked is None or picked[1] is None:
-        return None
-    if declared_models is not None:
-        declared_models.extend(picked[3])
-    return RouterCandidateSelection(
-        candidates=picked[0],
-        incumbent=picked[1],
-        candidate_reasoning_efforts=picked[2],
-    )
-
-
-def _assign_router_candidates(
-    chosen: tuple[AvailableModel, ...],
-    *,
-    preselected: tuple[str, ...],
-    incumbent: str | None,
-    effort_defaults: Mapping[str, ReasoningEffort],
-    console: Console,
-    required: bool,
-) -> _CandidateAssignment | None:
-    """Share router-candidate selection between optional setup and required router setup.
-
-    Args:
-        chosen: Models currently visible to the picker.
-        preselected: Candidate aliases to preselect.
-        incumbent: Explicit incumbent, or ``None`` to show the incumbent screen.
-        effort_defaults: Persisted per-candidate efforts accepted with an empty line.
-        console: Terminal used for the screens.
-        required: Whether fewer than two selected candidates is an error instead of a skip.
-
-    Returns:
-        Candidate aliases, incumbent, per-candidate reasoning efforts, and declared models,
-        or ``None`` when the caller should go back.
-
-    Raises:
-        SetupCancelled: The user cancelled interactive setup.
-        ValueError: An explicit candidate or incumbent is not eligible.
-    """
-    eligible = _role_ordered(
-        tuple(
-            item
-            for item in chosen
-            if (
-                item.capabilities is not None
-                and serves_role(item.capabilities, SetupRole.ROUTER_CANDIDATE)
-            )
-            or (required and can_declare_role(item, SetupRole.ROUTER_CANDIDATE))
-            or (not required and SetupRole.ROUTER_CANDIDATE in item.retainable_roles)
-        ),
-        SetupRole.ROUTER_CANDIDATE,
-    )
-    if len(eligible) < 2:
-        if required:
-            console.print(
-                "[yellow]Router optimization needs at least two eligible completion models. "
-                "Choose another configured provider.[/yellow]"
-            )
-            return None
-        console.print(
-            "[dim]Router candidates need two priced models with explicit token limits. "
-            "Skipping that role for now.[/dim]"
-        )
-        return (), None, {}, ()
-    eligible_aliases = {item.alias for item in eligible}
-    unknown = tuple(alias for alias in preselected if alias not in eligible_aliases)
-    if unknown:
-        raise ValueError(
-            "router candidate aliases are not eligible completion models: "
-            + ", ".join(sorted(set(unknown)))
-        )
-    result = choose_many(
-        console,
-        title=("Router candidates (2+)" if required else "Router candidates (optional)"),
-        options=_role_options(eligible),
-        preselected=preselected,
-        minimum=2 if required else 0,
-    )
-    if result.action is PickerAction.CANCEL:
-        raise SetupCancelled
-    if result.action is PickerAction.BACK:
-        return None
-    if len(result.values) < 2:
-        if required:
-            console.print("[yellow]Router candidates need at least two models.[/yellow]")
-            return None
-        console.print("[dim]Router candidates need at least two models. Skipping that role.[/dim]")
-        return (), None, {}, ()
-    by_alias = {item.alias: item for item in chosen}
-    declared: list[AvailableModel] = []
-    for alias in result.values:
-        item = by_alias[alias]
-        if item.capabilities is not None and serves_role(
-            item.capabilities, SetupRole.ROUTER_CANDIDATE
-        ):
-            continue
-        if SetupRole.ROUTER_CANDIDATE in item.retainable_roles and not can_declare_role(
-            item, SetupRole.ROUTER_CANDIDATE
-        ):
-            continue
-        if not can_declare_role(item, SetupRole.ROUTER_CANDIDATE):
-            continue
-        declared_item = declare_role_metadata(item, SetupRole.ROUTER_CANDIDATE, console=console)
-        if declared_item is None:
-            return None
-        by_alias[alias] = declared_item
-        declared.append(declared_item)
-    updated = tuple(by_alias[alias] for alias in result.values)
-    efforts: dict[str, ReasoningEffort] = {}
-    for alias in result.values:
-        effort = _ask_role_reasoning_effort(
-            updated,
-            alias=alias,
-            role_name="router candidate",
-            default=effort_defaults.get(alias),
-            console=console,
-        )
-        if isinstance(effort, _RoleEffortBack):
-            return None
-        if effort is not None:
-            efforts[alias] = effort
-    if incumbent is not None:
-        if incumbent not in result.values:
-            raise ValueError("router incumbent must also be a selected candidate")
-        return result.values, incumbent, efforts, tuple(declared)
-    incumbent_result = choose_one(
-        console,
-        title="Router incumbent",
-        options=(
-            _role_options(tuple(item for item in eligible if item.alias in result.values))
-            if required
-            else [PickerOption(value=alias, label=alias) for alias in result.values]
-        ),
-        default=incumbent,
-    )
-    if incumbent_result.action is PickerAction.CANCEL:
-        raise SetupCancelled
-    if incumbent_result.action is PickerAction.BACK:
-        return None
-    return result.values, incumbent_result.values[0], efforts, tuple(declared)
-
-
 def build_result(
     chosen: tuple[AvailableModel, ...],
     *,
-    roles: RoleAssignment,
     endpoints: tuple[PreparedEndpoint, ...],
     known_existing_connections: tuple[str, ...],
     known_existing_aliases: tuple[str, ...],
-) -> ProviderSetupResult:
-    """Build the catalog update from confirmed models and roles.
+) -> ProviderSetup:
+    """Build the catalog update from confirmed models.
 
     Args:
         chosen: Models the user selected.
-        roles: Confirmed role assignments.
         endpoints: Prepared provider endpoints.
         known_existing_connections: Every connection name in the persisted catalog.
         known_existing_aliases: Every model alias in the persisted catalog.
 
     Returns:
-        The setup to merge plus any router roles to assign after it.
+        The setup to merge into the catalog.
     """
     configured_aliases = set(known_existing_aliases)
     used_connections = {item.connection for item in chosen}
-    setup = ProviderSetup(
+    return ProviderSetup(
         connections=tuple(
             endpoint.connection
             for endpoint in endpoints
@@ -804,17 +325,6 @@ def build_result(
         ),
         known_existing_connections=known_existing_connections,
         known_existing_aliases=tuple(sorted(configured_aliases)),
-        world_model=roles.world_model,
-        judge=roles.judge,
-        embedder=roles.embedder,
-        world_model_reasoning_effort=roles.world_model_reasoning_effort,
-        judge_reasoning_effort=roles.judge_reasoning_effort,
-    )
-    return ProviderSetupResult(
-        setup=setup,
-        candidates=roles.candidates,
-        incumbent=roles.incumbent,
-        candidate_reasoning_efforts=dict(roles.candidate_reasoning_efforts),
     )
 
 
@@ -837,24 +347,20 @@ def configured_models(
     existing_models: Mapping[str, ModelRecord],
     *,
     connection_providers: Mapping[str, str],
-    retainable_roles: Mapping[str, frozenset[SetupRole]] | None = None,
 ) -> tuple[AvailableModel, ...]:
     """Present already-configured catalog aliases as selectable models.
 
     Args:
         existing_models: Exact model records keyed by every persisted alias.
         connection_providers: Exact provider kind keyed by every persisted connection name.
-        retainable_roles: Exact existing role assignments that incomplete aliases may retain.
 
     Returns:
-        Configurable records for aliases with usable metadata or an exact role to retain.
+        Configurable records for aliases with usable metadata for provider selection.
     """
-    retained = {} if retainable_roles is None else retainable_roles
     records = []
     for alias, model in sorted(existing_models.items()):
         capabilities = model.capabilities
-        roles = retained.get(alias, frozenset())
-        if (capabilities is None or not served_roles(capabilities)) and not roles:
+        if capabilities is None or not served_roles(capabilities):
             continue
         records.append(
             AvailableModel(
@@ -865,7 +371,6 @@ def configured_models(
                 capabilities=capabilities,
                 pricing_source=PricingSource.CONFIGURED,
                 configured=True,
-                retainable_roles=roles,
                 published=model.discovery,
                 supported_reasoning_efforts=(
                     model.supported_reasoning_efforts
@@ -881,12 +386,12 @@ def configured_models(
 
 
 def render_summary(
-    result: ProviderSetupResult,
+    result: ProviderSetup,
     *,
     endpoints: tuple[PreparedEndpoint, ...],
     console: Console,
 ) -> None:
-    """Show the providers, models, and roles about to be saved, one compact line each.
+    """Show the providers and model aliases about to be saved, one compact line each.
 
     Args:
         result: The setup about to be saved.
@@ -898,25 +403,5 @@ def render_summary(
         connection = endpoint.connection
         endpoint_text = f"  [dim]({connection.base_url})[/dim]" if connection.base_url else ""
         console.print(f"  [green]\u2713[/green] {connection.provider}{endpoint_text}")
-    setup = result.setup
-
-    def line(label: str, alias: str | None, effort: ReasoningEffort | None = None) -> None:
-        """Print one aligned role line with the alias and its dim reasoning effort."""
-        if alias is None:
-            return
-        note = f"  [dim](effort {effort})[/dim]" if effort is not None else ""
-        console.print(f"  [dim]{label:<12}[/dim] {alias}{note}")
-
-    line("world model", setup.world_model, setup.world_model_reasoning_effort)
-    line("judge", setup.judge, setup.judge_reasoning_effort)
-    line("embedder", setup.embedder)
-    if result.candidates:
-        described = ", ".join(
-            f"{alias} [dim](effort {result.candidate_reasoning_efforts[alias]})[/dim]"
-            if alias in result.candidate_reasoning_efforts
-            else alias
-            for alias in result.candidates
-        )
-        console.print(
-            f"  [dim]{'router':<12}[/dim] {described} [dim](incumbent {result.incumbent})[/dim]"
-        )
+    for model in result.models:
+        console.print(f"  {model.alias} ({model.model})", markup=False)

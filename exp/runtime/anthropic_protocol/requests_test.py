@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -11,7 +12,15 @@ from pydantic import JsonValue
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models.content import MAXIMUM_DOCUMENTS_PER_REQUEST, TextContentPart
-from exp.runtime.anthropic_protocol.requests import decode_messages, decode_messages_count_tokens
+from exp.runtime.anthropic_protocol.per_message_effort import (
+    EMPTY_SYSTEM_TURN_DROPPED,
+    PER_MESSAGE_EFFORT_DISCLOSURE,
+)
+from exp.runtime.anthropic_protocol.requests import (
+    EMPTY_FINAL_ASSISTANT_DROPPED,
+    decode_messages,
+    decode_messages_count_tokens,
+)
 from exp.runtime.gateway.contracts import (
     ExposedReasoningContentBlock,
     GatewayApiSurface,
@@ -25,6 +34,7 @@ from exp.runtime.models.providers.errors import ProviderParameterError
 from exp.runtime.models.providers.streaming_requests import route_generation_parameter_requests
 from exp.runtime.models.providers.wire_messages import anthropic_blocks, openai_chat_message
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
+from exp.runtime.openai_protocol.requests import DecodedGatewayRequest
 
 _PNG_BASE64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8"
@@ -152,9 +162,12 @@ def test_decode_drops_only_nonsemantic_cache_control() -> None:
 
 
 def test_output_config_is_carried_verbatim_and_maps_canonical_effort() -> None:
-    """The caller's output_config survives byte-for-byte and its effort rides
+    """Preserve the full output configuration alongside normalized effort.
+
+    The caller's output_config survives byte-for-byte and its effort rides
     the shared reasoning_effort field (Claude Code sends {"effort": ...} by
-    default; accepted live without a beta, 2026-08-30)."""
+    default; accepted live without a beta, 2026-08-30).
+    """
     decoded = decode_messages(_body(output_config={"effort": "high"}))
     assert decoded.request.provider_output_config == {"effort": "high"}
     assert decoded.request.reasoning_effort == "high"
@@ -217,10 +230,13 @@ def test_between_tools_rejects_every_additional_field(
 
 
 def test_interleaved_thinking_turn_keeps_its_block_order_for_replay() -> None:
-    """A thinking turn carries its blocks in the caller's order alongside the
+    """Retain the original order of text and thinking blocks.
+
+    A thinking turn carries its blocks in the caller's order alongside the
     flattened fields, so the Anthropic wire can replay it byte-for-byte:
     interleaved thinking puts thinking between tool_use blocks, and the
-    provider refuses a reordered latest assistant message."""
+    provider refuses a reordered latest assistant message.
+    """
     blocks: list[JsonObject] = [
         {"type": "thinking", "thinking": "plan", "signature": "sig-a"},
         {"type": "tool_use", "id": "call-1", "name": "read", "input": {"path": "a"}},
@@ -367,6 +383,64 @@ def test_unsupported_and_unknown_top_level_fields_are_rejected(
         decode_messages(_body(**overrides))
     assert excinfo.value.status_code == 400
     assert excinfo.value.detail.param == param_fragment
+
+
+def test_openai_stream_options_on_a_messages_stream_are_accepted() -> None:
+    """Chat's ``stream_options`` on /v1/messages serves instead of a 400.
+
+    The Anthropic stream always carries usage, so ``include_usage: true`` is
+    already satisfied: the field is removed before the closed manifest reads
+    the body, and nothing about the canonical request changes.
+    """
+    decoded = decode_messages(_body(stream=True, stream_options={"include_usage": True}))
+    assert decoded.request.stream is True
+    assert decoded.request.include_usage is True
+    assert decoded.request.ignored_parameters == ()
+
+
+def test_messages_stream_options_disclose_what_cannot_be_honored() -> None:
+    """``include_usage: false`` and a non-streaming call are served and disclosed."""
+    opted_out = decode_messages(_body(stream=True, stream_options={"include_usage": False}))
+    assert opted_out.request.ignored_parameters == (
+        "stream_options.include_usage->ignored(always_included)",
+    )
+    not_streaming = decode_messages(_body(stream_options={"include_usage": True}))
+    assert not_streaming.request.stream is False
+    assert not_streaming.request.ignored_parameters == ("stream_options->ignored(stream_false)",)
+    count_payload = _body(stream_options={"include_usage": True})
+    del count_payload["max_tokens"]
+    counted = decode_messages_count_tokens(count_payload)
+    assert counted.request.ignored_parameters == ("stream_options->ignored(stream_false)",)
+    # A coercible stream flag streams, so its options are judged as streaming.
+    coerced = decode_messages(_body(stream="true", stream_options={"include_usage": False}))
+    assert coerced.request.stream is True
+    assert coerced.request.ignored_parameters == (
+        "stream_options.include_usage->ignored(always_included)",
+    )
+    # count_tokens answers one JSON object even when the body says stream.
+    for options in ({"include_usage": True}, {"include_usage": False}):
+        streamed_count = _body(stream=True, stream_options=options)
+        del streamed_count["max_tokens"]
+        assert decode_messages_count_tokens(streamed_count).request.ignored_parameters == (
+            "stream_options->ignored(stream_false)",
+        )
+
+
+@pytest.mark.parametrize(
+    ("options", "param"),
+    [
+        ("include_usage", "stream_options"),
+        ({"include_usage": "yes"}, "stream_options.include_usage"),
+        ({"include_obfuscation": "no"}, "stream_options.include_obfuscation"),
+        ({"chunk_size": 4}, "stream_options.chunk_size"),
+    ],
+)
+def test_malformed_messages_stream_options_are_a_named_400(options: JsonValue, param: str) -> None:
+    """Only an object of Chat's optional boolean stream options is accepted."""
+    with pytest.raises(OpenAIProtocolError) as excinfo:
+        decode_messages(_body(stream=True, stream_options=options))
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail.param == param
 
 
 def test_top_k_is_preserved_for_route_specific_validation() -> None:
@@ -656,9 +730,12 @@ def test_document_blocks_inside_tool_results_ride_the_tool_message_parts() -> No
 
 
 def test_a_plain_text_document_inside_a_tool_result_stays_text() -> None:
-    """A text-source document in a tool result is the caller's text, exactly
+    """Keep textual tool documents in the text channel.
+
+    A text-source document in a tool result is the caller's text, exactly
     as on a user turn: no parts when the result is text-only, a text part
-    beside a screenshot when it is not."""
+    beside a screenshot when it is not.
+    """
     text_document: JsonObject = {
         "type": "document",
         "title": "notes.txt",
@@ -744,8 +821,11 @@ def test_document_citations_inside_a_tool_result_are_rejected_at_their_path() ->
 
 
 def test_citations_on_a_text_only_tool_result_document_are_refused_not_dropped() -> None:
-    """A text-source document is flattened to text, and its enabled citations
-    are refused exactly as on a user turn rather than silently dropped."""
+    """Refuse citations that cannot survive tool document conversion.
+
+    A text-source document is flattened to text, and its enabled citations
+    are refused exactly as on a user turn rather than silently dropped.
+    """
     with pytest.raises(OpenAIProtocolError) as excinfo:
         decode_messages(
             _body(
@@ -1129,6 +1209,103 @@ def test_role_misplaced_blocks_and_empty_content_are_rejected() -> None:
         decode_messages(_body(messages=[{"role": "assistant", "content": []}]))
 
 
+@pytest.mark.parametrize(
+    "prefill",
+    [
+        "",
+        [{"type": "text", "text": ""}],
+        [{"type": "text", "text": ""}, {"type": "text", "text": ""}],
+    ],
+    ids=["empty_string", "empty_text_block", "empty_text_blocks"],
+)
+@pytest.mark.parametrize("decode", [decode_messages, decode_messages_count_tokens])
+def test_empty_final_assistant_prefill_is_dropped_with_disclosure(
+    prefill: JsonValue, decode: Callable[[JsonObject], DecodedGatewayRequest]
+) -> None:
+    """An empty final assistant turn is Anthropic's no-prefill, not a 400.
+
+    Anthropic refuses empty content on every turn "except for the optional
+    final assistant message", and Anthropic SDK clients send exactly that
+    turn. Both decoders drop it and disclose.
+    """
+    decoded = decode(
+        _body(
+            messages=[
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "content": prefill},
+            ]
+        )
+    )
+    assert [(message.role, message.content) for message in decoded.request.messages] == [
+        ("user", "hi")
+    ]
+    assert EMPTY_FINAL_ASSISTANT_DROPPED in decoded.request.ignored_parameters
+
+
+def test_empty_content_off_the_final_assistant_turn_is_still_rejected() -> None:
+    """Only the trailing assistant turn may be empty, exactly like Anthropic."""
+    with pytest.raises(OpenAIProtocolError, match="must not be empty") as mid_string:
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {"role": "assistant", "content": ""},
+                    {"role": "user", "content": "again"},
+                ]
+            )
+        )
+    assert mid_string.value.detail.param == "messages.1.content"
+    with pytest.raises(OpenAIProtocolError, match="messages.1"):
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {"role": "assistant", "content": [{"type": "text", "text": ""}]},
+                    {"role": "user", "content": "again"},
+                ]
+            )
+        )
+    with pytest.raises(OpenAIProtocolError, match="must not be empty") as final_user:
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {"role": "assistant", "content": "hello"},
+                    {"role": "user", "content": ""},
+                ]
+            )
+        )
+    assert final_user.value.detail.param == "messages.2.content"
+    # A lone empty assistant turn would leave no conversation at all.
+    with pytest.raises(OpenAIProtocolError, match="must not be empty"):
+        decode_messages(_body(messages=[{"role": "assistant", "content": ""}]))
+    # A marked empty block asks for a breakpoint: refused, never dropped silently.
+    with pytest.raises(OpenAIProtocolError):
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "text", "text": "", "cache_control": {"type": "ephemeral"}}
+                        ],
+                    },
+                ]
+            )
+        )
+    # An empty assistant after only system turns would leave no conversation too.
+    with pytest.raises(OpenAIProtocolError, match="must not be empty"):
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "system", "content": "be brief"},
+                    {"role": "assistant", "content": ""},
+                ]
+            )
+        )
+
+
 def test_tool_choice_forms_and_stop_sequence_validation() -> None:
     """Every tool-choice form normalizes; bad stop sequences are rejected."""
     assert decode_messages(_body(tool_choice={"type": "auto"})).request.tool_choice == "auto"
@@ -1215,12 +1392,300 @@ def test_context_management_is_carried_verbatim_and_shallow_validated() -> None:
 
 
 def test_thinking_display_is_carried_verbatim() -> None:
-    """The adaptive display disposition rides the verbatim thinking config
+    """Carry the caller's thinking display settings unchanged.
+
+    The adaptive display disposition rides the verbatim thinking config
     (Claude Code sends {"type": "adaptive", "display": "omitted"} by
-    default; accepted live without a beta, 2026-08-30)."""
+    default; accepted live without a beta, 2026-08-30).
+    """
     config: JsonObject = {"type": "adaptive", "display": "omitted"}
     decoded = decode_messages(_body(thinking=config))
     assert decoded.request.provider_thinking_config == config
+
+
+_EFFORT_ONLY_TURN: JsonObject = {
+    "role": "system",
+    "content": [],
+    "output_config": {"effort": "low"},
+}
+"""Claude Code's per-message effort change: an empty-content system turn."""
+
+
+def test_an_effort_only_system_turn_after_a_user_turn_governs_the_reply() -> None:
+    """Regression: Claude Code's effort-only system turn was a 400.
+
+    The turn has empty ``content`` and only ``output_config.effort``; the
+    unknown-key pass dropped ``output_config`` and the empty turn then failed
+    with "system message must contain text, thinking, tool_use, or
+    tool_result content." at ``messages.1.content``. It renders nothing, and
+    directly after a user turn with new input its level governs the reply.
+    """
+    decoded = decode_messages(
+        _body(
+            output_config={"effort": "high"},
+            messages=[{"role": "user", "content": "hi"}, _EFFORT_ONLY_TURN],
+        )
+    )
+    request = decoded.request
+    assert [message.role for message in request.messages] == ["user"]
+    assert request.reasoning_effort == "low"
+    assert request.provider_output_config == {"effort": "low"}
+    assert request.ignored_parameters == (
+        EMPTY_SYSTEM_TURN_DROPPED,
+        PER_MESSAGE_EFFORT_DISCLOSURE,
+    )
+
+
+def test_an_effort_only_system_turn_deep_in_a_tool_loop_decodes() -> None:
+    """The same turn later in a conversation (``messages.8`` in the report)."""
+    tool_round: list[JsonValue] = []
+    for round_index in range(3):
+        call_id = f"toolu_{round_index}"
+        tool_round += [
+            {
+                "role": "assistant",
+                "content": [
+                    {"type": "tool_use", "id": call_id, "name": "Bash", "input": {"command": "ls"}}
+                ],
+            },
+            {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": call_id, "content": "ok"}],
+            },
+        ]
+    messages: list[JsonValue] = [
+        {"role": "user", "content": "start"},
+        *tool_round,
+        {"role": "assistant", "content": "done"},
+        _EFFORT_ONLY_TURN,
+        {"role": "user", "content": "next task"},
+    ]
+    assert messages[8] == _EFFORT_ONLY_TURN
+    decoded = decode_messages(
+        _body(
+            tools=[{"name": "Bash", "input_schema": {"type": "object"}}],
+            messages=messages,
+        )
+    )
+    # Between an assistant turn and the next new user input, the level
+    # starts at that user turn, which this reply answers.
+    assert decoded.request.reasoning_effort == "low"
+    assert "system" not in [message.role for message in decoded.request.messages]
+
+
+def test_an_effort_turn_that_has_not_taken_effect_leaves_the_top_level_effort() -> None:
+    """After tool results only, the level waits for the next user input."""
+    decoded = decode_messages(
+        _body(
+            output_config={"effort": "high"},
+            tools=[{"name": "Bash", "input_schema": {"type": "object"}}],
+            messages=[
+                {"role": "user", "content": "start"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}],
+                },
+                _EFFORT_ONLY_TURN,
+            ],
+        )
+    )
+    assert decoded.request.reasoning_effort == "high"
+    assert decoded.request.provider_output_config == {"effort": "high"}
+    assert decoded.request.ignored_parameters == (EMPTY_SYSTEM_TURN_DROPPED,)
+
+
+def test_count_tokens_accepts_an_effort_only_system_turn() -> None:
+    """Claude Code counts the same history it sends."""
+    decoded = decode_messages_count_tokens(
+        {
+            "model": "coding",
+            "messages": [{"role": "user", "content": "hi"}, _EFFORT_ONLY_TURN],
+        }
+    )
+    assert [message.role for message in decoded.request.messages] == ["user"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [[], "", [{"type": "text", "text": ""}]],
+    ids=["empty-list", "empty-string", "empty-text-block"],
+)
+def test_an_empty_system_turn_is_dropped_with_disclosure(content: JsonValue) -> None:
+    """A system turn with nothing to render is dropped, not refused."""
+    decoded = decode_messages(
+        _body(messages=[{"role": "user", "content": "hi"}, {"role": "system", "content": content}])
+    )
+    assert [message.role for message in decoded.request.messages] == ["user"]
+    assert decoded.request.ignored_parameters == (EMPTY_SYSTEM_TURN_DROPPED,)
+
+
+def test_a_system_turn_with_text_and_effort_keeps_both() -> None:
+    """Content renders in place; the effort governs the reply."""
+    decoded = decode_messages(
+        _body(
+            messages=[
+                {"role": "user", "content": "hi"},
+                {"role": "system", "content": "be brief", "output_config": {"effort": "medium"}},
+            ]
+        )
+    )
+    assert [message.content for message in decoded.request.messages] == ["hi", "be brief"]
+    assert decoded.request.reasoning_effort == "medium"
+
+
+def test_output_config_on_a_user_turn_is_dropped_with_disclosure() -> None:
+    """Only system turns define it; the turn itself is still served."""
+    decoded = decode_messages(
+        _body(messages=[{"role": "user", "content": "hi", "output_config": {"effort": "low"}}])
+    )
+    assert decoded.request.reasoning_effort is None
+    assert decoded.request.ignored_parameters == (
+        "messages.output_config->dropped(unknown_message_field)",
+    )
+
+
+def test_empty_user_and_assistant_turns_keep_their_named_400() -> None:
+    """Only system turns drop when empty: an empty user turn is still refused."""
+    with pytest.raises(OpenAIProtocolError) as excinfo:
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": []},
+                    {"role": "assistant", "content": "x"},
+                    {"role": "user", "content": "y"},
+                ]
+            )
+        )
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail.param == "messages.0.content"
+
+
+@pytest.mark.parametrize(
+    "citations", [False, "", 0, {}], ids=["false", "empty-string", "zero", "object"]
+)
+def test_malformed_citations_on_an_empty_system_block_are_refused(citations: JsonValue) -> None:
+    """A falsy but malformed ``citations`` is validated, never dropped as empty."""
+    with pytest.raises(OpenAIProtocolError) as excinfo:
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {
+                        "role": "system",
+                        "content": [{"type": "text", "text": "", "citations": citations}],
+                    },
+                ]
+            )
+        )
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail.param is not None
+    assert excinfo.value.detail.param.startswith("messages.1.content.0")
+
+
+def test_an_empty_system_block_with_null_or_empty_citations_drops() -> None:
+    """``null`` and ``[]`` are the uncited shapes; the empty turn still drops."""
+    for citations in (None, []):
+        decoded = decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {
+                        "role": "system",
+                        "content": [{"type": "text", "text": "", "citations": citations}],
+                    },
+                ]
+            )
+        )
+        assert decoded.request.ignored_parameters == (EMPTY_SYSTEM_TURN_DROPPED,)
+
+
+def test_an_effort_only_system_turn_may_omit_content() -> None:
+    """Anthropic's system turn makes ``content`` optional; absent reads as empty."""
+    decoded = decode_messages(
+        _body(
+            messages=[
+                {"role": "user", "content": "hi"},
+                {"role": "system", "output_config": {"effort": "low"}},
+            ]
+        )
+    )
+    assert [message.role for message in decoded.request.messages] == ["user"]
+    assert decoded.request.reasoning_effort == "low"
+    assert decoded.request.ignored_parameters == (
+        EMPTY_SYSTEM_TURN_DROPPED,
+        PER_MESSAGE_EFFORT_DISCLOSURE,
+    )
+
+
+def test_a_user_turn_without_content_is_still_a_named_400() -> None:
+    """Only the system turn's ``content`` is optional."""
+    with pytest.raises(OpenAIProtocolError) as excinfo:
+        decode_messages(_body(messages=[{"role": "user"}]))
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail.param is not None
+    assert excinfo.value.detail.param.startswith("messages.0")
+
+
+def test_a_null_system_turn_output_config_reads_as_absent() -> None:
+    """``"output_config": null`` is the optional field unset: the turn is served."""
+    decoded = decode_messages(
+        _body(
+            output_config={"effort": "high"},
+            messages=[
+                {"role": "user", "content": "hi"},
+                {"role": "system", "content": "be brief", "output_config": None},
+            ],
+        )
+    )
+    assert [message.content for message in decoded.request.messages] == ["hi", "be brief"]
+    assert decoded.request.reasoning_effort == "high"
+    assert decoded.request.ignored_parameters == ()
+
+
+@pytest.mark.parametrize(
+    ("output_config", "param"),
+    [
+        ({"effort": 1}, "messages.1.output_config.effort"),
+        ({"effort": "turbo"}, "messages.1.output_config.effort"),
+        ({"effort": "low", "format": {}}, "messages.1.output_config.format"),
+    ],
+    ids=["non-string-effort", "unknown-effort", "unknown-key"],
+)
+def test_a_system_turn_output_config_is_validated_closed(
+    output_config: JsonValue, param: str
+) -> None:
+    """Only an optional documented effort is accepted; anything else is a named 400."""
+    with pytest.raises(OpenAIProtocolError) as excinfo:
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {"role": "system", "content": [], "output_config": output_config},
+                ]
+            )
+        )
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail.param == param
+
+
+def test_a_malformed_per_message_output_config_is_a_named_400() -> None:
+    """``output_config`` on a turn must be an object."""
+    with pytest.raises(OpenAIProtocolError) as excinfo:
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "hi"},
+                    {"role": "system", "content": [], "output_config": "low"},
+                ]
+            )
+        )
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail.param is not None
+    assert excinfo.value.detail.param.startswith("messages.1.output_config")
 
 
 def test_mid_conversation_system_turn_decodes_positionally() -> None:
@@ -1247,9 +1712,12 @@ def test_mid_conversation_system_turn_decodes_positionally() -> None:
 
 
 def test_the_captured_claude_code_request_shape_decodes_losslessly() -> None:
-    """Regression fixture: the field shapes real Claude Code (2.1.251) sends
+    """Preserve the full Claude Code request shape.
+
+    Regression fixture: the field shapes real Claude Code (2.1.251) sends
     by default, trimmed from a live capture (2026-08-29). Every top-level
-    field and block shape from the capture appears here."""
+    field and block shape from the capture appears here.
+    """
     decoded = decode_messages(
         {
             "model": "claude-fable-5",
@@ -1433,8 +1901,11 @@ def test_claude_code_safeguards_decode_verbatim_and_bind_their_beta_token() -> N
     ["dangerous_tool_use", {"type": "dangerous_tool_use"}, ["dangerous_tool_use"], [1], [[]]],
 )
 def test_malformed_safeguards_are_refused_on_the_field(value: JsonValue) -> None:
-    """``safeguards`` must be an array of objects; the shape inside each
-    object is the provider's and stays unvalidated."""
+    """Identify malformed safeguards at their input path.
+
+    ``safeguards`` must be an array of objects; the shape inside each
+    object is the provider's and stays unvalidated.
+    """
     with pytest.raises(OpenAIProtocolError) as raised:
         decode_messages(_body(safeguards=value))
     assert raised.value.detail.param is not None
@@ -1496,10 +1967,13 @@ def test_tool_descriptions_are_preserved_without_a_per_field_limit(length: int) 
 
 
 def test_decode_accepts_the_live_eager_input_streaming_tool_shape() -> None:
-    """Live-captured 2026-08-30: a production Claude Code session sent a tool
+    """Accept the eager tool streaming flag.
+
+    Live-captured 2026-08-30: a production Claude Code session sent a tool
     carrying ``eager_input_streaming`` and got "Invalid value for
     'tools.0.eager_input_streaming'" while api.anthropic.com accepts the field
-    bare (no beta header). The exact wire shape stays accepted."""
+    bare (no beta header). The exact wire shape stays accepted.
+    """
     decoded = decode_messages(
         _body(
             stream=True,
@@ -1523,8 +1997,11 @@ def test_decode_accepts_the_live_eager_input_streaming_tool_shape() -> None:
 
 
 def test_decode_carries_every_provider_native_tool_annotation() -> None:
-    """The provider-native tool annotations land on the canonical tool
-    (each accepted bare by the live API, verified 2026-08-30)."""
+    """Keep each native tool annotation with its declaration.
+
+    The provider-native tool annotations land on the canonical tool
+    (each accepted bare by the live API, verified 2026-08-30).
+    """
     decoded = decode_messages(
         _body(
             tools=[
@@ -1567,8 +2044,11 @@ def test_decode_carries_every_provider_native_tool_annotation() -> None:
 
 
 def test_decode_carries_top_level_cache_control_and_inference_geo() -> None:
-    """Top-level auto-caching and the inference region ride their carriers
-    verbatim (both accepted bare by the live API, verified 2026-08-30)."""
+    """Retain top-level caching and geographic constraints.
+
+    Top-level auto-caching and the inference region ride their carriers
+    verbatim (both accepted bare by the live API, verified 2026-08-30).
+    """
     decoded = decode_messages(_body(cache_control={"type": "ephemeral"}, inference_geo="us"))
     assert decoded.request.provider_cache_control == {"type": "ephemeral"}
     assert decoded.request.inference_geo == "us"
@@ -1586,8 +2066,11 @@ def test_decode_carries_top_level_cache_control_and_inference_geo() -> None:
     ["user_profile_id", "fallbacks", "fallback_credit_token", "betas"],
 )
 def test_route_identity_and_delegation_fields_stay_consciously_rejected(field: str) -> None:
-    """Fallback model swaps, body-borne beta opt-ins, and third-party
-    attribution are recorded rejections, each answered by its named 400."""
+    """Reject unsupported route and delegation controls.
+
+    Fallback model swaps, body-borne beta opt-ins, and third-party
+    attribution are recorded rejections, each answered by its named 400.
+    """
     with pytest.raises(OpenAIProtocolError) as excinfo:
         decode_messages(_body(**{field: "x"}))
     assert excinfo.value.status_code == 400
@@ -1608,208 +2091,15 @@ def test_validation_errors_state_the_expectation_not_only_the_field() -> None:
     assert "bool" in invalid.value.detail.message
 
 
-def test_the_prod_failing_web_search_tool_shape_decodes() -> None:
-    """The exact Claude Code WebSearch entry decodes and carries verbatim.
-
-    Production incident (2026-08-31 class): the strict custom-tool model
-    400d every session with WebSearch enabled because the server tool entry
-    carries no input_schema.
-    """
-    server_entry: JsonObject = {
-        "type": "web_search_20250305",
-        "name": "web_search",
-        "max_uses": 8,
-    }
-    decoded = decode_messages(
-        _body(
-            tools=[
-                {"name": "Bash", "description": "run", "input_schema": {"type": "object"}},
-                server_entry,
-            ],
-            tool_choice={"type": "auto"},
-        )
-    )
-    request = decoded.request
-    assert tuple(tool.name for tool in request.tools) == ("Bash",)
-    # The carried entry equals the raw payload object byte-for-byte.
-    assert request.provider_server_tools == (server_entry,)
-
-
-def test_every_verified_web_search_version_decodes() -> None:
-    """All live-verified web_search versions pass the accept table."""
-    for tool_type in ("web_search_20250305", "web_search_20260209", "web_search_20260318"):
-        decoded = decode_messages(_body(tools=[{"type": tool_type, "name": "web_search"}]))
-        entries = decoded.request.provider_server_tools
-        assert len(entries) == 1 and entries[0]["type"] == tool_type
-
-
-def test_unserved_server_tool_types_are_rejected_by_name() -> None:
-    """A classified-but-unserved or unknown server tool type 400s loudly."""
-    for tool_type in ("web_fetch_20250910", "code_execution_20250522", "someday_20990101"):
-        with pytest.raises(OpenAIProtocolError) as error:
-            decode_messages(_body(tools=[{"type": tool_type, "name": "t"}]))
-        assert error.value.status_code == 400
-        assert tool_type in error.value.detail.message
-        assert "web_search_20250305" in error.value.detail.message
-
-
-def test_malformed_server_tool_entries_are_rejected() -> None:
-    """A non-pattern type or a nameless server entry stays a validation error."""
-    for entry in (
-        {"type": "Web Search!", "name": "web_search"},
-        {"type": "web_search_20250305"},
-    ):
-        with pytest.raises(OpenAIProtocolError) as error:
-            decode_messages(_body(tools=[entry]))
-        assert error.value.status_code == 400
-
-
-def _echoed_web_search_turn() -> list[JsonObject]:
-    """The assistant blocks a served WebSearch turn echoes back (live shape)."""
-    return [
-        {
-            "type": "server_tool_use",
-            "id": "srvtoolu_fixture",
-            "name": "web_search",
-            "input": {"query": "current stable Python"},
-        },
-        {
-            "type": "web_search_tool_result",
-            "tool_use_id": "srvtoolu_fixture",
-            "content": [
-                {
-                    "type": "web_search_result",
-                    "title": "Python versions",
-                    "url": "https://www.python.org/doc/versions/",
-                    "encrypted_content": "Et8QCioIExgC",
-                    "page_age": "March 12, 2026",
-                }
-            ],
-            "caller": {"type": "direct"},
-        },
-        {
-            "citations": [
-                {
-                    "type": "web_search_result_location",
-                    "cited_text": "Python 3.14.7, released on 5 August 2026",
-                    "url": "https://www.python.org/doc/versions/",
-                    "title": "Python versions",
-                    "encrypted_index": "Eo8BCioIExgC",
-                }
-            ],
-            "type": "text",
-            "text": "The current stable Python version is 3.14.7.",
-        },
-    ]
-
-
-def test_echoed_server_tool_turn_rides_the_verbatim_block_carrier() -> None:
-    """A turn-2 echo decodes into ordered verbatim per-block messages.
-
-    The echoed turn (server_tool_use, web_search_tool_result, cited text)
-    must round-trip byte-faithfully: every block, extras and provider-issued
-    encrypted payloads included, becomes one whole-message carrier at its
-    position.
-    """
-    blocks = _echoed_web_search_turn()
-    decoded = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "search please"},
-                {"role": "assistant", "content": blocks},
-                {"role": "user", "content": "thanks, just the version"},
-            ],
-            tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}],
-        )
-    )
-    messages = decoded.request.messages
-    assert [message.role for message in messages] == [
-        "user",
-        "assistant",
-        "assistant",
-        "assistant",
-        "user",
-    ]
-    carried = [
-        message.provider_anthropic_block
-        for message in messages
-        if message.provider_anthropic_block is not None
-    ]
-    assert carried == blocks
-    assert messages[-1].content == "thanks, just the version"
-
-
-def test_cited_text_splits_around_plain_assistant_text_in_order() -> None:
-    """Plain text merges as content while cited text carries verbatim."""
-    decoded = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "hi"},
-                {
-                    "role": "assistant",
-                    "content": [
-                        {"type": "text", "text": "Let me check."},
-                        {
-                            "type": "text",
-                            "text": "It is 3.14.7.",
-                            "citations": [{"type": "web_search_result_location"}],
-                        },
-                        {"type": "text", "text": "Anything else?"},
-                    ],
-                },
-                {"role": "user", "content": "no"},
-            ]
-        )
-    )
-    assistant = decoded.request.messages[1:4]
-    assert assistant[0].content == "Let me check."
-    assert assistant[1].provider_anthropic_block == {
-        "type": "text",
-        "text": "It is 3.14.7.",
-        "citations": [{"type": "web_search_result_location"}],
-    }
-    assert assistant[2].content == "Anything else?"
-
-
-def test_uncited_citation_shapes_stay_on_the_plain_text_path() -> None:
-    """The SDK accumulator's null and empty citations decode as plain text."""
-    for citations in (None, []):
-        decoded = decode_messages(
-            _body(
-                messages=[
-                    {"role": "user", "content": "hi"},
-                    {
-                        "role": "assistant",
-                        "content": [{"type": "text", "text": "ok", "citations": citations}],
-                    },
-                    {"role": "user", "content": "next"},
-                ]
-            )
-        )
-        assistant = decoded.request.messages[1]
-        assert assistant.content == "ok"
-        assert assistant.provider_anthropic_block is None
-
-
-def test_server_tool_blocks_and_citations_are_assistant_only() -> None:
-    """Server-tool output shapes in a user turn are rejected with the field."""
-    for content in (
-        [{"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {}}],
-        [{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": []}],
-        [{"type": "text", "text": "hi", "citations": [{"type": "char_location"}]}],
-    ):
-        with pytest.raises(OpenAIProtocolError) as error:
-            decode_messages(_body(messages=[{"role": "user", "content": content}]))
-        assert error.value.status_code == 400
-        assert "assistant" in error.value.detail.message
-
-
 def test_decode_carries_block_level_cache_markers_like_a_live_claude_code_turn() -> None:
-    """P0 (captured live 2026-09-01): Claude Code marks two of its three
+    """Keep cache boundaries attached to the original blocks.
+
+    P0 (captured live 2026-09-01): Claude Code marks two of its three
     system blocks and the last text block of the last user turn; agent loops
     also mark tool_result breakpoints. Flattening dropped every marker, so
     nothing through the gateway was ever cacheable (measured cache_read=0
-    across whole sessions, ~10x input billing)."""
+    across whole sessions, ~10x input billing).
+    """
     decoded = decode_messages(
         _body(
             system=[
@@ -2119,9 +2409,158 @@ def test_decode_names_a_duplicate_tool_use_id_instead_of_crashing() -> None:
     assert rejected.value.detail.param == "messages.1"
 
 
+def _caller_history(caller: JsonValue) -> list[JsonObject]:
+    """Return a Claude Code tool round trip whose echoed tool_use carries ``caller``."""
+    return [
+        {"role": "user", "content": "list files"},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "text", "text": "Listing."},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "Bash",
+                    "input": {"command": "ls"},
+                    "caller": caller,
+                },
+            ],
+        },
+        {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "a.txt"}],
+        },
+    ]
+
+
+_BASH_TOOL: JsonObject = {
+    "name": "Bash",
+    "description": "run",
+    "input_schema": {"type": "object"},
+}
+
+
+@pytest.mark.parametrize(
+    "caller",
+    (
+        {"type": "direct"},
+        {"type": "code_execution_20260120", "tool_id": "srvtoolu_abc"},
+        {"type": "code_execution_20250825", "tool_id": "srvtoolu_abc"},
+    ),
+)
+def test_tool_use_caller_decodes_and_re_emits_verbatim_on_the_anthropic_wire(
+    caller: JsonObject,
+) -> None:
+    """Anthropic's programmatic tool-calling ``caller`` round-trips byte-for-byte.
+
+    Claude Code echoes the attribution the provider stamps on every
+    ``tool_use``; rejecting it as an unknown key failed every follow-up turn of
+    the session (claude-cli 2.1.319 to 2.1.322).
+    """
+    decoded = decode_messages(_body(messages=_caller_history(caller), tools=[_BASH_TOOL]))
+    assistant = decoded.request.messages[1]
+    assert assistant.tool_calls[0].provider_anthropic_caller == caller
+    # The Responses-vocabulary carrier is untouched.
+    assert assistant.tool_calls[0].provider_caller is None
+    role, blocks = anthropic_blocks(assistant)
+    assert role == "assistant"
+    assert blocks[-1] == {
+        "type": "tool_use",
+        "id": "toolu_1",
+        "name": "Bash",
+        "input": {"command": "ls"},
+        "caller": caller,
+    }
+    anthropic = GatewayWireProfile(
+        dialect="anthropic_messages",
+        url="https://api.anthropic.com/v1/messages",
+        model_id="claude-sonnet-4-6",
+    )
+    public, provider = route_generation_parameter_requests((anthropic,), decoded.request)
+    assert not any("caller" in path for path in public.ignored_parameters)
+    assert provider.messages[1].tool_calls[0].provider_anthropic_caller == caller
+
+
+def test_tool_use_caller_in_ordered_thinking_replay_is_carried_verbatim() -> None:
+    """A signed thinking turn replays its tool_use with the caller intact."""
+    messages = _caller_history({"type": "direct"})
+    assistant_content = cast(list[JsonObject], messages[1]["content"])
+    assistant_content.insert(0, {"type": "thinking", "thinking": "plan", "signature": "sig"})
+    decoded = decode_messages(_body(messages=messages, tools=[_BASH_TOOL]))
+    _role, blocks = anthropic_blocks(decoded.request.messages[1])
+    assert blocks[-1]["caller"] == {"type": "direct"}
+
+
+def test_tool_use_caller_drops_with_disclosure_on_a_chat_route() -> None:
+    """Report the loss of tool caller attribution on Chat.
+
+    A Chat Completions rung has no slot for ``caller``: the call is kept, the
+    attribution is dropped, and the drop is disclosed.
+    """
+    decoded = decode_messages(
+        _body(
+            messages=_caller_history({"type": "code_execution_20260120", "tool_id": "srvtoolu_x"}),
+            tools=[_BASH_TOOL],
+        )
+    )
+    chat = GatewayWireProfile(
+        dialect="openai_compatible",
+        url="https://api.openai.com/v1/chat/completions",
+        model_id="gpt-5.6-sol",
+    )
+    public, _provider = route_generation_parameter_requests((chat,), decoded.request)
+    assert (
+        "messages.content.tool_use.caller->dropped(unsupported_by_provider)"
+        in public.ignored_parameters
+    )
+    wire = openai_chat_message(decoded.request.messages[1])
+    assert "caller" not in json.dumps(wire)
+    assert wire["tool_calls"] == [
+        {
+            "id": "toolu_1",
+            "type": "function",
+            "function": {"name": "Bash", "arguments": '{"command":"ls"}'},
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("caller", "param"),
+    (
+        ({"type": "program"}, "messages.1.content.1.caller"),
+        ({"type": "code_execution_20260120"}, "messages.1.content.1.caller.tool_id"),
+        ({"type": "direct", "tool_id": "x"}, "messages.1.content.1.caller.tool_id"),
+        ("direct", "messages.1.content.1.caller"),
+    ),
+)
+def test_malformed_tool_use_caller_is_still_rejected(caller: JsonValue, param: str) -> None:
+    """Reject invalid caller metadata before translation.
+
+    ``caller`` is typed closed: an unknown type, a missing ``tool_id``, an
+    extra key, or a non-object stays a field-specific 400.
+    """
+    with pytest.raises(OpenAIProtocolError) as rejected:
+        decode_messages(_body(messages=_caller_history(caller), tools=[_BASH_TOOL]))
+    assert rejected.value.status_code == 400
+    assert rejected.value.detail.param == param
+
+
+def test_caller_is_not_admitted_on_tool_result_blocks() -> None:
+    """Anthropic documents ``caller`` on tool_use only; the decoder stays closed."""
+    messages = _caller_history({"type": "direct"})
+    result = cast(list[JsonObject], messages[2]["content"])[0]
+    result["caller"] = {"type": "direct"}
+    with pytest.raises(OpenAIProtocolError, match="Unknown parameter") as rejected:
+        decode_messages(_body(messages=messages, tools=[_BASH_TOOL]))
+    assert rejected.value.detail.param == "messages.2.content.0.caller"
+
+
 def test_forced_tool_choice_decodes_to_the_canonical_forced_forms() -> None:
-    """``any`` and a named ``tool`` reach the canonical forced forms admission
-    narrows and coerces on; ``auto`` and ``none`` stay open selectors."""
+    """Normalize forced tool choices without losing the named tool.
+
+    ``any`` and a named ``tool`` reach the canonical forced forms admission
+    narrows and coerces on; ``auto`` and ``none`` stay open selectors.
+    """
     tools = [{"name": "lookup", "input_schema": {"type": "object"}}]
     forced_any = decode_messages(_body(tool_choice={"type": "any"}, tools=tools))
     assert forced_any.request.tool_choice == "required"
@@ -2541,104 +2980,6 @@ def test_provider_zdr_demand_decodes_on_the_messages_surface() -> None:
     plain = decode_messages(_body())
     assert plain.request.zdr_requested is False
     assert plain.request.provider_preferences is None
-
-
-def test_web_search_server_tool_also_normalizes_into_a_gateway_search() -> None:
-    """The verbatim carrier stays for Anthropic rungs; other routes get the gateway search."""
-    decoded = decode_messages(
-        _body(
-            tools=[
-                {
-                    "type": "web_search_20250305",
-                    "name": "web_search",
-                    "max_uses": 3,
-                    "blocked_domains": ["spam.example"],
-                    "user_location": {"type": "approximate", "city": "Bern"},
-                }
-            ]
-        )
-    )
-    search = decoded.request.web_search
-    assert search is not None
-    assert search.declared_as == "messages_server_tool"
-    assert search.max_uses == 3
-    assert search.blocked_domains == ("spam.example",)
-    assert search.user_location == {"type": "approximate", "city": "Bern"}
-    assert decoded.request.provider_server_tools[0]["type"] == "web_search_20250305"
-    plain = decode_messages(_body())
-    assert plain.request.web_search is None
-    with pytest.raises(OpenAIProtocolError) as error:
-        decode_messages(
-            _body(
-                tools=[
-                    {
-                        "type": "web_search_20250305",
-                        "name": "web_search",
-                        "allowed_domains": ["a.com"],
-                        "blocked_domains": ["b.com"],
-                    }
-                ]
-            )
-        )
-    assert error.value.detail.param == "tools.0"
-
-
-def test_tool_search_server_tools_are_accepted_and_normalized() -> None:
-    """Anthropic's tool-search declarations are served (natively or by the gateway)."""
-    decoded = decode_messages(
-        _body(
-            tools=[
-                {"name": "deferred", "input_schema": {"type": "object"}, "defer_loading": True},
-                {"type": "tool_search_tool_regex_20251119", "name": "tool_search_tool_regex"},
-            ]
-        )
-    )
-    search = decoded.request.tool_search
-    assert search is not None
-    assert search.declared_as == "messages_server_tool"
-    assert search.mode == "regex"
-    assert search.tool_type == "tool_search_tool_regex_20251119"
-    assert search.tool_name == "tool_search_tool_regex"
-    assert decoded.request.tools[0].defer_loading is True
-    assert decoded.request.provider_server_tools[0]["type"] == "tool_search_tool_regex_20251119"
-    bm25 = decode_messages(
-        _body(tools=[{"type": "tool_search_tool_bm25", "name": "tool_search_tool_bm25"}])
-    )
-    assert bm25.request.tool_search is not None and bm25.request.tool_search.mode == "bm25"
-
-
-def test_tool_search_result_blocks_in_history_are_accepted() -> None:
-    decoded = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "find a weather tool"},
-                {
-                    "role": "assistant",
-                    "content": [
-                        {
-                            "type": "server_tool_use",
-                            "id": "srvtoolu_1",
-                            "name": "tool_search_tool_bm25",
-                            "input": {"query": "weather"},
-                        },
-                        {
-                            "type": "tool_search_tool_result",
-                            "tool_use_id": "srvtoolu_1",
-                            "content": {
-                                "type": "tool_search_tool_search_result",
-                                "tool_references": [
-                                    {"type": "tool_reference", "tool_name": "get_weather"}
-                                ],
-                            },
-                        },
-                        {"type": "text", "text": "Found it."},
-                    ],
-                },
-                {"role": "user", "content": "Use it."},
-            ]
-        )
-    )
-    assert len(decoded.request.messages) >= 3
 
 
 def test_plain_text_document_source_decodes_as_the_callers_text() -> None:
@@ -3160,33 +3501,6 @@ def test_a_tool_definition_may_not_carry_a_second_cache_marker() -> None:
     assert excinfo.value.detail.param == "messages.1.content.0.cache_control"
 
 
-def test_a_tool_definition_reusing_a_server_tool_name_is_refused() -> None:
-    """A definition may not take a server tool's name (``tool_name_conflict``)."""
-    with pytest.raises(OpenAIProtocolError) as excinfo:
-        decode_messages(
-            _body(
-                tools=[{"type": "web_search_20250305", "name": "web_search"}],
-                messages=[
-                    {"role": "user", "content": "hi"},
-                    {
-                        "role": "system",
-                        "content": [
-                            {
-                                "type": "tool_addition",
-                                "tool": {
-                                    "type": "tool_definition",
-                                    "definition": _tool("web_search"),
-                                },
-                            }
-                        ],
-                    },
-                ],
-            )
-        )
-    assert excinfo.value.detail.param == "messages.1.content.0.tool.definition.name"
-    assert "is already used by a server tool" in excinfo.value.detail.message
-
-
 @pytest.mark.parametrize(
     ("tool", "param", "fragment"),
     [
@@ -3220,3 +3534,109 @@ def test_tool_changes_the_gateway_cannot_serve_are_named(
         )
     assert excinfo.value.detail.param == param
     assert fragment in excinfo.value.detail.message
+
+
+def test_exposed_messages_tool_loop_replays_unsigned_reasoning_for_each_turn() -> None:
+    """Ten tool continuations preserve each unsigned thinking block on exposed routes."""
+    history: list[JsonValue] = [{"role": "user", "content": "check the weather"}]
+    for turn in range(10):
+        history.extend(
+            [
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "thinking", "thinking": f"check city {turn}"},
+                        {"type": "tool_use", "id": f"call-{turn}", "name": "weather", "input": {}},
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": f"call-{turn}", "content": "sunny"},
+                    ],
+                },
+            ]
+        )
+        decoded = decode_messages(_body(messages=history))
+        assistants = [
+            message for message in decoded.request.messages if message.role == "assistant"
+        ]
+        assert len(assistants) == turn + 1
+        for index, assistant in enumerate(assistants):
+            payload = openai_chat_message(assistant, reasoning_output_exposed=True)
+            assert payload["reasoning_content"] == f"check city {index}"
+            assert "reasoning_content" not in openai_chat_message(assistant)
+
+
+def test_a_tool_read_pdf_larger_than_bedrocks_document_cap_decodes() -> None:
+    """A 5 MiB PDF a tool returned (about 7 million base64 characters) is admitted.
+
+    The Anthropic Messages API sets no per-document limit below its request
+    size, so a PDF Claude Code's Read baked into history must not 400 at the
+    gateway; a narrower rung reports its own limit.
+    """
+    data = "A" * (7 * 1024 * 1024)
+    decoded = decode_messages(
+        _body(
+            messages=[
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {}}],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "toolu_1",
+                            "content": [
+                                {
+                                    "type": "document",
+                                    "source": {
+                                        "type": "base64",
+                                        "media_type": "application/pdf",
+                                        "data": data,
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                },
+            ]
+        )
+    )
+    tool_message = next(m for m in decoded.request.messages if m.role == "tool")
+    assert tool_message.documents[0].data == data
+    assert decoded.request.ignored_parameters == ()
+
+
+def test_an_mcp_connector_block_is_refused_naming_the_fix() -> None:
+    """Claude Code's echoed MCP connector blocks name the connector and how to resend."""
+    with pytest.raises(OpenAIProtocolError) as excinfo:
+        decode_messages(
+            _body(
+                messages=[
+                    {"role": "user", "content": "list my issues"},
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "text", "text": "Checking."},
+                            {
+                                "type": "mcp_tool_use",
+                                "id": "mcptoolu_1",
+                                "name": "list_issues",
+                                "server_name": "linear",
+                                "input": {},
+                            },
+                        ],
+                    },
+                    {"role": "user", "content": "thanks"},
+                ]
+            )
+        )
+    detail = excinfo.value.detail
+    assert detail.param == "messages.1.content.1"
+    assert detail.message.startswith("mcp_tool_use blocks are not supported")
+    assert "MCP connector (mcp_servers)" in detail.message
+    assert "Remove the mcp_tool_use and mcp_tool_result blocks" in detail.message
+    assert "—" not in detail.message and "–" not in detail.message

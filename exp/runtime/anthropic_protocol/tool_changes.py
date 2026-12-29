@@ -50,6 +50,7 @@ from typing import Final, Literal
 from pydantic import Field
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.core.decoded_json import DecodedJsonObject
 from exp.runtime.anthropic_protocol.media_blocks import AnthropicWireModel, CacheControl
 from exp.runtime.anthropic_protocol.server_tools import ServerTool
 from exp.runtime.gateway.contracts import GatewayToolDefinition
@@ -91,7 +92,7 @@ class CustomTool(AnthropicWireModel):
 
     name: str = Field(min_length=1, max_length=256)
     description: str | None = None
-    input_schema: JsonObject
+    input_schema: DecodedJsonObject
     cache_control: CacheControl | None = None
     type: Literal["custom"] | None = None
     strict: bool = False
@@ -262,7 +263,7 @@ def gateway_tool(tool: CustomTool) -> GatewayToolDefinition:
     Returns:
         The canonical tool definition.
     """
-    return GatewayToolDefinition(
+    return GatewayToolDefinition.from_checked_parameters(
         name=tool.name,
         description=tool.description,
         parameters=tool.input_schema,

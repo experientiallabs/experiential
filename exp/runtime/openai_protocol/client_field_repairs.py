@@ -9,11 +9,15 @@ output items with a lifecycle ``status`` or ``phase`` but without the item
 ``internal_chat_message_metadata_passthrough``, the OpenAI SDK sends
 Responses ``stream_options``, OpenCode sends Anthropic's ``output_config`` on
 Chat, agents attach determinism and cache-retention hints (``seed``,
-``prompt_cache_retention``) no route forwards, and image clients send
+``prompt_cache_retention``) no route forwards, clients with OpenAI-style
+extra body fields send Chat's ``stream_options`` on Anthropic Messages calls,
+n8n sends Responses ``background: false``, and image clients send
 OpenRouter's Chat ``modalities`` of text and image, which the route's own
 declared output modalities already decide. OpenRouter's deprecated
 ``include_reasoning`` boolean is rewritten to the ``reasoning.exclude`` it
-aliases. A
+aliases, and its usage-accounting ``usage: {"include": true}`` is consumed
+(a buffered answer reports the usage the provider accounted either way; on a
+stream it becomes ``stream_options.include_usage``). A
 named 400 for any of them fails every request the client makes, so each is
 removed here, before the compatibility manifest and the wire models read the
 body, and every removal that changes what the caller asked for is named in
@@ -26,9 +30,12 @@ import json
 from typing import Literal
 
 from exp.common.core.artifacts import JsonObject, JsonValue
-from exp.runtime.openai_protocol.errors import invalid_field
+from exp.runtime.openai_protocol.chat_client_shapes import repair_chat_client_shapes
+from exp.runtime.openai_protocol.errors import invalid_field, unsupported_field
 from exp.runtime.openai_protocol.legacy_functions import translate_legacy_functions
 from exp.runtime.openai_protocol.manifest import RESPONSES_REASONING_EFFORTS_ACCEPTED
+from exp.runtime.openai_protocol.official_schema import stream_requested
+from exp.runtime.openai_protocol.responses_flat_effort import translate_responses_flat_effort
 from exp.runtime.openai_protocol.responses_probe import drop_gateway_web_search_items
 from exp.runtime.openai_protocol.unknown_message_fields import (
     drop_unknown_chat_message_fields,
@@ -68,12 +75,19 @@ OUTPUT_PHASE_DROPPED = "input.phase->dropped(no_item_id)"
 """Disclosure recorded when an id-less message item loses its ``phase``."""
 
 STREAM_OPTIONS_NOT_STREAMING = "stream_options->ignored(stream_false)"
-"""Disclosure recorded when ``stream_options`` arrive on a non-streaming call (either surface)."""
+"""Disclosure recorded when ``stream_options`` arrive on a non-streaming call (any surface)."""
 
 STREAM_OBFUSCATION_IGNORED = "stream_options.include_obfuscation->ignored(not_emitted)"
 """Disclosure recorded when stream obfuscation padding is requested but never emitted."""
 
 _STREAM_OPTION_FIELDS = frozenset({"include_obfuscation", "reasoning_summary_delivery"})
+_MESSAGES_STREAM_OPTION_FIELDS = frozenset({"include_usage", "include_obfuscation"})
+
+MESSAGES_STREAM_USAGE_ALWAYS_INCLUDED = "stream_options.include_usage->ignored(always_included)"
+"""Disclosure recorded when a Messages stream asks for ``include_usage: false``.
+
+The Anthropic stream always reports usage on ``message_start`` and
+``message_delta``, so the request to leave it out cannot be honored."""
 
 THINKING_DISPLAY_DROPPED = "thinking.display->dropped(not_carried)"
 """Disclosure recorded when a Chat ``thinking.display`` preference is removed.
@@ -113,6 +127,42 @@ OpenRouter documents the legacy boolean as ``include_reasoning: true`` meaning
 https://openrouter.ai/docs/guides/best-practices/reasoning-tokens, read
 2026-10-24). ``true`` asks for the default (reasoning returned where the model
 produces it) and ``null`` for nothing, so both are removed without disclosure."""
+
+REASONING_SUMMARY_IGNORED = "reasoning.summary->ignored(not_supported)"
+"""Disclosure recorded when a Chat ``reasoning.summary`` preference is removed.
+
+``summary`` (``auto``, ``concise``, ``detailed``) is the OpenAI Responses control
+for the reasoning summary; clients reuse the object on Chat Completions, whose
+reasoning channel has no summary control, so the preference has nothing to
+configure and is never forwarded."""
+
+_CHAT_REASONING_SUMMARIES = frozenset({"auto", "concise", "detailed", "none"})
+
+USAGE_INCLUDE_TRANSLATED = "usage.include->translated(stream_options.include_usage)"
+"""Disclosure recorded when ``usage.include: true`` turns on the stream's usage chunk.
+
+OpenRouter's usage-accounting request parameter (docs "Usage Accounting",
+https://openrouter.ai/docs/use-cases/usage-accounting, read 2026-11-12) is
+``usage: {"include": true}`` on Chat Completions only; the Responses API has no
+equivalent. OpenRouter now reports usage on every response and documents the
+field as having no effect. This gateway's buffered answer carries ``usage``
+whenever the provider accounted the turn (token counts; a deployment may
+annotate a cost on top), and ``null`` when it did not, whatever the caller
+asked, so the parameter unlocks nothing there. A stream reports usage only on
+its final chunk when asked, so the request is carried as the OpenAI control
+that asks for it."""
+
+USAGE_INCLUDE_ALWAYS_INCLUDED = "usage.include->ignored(always_included)"
+"""Disclosure recorded when a buffered Chat call asks for ``usage.include: false``.
+
+The non-streaming answer always carries ``usage``, so leaving it out cannot be
+honored."""
+
+USAGE_INCLUDE_EXPLICIT_STREAM_OPTIONS = "usage.include->ignored(explicit_stream_options)"
+"""Disclosure recorded when ``usage.include`` contradicts ``stream_options.include_usage``.
+
+The OpenAI-native control decides the stream's usage chunk; the OpenRouter
+alias yields to it rather than failing the request."""
 
 RESPONSES_ARGUMENTS_SERIALIZED = "input.arguments->serialized(json_object)"
 """Disclosure recorded when a ``function_call`` item's ``arguments`` arrive as an object."""
@@ -222,6 +272,11 @@ def drop_responses_client_items(payload: JsonObject) -> tuple[JsonObject, tuple[
     such an item, and its summary and content are display-only parts that never
     reach provider history, so the whole item goes.
 
+    An item that is only an ``id`` (with ``type`` absent or null) is the SDK's
+    ``ItemReference`` spelling without its optional tag; it is given the
+    ``item_reference`` tag the strict wire union keys on, which changes
+    nothing a provider reads, so no disclosure is recorded for it.
+
     Args:
         payload: Parsed Responses body.
 
@@ -234,6 +289,7 @@ def drop_responses_client_items(payload: JsonObject) -> tuple[JsonObject, tuple[
         return payload, ()
     dropped_metadata = False
     dropped_reasoning = False
+    tagged_reference = False
     items: list[JsonValue] = []
     for item in raw_input:
         if not isinstance(item, dict):
@@ -253,8 +309,13 @@ def drop_responses_client_items(payload: JsonObject) -> tuple[JsonObject, tuple[
                 for key, value in item.items()
                 if key != "internal_chat_message_metadata_passthrough"
             }
+        # Judged after the bookkeeping key is gone, so a Codex Desktop
+        # reference carrying it is still recognized as one.
+        if set(item) <= {"id", "type"} and item.get("type") is None and "id" in item:
+            tagged_reference = True
+            item = {"type": "item_reference", "id": item["id"]}
         items.append(item)
-    if not dropped_metadata and not dropped_reasoning:
+    if not dropped_metadata and not dropped_reasoning and not tagged_reference:
         return payload, ()
     disclosures = (
         *((INPUT_METADATA_PASSTHROUGH_DROPPED,) if dropped_metadata else ()),
@@ -312,6 +373,47 @@ def drop_unanchored_output_markers(payload: JsonObject) -> tuple[JsonObject, tup
     return {**payload, "input": items}, disclosures
 
 
+def _validated_stream_options(
+    options: JsonValue,
+    *,
+    accepted: frozenset[str],
+    booleans: tuple[str, ...],
+    accepted_text: str,
+) -> JsonObject | None:
+    """Check a ``stream_options`` value: null, or an object of known keys.
+
+    Args:
+        options: The caller's ``stream_options`` value.
+        accepted: Keys the surface accepts inside the object.
+        booleans: Accepted keys whose non-null value must be a boolean.
+        accepted_text: Sentence naming the accepted keys for an unknown-key refusal.
+
+    Returns:
+        The object, or ``None`` when the caller sent null.
+
+    Raises:
+        OpenAIProtocolError: The value is not an object, names an unknown key,
+            or carries a non-null, non-boolean value for a boolean key.
+    """
+    if options is None:
+        return None
+    if not isinstance(options, dict):
+        raise invalid_field("stream_options", "'stream_options' must be an object.")
+    unknown = sorted(set(options) - accepted)
+    if unknown:
+        raise invalid_field(
+            f"stream_options.{unknown[0]}",
+            f"Unknown parameter: 'stream_options.{unknown[0]}'. {accepted_text}",
+        )
+    for key in booleans:
+        value = options.get(key)
+        if value is not None and not isinstance(value, bool):
+            raise invalid_field(
+                f"stream_options.{key}", f"'stream_options.{key}' must be a boolean."
+            )
+    return options
+
+
 def accept_responses_stream_options(payload: JsonObject) -> tuple[JsonObject, tuple[str, ...]]:
     """Consume the Responses ``stream_options`` object the OpenAI API defines.
 
@@ -335,27 +437,18 @@ def accept_responses_stream_options(payload: JsonObject) -> tuple[JsonObject, tu
     """
     if "stream_options" not in payload:
         return payload, ()
-    options = payload["stream_options"]
     remaining = {key: value for key, value in payload.items() if key != "stream_options"}
+    options = _validated_stream_options(
+        payload["stream_options"],
+        accepted=_STREAM_OPTION_FIELDS,
+        booleans=("include_obfuscation",),
+        accepted_text="Responses stream_options accepts only include_obfuscation and "
+        "reasoning_summary_delivery.",
+    )
     if options is None:
         return remaining, ()
-    if not isinstance(options, dict):
-        raise invalid_field("stream_options", "'stream_options' must be an object.")
-    unknown = sorted(set(options) - _STREAM_OPTION_FIELDS)
-    if unknown:
-        raise invalid_field(
-            f"stream_options.{unknown[0]}",
-            f"Unknown parameter: 'stream_options.{unknown[0]}'. "
-            "Responses stream_options accepts only include_obfuscation and "
-            "reasoning_summary_delivery.",
-        )
     obfuscation = options.get("include_obfuscation")
-    if obfuscation is not None and not isinstance(obfuscation, bool):
-        raise invalid_field(
-            "stream_options.include_obfuscation",
-            "'stream_options.include_obfuscation' must be a boolean.",
-        )
-    if payload.get("stream") is not True:
+    if not stream_requested(payload):
         return remaining, (STREAM_OPTIONS_NOT_STREAMING,)
     disclosures = (
         *((STREAM_OBFUSCATION_IGNORED,) if obfuscation is True else ()),
@@ -366,6 +459,42 @@ def accept_responses_stream_options(payload: JsonObject) -> tuple[JsonObject, tu
         ),
     )
     return remaining, disclosures
+
+
+def accept_foreground_responses(payload: JsonObject) -> JsonObject:
+    """Consume a Responses ``background`` flag that asks for the foreground.
+
+    n8n's OpenAI node sends ``background: false`` on every Responses call
+    unless its Background Mode option is switched on. Every response this
+    gateway serves already runs in the foreground, so ``false`` (or ``null``)
+    is satisfied exactly and removed without disclosure; ``true`` asks for a
+    stored, pollable background job the gateway does not run and keeps the
+    exact-parameter refusal. Nothing is forwarded to a provider either way.
+
+    Args:
+        payload: Parsed Responses body.
+
+    Returns:
+        The payload without ``background``.
+
+    Raises:
+        OpenAIProtocolError: ``background`` is true or not a boolean.
+    """
+    if "background" not in payload:
+        return payload
+    background = payload["background"]
+    if background is True:
+        raise unsupported_field(
+            "background",
+            message=(
+                "The parameter 'background' is supported only at false: this gateway "
+                "serves every response in the foreground. Remove the field or send "
+                "false and resend the request."
+            ),
+        )
+    if background is not None and background is not False:
+        raise invalid_field("background", "'background' must be a boolean.")
+    return {key: value for key, value in payload.items() if key != "background"}
 
 
 def drop_unforwarded_hints(payload: JsonObject) -> tuple[JsonObject, tuple[str, ...]]:
@@ -474,11 +603,63 @@ def drop_chat_stream_options_without_stream(
         The payload without ``stream_options`` when ``stream`` is not true,
         plus a disclosure when a non-null object was removed.
     """
-    if "stream_options" not in payload or payload.get("stream") is True:
+    if "stream_options" not in payload or stream_requested(payload):
         return payload, ()
     options = payload["stream_options"]
     remaining = {key: value for key, value in payload.items() if key != "stream_options"}
     return remaining, () if options is None else (STREAM_OPTIONS_NOT_STREAMING,)
+
+
+def accept_messages_stream_options(
+    payload: JsonObject, *, streams: bool
+) -> tuple[JsonObject, tuple[str, ...]]:
+    """Consume Chat's ``stream_options`` when a client sends it on Anthropic Messages.
+
+    Anthropic defines no such field, but clients configured with OpenAI-style
+    extra body fields (for example an opencode request-body overlay, which
+    only adds keys to an otherwise valid Anthropic body) attach Chat's
+    ``{"include_usage": true}`` to Messages calls. The Anthropic stream always
+    carries usage, so ``include_usage: true`` (or an empty object) is already
+    satisfied and is removed silently; ``false`` cannot be honored and is
+    disclosed. Chat's other key, ``include_obfuscation``, asks for padding the
+    gateway never emits and is disclosed when true, as on Responses. A null
+    value for either key asks for nothing and is accepted. Any
+    object on a call that does not stream (a ``count_tokens`` call never
+    does, whatever its ``stream`` field says) is disclosed as ignored. Any
+    other key, or a non-null non-boolean value, keeps a named rejection.
+
+    Args:
+        payload: Parsed Anthropic Messages (or ``count_tokens``) body.
+        streams: Whether this call answers with a stream: ``stream: true`` on
+            a Messages call, always false on ``count_tokens``.
+
+    Returns:
+        The payload without ``stream_options`` and any disclosures.
+
+    Raises:
+        OpenAIProtocolError: The object is malformed, names a key other than
+            ``include_usage`` and ``include_obfuscation``, or carries a
+            non-null value that is not a boolean.
+    """
+    if "stream_options" not in payload:
+        return payload, ()
+    remaining = {key: value for key, value in payload.items() if key != "stream_options"}
+    options = _validated_stream_options(
+        payload["stream_options"],
+        accepted=_MESSAGES_STREAM_OPTION_FIELDS,
+        booleans=("include_usage", "include_obfuscation"),
+        accepted_text="Messages stream_options accepts only include_usage and include_obfuscation.",
+    )
+    if options is None:
+        return remaining, ()
+    if not streams:
+        return remaining, (STREAM_OPTIONS_NOT_STREAMING,)
+    disclosures: list[str] = []
+    if options.get("include_usage") is False:
+        disclosures.append(MESSAGES_STREAM_USAGE_ALWAYS_INCLUDED)
+    if options.get("include_obfuscation") is True:
+        disclosures.append(STREAM_OBFUSCATION_IGNORED)
+    return remaining, tuple(disclosures)
 
 
 def drop_chat_thinking_display(payload: JsonObject) -> tuple[JsonObject, tuple[str, ...]]:
@@ -496,6 +677,38 @@ def drop_chat_thinking_display(payload: JsonObject) -> tuple[JsonObject, tuple[s
     stripped = {key: value for key, value in thinking.items() if key != "display"}
     disclosures = () if thinking["display"] is None else (THINKING_DISPLAY_DROPPED,)
     return {**payload, "thinking": stripped}, disclosures
+
+
+def drop_chat_reasoning_summary(payload: JsonObject) -> tuple[JsonObject, tuple[str, ...]]:
+    """Remove the Responses-only ``summary`` key from a Chat ``reasoning`` object.
+
+    ``null`` is removed silently; ``auto``, ``concise``, ``detailed`` and
+    ``none`` are removed with a disclosure. A ``reasoning`` that is not an
+    object keeps its own refusal from the wire model.
+
+    Args:
+        payload: Parsed Chat Completions body.
+
+    Returns:
+        The payload without ``reasoning.summary``, plus its disclosure.
+
+    Raises:
+        OpenAIProtocolError: ``summary`` is neither null nor one of the values.
+    """
+    reasoning = payload.get("reasoning")
+    if not isinstance(reasoning, dict) or "summary" not in reasoning:
+        return payload, ()
+    summary = reasoning["summary"]
+    if summary is not None and (
+        not isinstance(summary, str) or summary not in _CHAT_REASONING_SUMMARIES
+    ):
+        raise invalid_field(
+            "reasoning.summary",
+            "'reasoning.summary' must be one of auto, concise, detailed or none.",
+        )
+    stripped = {key: value for key, value in reasoning.items() if key != "summary"}
+    disclosures = () if summary is None else (REASONING_SUMMARY_IGNORED,)
+    return {**payload, "reasoning": stripped}, disclosures
 
 
 def translate_chat_include_reasoning(payload: JsonObject) -> tuple[JsonObject, tuple[str, ...]]:
@@ -612,12 +825,76 @@ def _double_encoded_object(arguments: JsonValue) -> str | None:
     return outer if isinstance(inner, dict) else None
 
 
+def accept_chat_usage_accounting(payload: JsonObject) -> tuple[JsonObject, tuple[str, ...]]:
+    """Consume OpenRouter's ``usage: {"include": ...}`` accounting parameter on a Chat request.
+
+    The object is removed before the manifest reads the body and never reaches
+    a provider. ``null``, an empty object and ``include: null`` ask for nothing
+    and are removed silently. On a buffered call ``include: true`` unlocks
+    nothing (the answer carries whatever usage the provider accounted, with or
+    without the request) and ``include: false`` cannot be honored, so only the
+    latter is disclosed. On a stream ``include: true``
+    becomes ``stream_options.include_usage: true`` when the caller set no
+    explicit ``include_usage`` (disclosed as a translation), ``include: false``
+    is the stream's default, and a value contradicting an explicit
+    ``stream_options.include_usage`` yields to it with disclosure. A
+    ``stream_options`` that is not an object is left for the wire model's own
+    refusal.
+
+    Args:
+        payload: Parsed Chat Completions body.
+
+    Returns:
+        The payload without ``usage`` (and with ``stream_options.include_usage``
+        when translated), plus its disclosures.
+
+    Raises:
+        OpenAIProtocolError: ``usage`` is not an object, names a key other than
+            ``include``, or carries a non-null, non-boolean ``include``.
+    """
+    if "usage" not in payload:
+        return payload, ()
+    options = payload["usage"]
+    remaining = {key: value for key, value in payload.items() if key != "usage"}
+    if options is None:
+        return remaining, ()
+    if not isinstance(options, dict):
+        raise invalid_field(
+            "usage", "'usage' must be an object with an optional boolean 'include'."
+        )
+    unknown = sorted(set(options) - {"include"})
+    if unknown:
+        raise invalid_field(
+            f"usage.{unknown[0]}",
+            f"Unknown parameter: 'usage.{unknown[0]}'. usage accepts only include.",
+        )
+    include = options.get("include")
+    if include is None:
+        return remaining, ()
+    if not isinstance(include, bool):
+        raise invalid_field("usage.include", "'usage.include' must be a boolean.")
+    if not stream_requested(remaining):
+        return remaining, () if include else (USAGE_INCLUDE_ALWAYS_INCLUDED,)
+    stream_options = remaining.get("stream_options")
+    if stream_options is not None and not isinstance(stream_options, dict):
+        return remaining, ()
+    explicit = None if stream_options is None else stream_options.get("include_usage")
+    if explicit is not None:
+        return remaining, () if explicit == include else (USAGE_INCLUDE_EXPLICIT_STREAM_OPTIONS,)
+    if not include:
+        return remaining, ()
+    merged = {**(stream_options or {}), "include_usage": True}
+    return {**remaining, "stream_options": merged}, (USAGE_INCLUDE_TRANSLATED,)
+
+
 def repair_chat(
     payload: JsonObject, disclosures: tuple[str, ...]
 ) -> tuple[JsonObject, tuple[str, ...]]:
     """Apply every Chat repair, appending its disclosures to ``disclosures``.
 
-    The deprecated ``functions`` shapes are rewritten first
+    Other clients' Chat shapes are rewritten first
+    (:mod:`exp.runtime.openai_protocol.chat_client_shapes`), then the
+    deprecated ``functions`` shapes
     (:mod:`exp.runtime.openai_protocol.legacy_functions`), so the rewritten
     ``tool`` messages and ``tool_calls`` entries pass through the same repairs
     as modern ones.
@@ -625,6 +902,7 @@ def repair_chat(
     Raises:
         OpenAIProtocolError: A legacy function-calling shape cannot be paired.
     """
+    payload, shapes = repair_chat_client_shapes(payload)
     payload, legacy = translate_legacy_functions(payload)
     payload, names = drop_chat_participant_names(payload)
     payload, unknown = drop_unknown_chat_message_fields(payload)
@@ -632,10 +910,13 @@ def repair_chat(
     payload, hints = drop_unforwarded_hints(payload)
     payload, stream = drop_chat_stream_options_without_stream(payload)
     payload, display = drop_chat_thinking_display(payload)
+    payload, reasoning_summary = drop_chat_reasoning_summary(payload)
     payload, include_reasoning = translate_chat_include_reasoning(payload)
+    payload, usage = accept_chat_usage_accounting(payload)
     payload = accept_chat_output_modalities(payload)
     return payload, (
         *disclosures,
+        *shapes,
         *legacy,
         *unknown,
         *names,
@@ -643,7 +924,9 @@ def repair_chat(
         *hints,
         *stream,
         *display,
+        *reasoning_summary,
         *include_reasoning,
+        *usage,
     )
 
 
@@ -653,15 +936,19 @@ def repair_responses(
     """Apply every Responses repair, appending its disclosures to ``disclosures``.
 
     The gateway's own rendered web search items are removed first
-    (``responses_probe.drop_gateway_web_search_items``).
+    (``responses_probe.drop_gateway_web_search_items``); a Chat-spelled flat
+    ``reasoning_effort`` is folded into ``reasoning.effort`` last
+    (:mod:`exp.runtime.openai_protocol.responses_flat_effort`).
 
     Raises:
-        OpenAIProtocolError: ``stream_options`` is malformed.
+        OpenAIProtocolError: ``stream_options`` is malformed, ``background``
+            is true or not a boolean, or a flat ``reasoning_effort`` names no tier.
     """
     payload, items = drop_responses_client_items(drop_gateway_web_search_items(payload))
     payload, markers = drop_unanchored_output_markers(payload)
     payload, arguments = normalize_responses_call_arguments(payload)
     payload, unknown = drop_unknown_responses_message_fields(payload)
     payload, hints = drop_unforwarded_hints(payload)
-    payload, stream = accept_responses_stream_options(payload)
-    return payload, (*disclosures, *items, *markers, *arguments, *unknown, *hints, *stream)
+    payload, stream = accept_responses_stream_options(accept_foreground_responses(payload))
+    payload, effort = translate_responses_flat_effort(payload)
+    return payload, (*disclosures, *items, *markers, *arguments, *unknown, *hints, *stream, *effort)

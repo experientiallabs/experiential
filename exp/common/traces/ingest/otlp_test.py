@@ -13,7 +13,6 @@ import pytest
 from exp.common.core.artifacts import SourceIdentity
 from exp.common.models import ConnectionConfig
 from exp.common.traces.ingest.otlp import load_otlp_file, normalize_otlp_payload
-from exp.simulation.mining.descriptors import routing_descriptor
 
 _TRACE_ID = "1" * 32
 _CALL_SPAN_ID = "2" * 16
@@ -22,6 +21,7 @@ _LATE_SPAN_ID = "4" * 16
 
 
 def _attribute(key: str, value: object) -> dict[str, object]:
+    """Encode one typed OTLP attribute."""
     if isinstance(value, bool):
         encoded: dict[str, object] = {"boolValue": value}
     elif isinstance(value, int):
@@ -32,6 +32,7 @@ def _attribute(key: str, value: object) -> dict[str, object]:
 
 
 def _payload(trace_id: str = _TRACE_ID) -> dict[str, object]:
+    """Construct an export containing the requested trace identity."""
     return {
         "resourceSpans": [
             {
@@ -105,6 +106,7 @@ def _payload(trace_id: str = _TRACE_ID) -> dict[str, object]:
 
 
 def _source() -> SourceIdentity:
+    """Return the stable source identity for the OTLP fixture."""
     return SourceIdentity(kind="otlp", source_id="fixture", sha256="a" * 64)
 
 
@@ -231,6 +233,7 @@ def _payload_with_late_request() -> dict[str, object]:
 
 
 def test_normalizes_w3c_genai_trace_and_exp_outcome_extensions() -> None:
+    """Verify W3C identifiers, model evidence and outcome metadata together."""
     result = normalize_otlp_payload(_payload(), source=_source())
 
     assert result.issues == ()
@@ -355,6 +358,7 @@ def test_otlp_rejects_a_tool_result_with_a_contradictory_parent() -> None:
 
 
 def test_invalid_w3c_identity_excludes_the_trace_with_a_clear_issue() -> None:
+    """Explain the exclusion of a trace with an invalid identifier."""
     result = normalize_otlp_payload(_payload(trace_id="not-a-w3c-trace"), source=_source())
 
     assert result.traces == ()
@@ -363,6 +367,7 @@ def test_invalid_w3c_identity_excludes_the_trace_with_a_clear_issue() -> None:
 
 
 def test_jsonl_preserves_a_malformed_line_as_an_explicit_exclusion(tmp_path: Path) -> None:
+    """Retain a diagnostic for each malformed JSONL line."""
     payload = _payload()
     path = tmp_path / "traces.jsonl"
     path.write_text(json.dumps(payload) + "\n{bad-json\n", encoding="utf-8")
@@ -514,6 +519,7 @@ def test_environment_capture_duplicate_json_key_disables_whole_file_repair(
 
 
 def test_otlp_sorts_unordered_export_before_selecting_the_initial_task() -> None:
+    """Derive initial task evidence only after ordering the spans."""
     payload = _payload_with_late_request()
     _payload_spans(payload).reverse()
 
@@ -524,6 +530,7 @@ def test_otlp_sorts_unordered_export_before_selecting_the_initial_task() -> None
 
 
 def test_otlp_ignores_late_request_context() -> None:
+    """Exclude later request context from the initial observation."""
     result = normalize_otlp_payload(_payload_with_late_request(), source=_source())
 
     assert result.issues == ()
@@ -531,6 +538,7 @@ def test_otlp_ignores_late_request_context() -> None:
 
 
 def test_otlp_ignores_late_tool_definitions() -> None:
+    """Exclude tools introduced after the initial request."""
     result = normalize_otlp_payload(_payload_with_late_request(), source=_source())
 
     assert result.issues == ()
@@ -538,10 +546,16 @@ def test_otlp_ignores_late_tool_definitions() -> None:
 
 
 def test_otlp_routing_tags_ignore_late_request_tags() -> None:
+    """Keep later routing tags out of the initial feature set."""
     result = normalize_otlp_payload(_payload_with_late_request(), source=_source())
 
     assert result.issues == ()
-    assert routing_descriptor(result.traces[0]).tags == ("domain:travel",)
+    tags = next(
+        span.attributes["exp.request.tags"]
+        for span in result.traces[0].spans
+        if "exp.request.tags" in span.attributes
+    )
+    assert (json.loads(tags) if isinstance(tags, str) else tags) == ["domain:travel"]
 
 
 def test_otlp_ignores_a_non_text_conversation_id() -> None:

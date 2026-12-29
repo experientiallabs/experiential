@@ -29,7 +29,13 @@ from exp.runtime.gateway.tool_search.search import (
 
 @dataclass(frozen=True)
 class WithheldSearchCall:
-    """One ``tool_search`` call the data plane withheld from the caller."""
+    """One ``tool_search`` call the data plane withheld from the caller.
+
+    Attributes:
+        call_id: Identifier linking the invocation to its result.
+        name: Tool name as declared on the request.
+        raw_arguments: Original argument text retained for exact replay.
+    """
 
     call_id: str
     name: str
@@ -38,7 +44,13 @@ class WithheldSearchCall:
 
 @dataclass(frozen=True)
 class RoundOutcome:
-    """The conversation extension and rendering facts of one round."""
+    """The conversation extension and rendering facts of one round.
+
+    Attributes:
+        request: Request after applying the search plan.
+        rounds: Search rounds already performed.
+        exhausted: Whether the search round budget has been consumed.
+    """
 
     request: GatewayRequest
     rounds: list[JsonObject]
@@ -75,6 +87,7 @@ def parse_calls(raw: object) -> list[WithheldSearchCall]:
 
 
 def _arguments(call: WithheldSearchCall) -> JsonObject:
+    """Read the withheld arguments as a JSON object, falling back to an empty mapping."""
     try:
         decoded = json.loads(call.raw_arguments or "{}")
     except ValueError:
@@ -115,6 +128,7 @@ def search_once(
 
 
 def _result_content(matched: Sequence[GatewayToolDefinition], error: str | None) -> str:
+    """Serialize matched tool declarations or the search error for the conversation."""
     if error is not None:
         return json.dumps({"error": error, "matched": []}, separators=(",", ":"))
     return json.dumps(
@@ -131,6 +145,17 @@ def _result_content(matched: Sequence[GatewayToolDefinition], error: str | None)
         },
         separators=(",", ":"),
     )
+
+
+BUDGET_SPENT_RESULT = json.dumps(
+    {
+        "error": "max_tool_calls reached: this search did not run",
+        "matched": [],
+        "loaded": False,
+    },
+    separators=(",", ":"),
+)
+"""Tool result for a search call past the caller's built-in tool-call budget."""
 
 
 def perform_round(
@@ -153,6 +178,23 @@ def perform_round(
     rounds: list[JsonObject] = []
     for call in calls:
         arguments = _arguments(call)
+        if state.call_budget is not None and state.call_budget <= 0:
+            # OpenAI ignores a built-in call past the budget: answer it as not
+            # run so the transcript stays well-formed, and never execute it.
+            tool_calls.append(
+                ToolCall(
+                    call_id=call.call_id,
+                    name=state.tool_name,
+                    arguments=arguments,
+                    raw_arguments=call.raw_arguments or "{}",
+                )
+            )
+            results.append(
+                GatewayMessage(role="tool", tool_call_id=call.call_id, content=BUDGET_SPENT_RESULT)
+            )
+            continue
+        if state.call_budget is not None:
+            state.call_budget -= 1
         matched, query, pattern, error = search_once(state, arguments)
         for tool in matched:
             if tool in state.deferred:

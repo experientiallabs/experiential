@@ -22,6 +22,7 @@ from exp.common.core.artifacts import (
     stable_id,
     validate_artifact_id,
 )
+from exp.common.core.host_scope import require_host_scope
 from exp.common.traces.sqlite_import import ImportRecord, PreparedImport, prepare_import
 from exp.common.traces.sqlite_schema import TraceStoreError, initialize_schema, validate_schema
 from exp.common.traces.trace import Trace, TraceSource
@@ -88,8 +89,8 @@ def _enable_wal(connection: sqlite3.Connection) -> None:
         connection.execute(f"PRAGMA busy_timeout={timeout_ms}")
 
 
-class StoredTraceImport(ContractModel):
-    """Immutable normalization evidence shared by every project selecting this import.
+class TraceImportEvidence(ContractModel):
+    """Immutable normalization evidence independent of when a store received it.
 
     Attributes:
         import_id: Content identity of the complete normalized import.
@@ -97,7 +98,6 @@ class StoredTraceImport(ContractModel):
         source: Original file or scoped capture provenance.
         traces: Exact normalized records in source order.
         metadata: Producer-owned normalization issues and model-identity provenance.
-        created_at: First successful persistence time, unchanged on repeated imports.
     """
 
     import_id: str
@@ -105,6 +105,15 @@ class StoredTraceImport(ContractModel):
     source: SourceIdentity
     traces: tuple[Trace, ...]
     metadata: JsonObject
+
+
+class StoredTraceImport(TraceImportEvidence):
+    """Canonical evidence and its local persistence receipt.
+
+    Attributes:
+        created_at: First successful persistence time, unchanged on repeated imports.
+    """
+
     created_at: AwareDatetime
 
 
@@ -175,6 +184,7 @@ class SQLiteTraceStore:
                 _require_private_file(Path(f"{self.path}{suffix}"), optional=True)
             if write:
                 self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                require_host_scope(self.path.parent)
                 try:
                     descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 except FileExistsError:

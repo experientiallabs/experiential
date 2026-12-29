@@ -108,7 +108,8 @@ pub(crate) fn unknown_route_error() -> PublicError {
         404,
         "unknown_route",
         "Unknown route. The gateway serves /v1/models, /v1/chat/completions, \
-         /v1/responses, /v1/messages, /v1/messages/count_tokens, /health/live, \
+         /v1/responses, /v1/messages, /v1/messages/count_tokens, \
+         /v1beta/models/{model}:generateContent, /health/live, \
          /health/ready, /metrics, /metrics.json, /usage, and /usage.json.",
         "invalid_request_error",
     )
@@ -362,6 +363,45 @@ pub(crate) async fn send_bounded(
     )
 }
 
+/// How one streamed terminal settles in the ledger.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StreamOutcome {
+    /// Refusal output appeared somewhere on the stream and the provider
+    /// closed with a non-failing terminal: the typed refusal, never a
+    /// completion and never `empty_completion` (a content-free refusal
+    /// satisfies that predicate too, so this is decided first).
+    Refusal,
+    /// A billed or unreported `stop` that rendered nothing.
+    EmptyCompletion,
+    /// The terminal settles as itself (completed, incomplete, failed).
+    Terminal,
+}
+
+/// Decide the ledger outcome of one streamed terminal. `refusal_seen` covers
+/// the raw events and the encoder; `released` is the guardrail's batch for
+/// this terminal, which may carry a refusal it buffered until the flush.
+pub(crate) fn stream_outcome(
+    terminal: &Event,
+    refusal_seen: bool,
+    released: &[Event],
+    empty_completion: bool,
+) -> StreamOutcome {
+    let refusal_output = refusal_seen
+        || released.iter().any(|event| {
+            matches!(
+                event,
+                Event::RefusalDelta(_) | Event::ProviderRefusalDelta { .. }
+            )
+        });
+    if refusal_output && !matches!(terminal, Event::Failed(_)) {
+        StreamOutcome::Refusal
+    } else if empty_completion {
+        StreamOutcome::EmptyCompletion
+    } else {
+        StreamOutcome::Terminal
+    }
+}
+
 /// Replace a typed refusal terminal with a public completion when refusal
 /// output already reached (or is reaching) the caller, mirroring the python
 /// executor's committed-refusal rule. Returns the recorded refusal failure.
@@ -437,6 +477,38 @@ pub(crate) async fn settle_stream_end(
             } else {
                 true
             }
+        }
+    }
+}
+
+/// Price a stream's provider terminal before its terminal frames flush.
+///
+/// Returns whether the frames may flush: true once the host priced the
+/// decided settlement (the caller then closes the stream and calls
+/// [`AttemptGuard::settle_priced`]) or, when the quote failed, once the
+/// settlement itself landed; false when neither did.
+pub(crate) async fn price_stream_end(
+    guard: &mut AttemptGuard,
+    terminal: &Event,
+    usage: Option<&Usage>,
+    tool_names: &[String],
+) -> bool {
+    match terminal {
+        Event::Failed(failure) => {
+            let failure = failure.clone().boundary();
+            guard
+                .price_or_settle("failed", usage, tool_names, Some(&failure))
+                .await
+        }
+        Event::Incomplete => {
+            guard
+                .price_or_settle("incomplete", usage, tool_names, None)
+                .await
+        }
+        _ => {
+            guard
+                .price_or_settle("completed", usage, tool_names, None)
+                .await
         }
     }
 }

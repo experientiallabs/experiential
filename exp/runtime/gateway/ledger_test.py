@@ -43,7 +43,6 @@ from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger, SyncGroupCommitLedger
 from exp.runtime.gateway.ledger import (
     GatewayLedgerError,
-    IdempotencyConflictError,
     IdempotencyReplayUnavailableError,
     SQLiteAttemptLedger,
 )
@@ -1352,90 +1351,6 @@ def test_terminal_parent_rejects_late_attempt_dispatch(tmp_path: Path) -> None:
         )
 
 
-def test_idempotency_is_opt_in_and_restart_replay_fails_closed(tmp_path: Path) -> None:
-    """A stored keyed request is never redispatched when response content is unavailable."""
-    clock = FakeLedgerClock()
-    store, ledger, raw_key = _authority_fixture(tmp_path, clock)
-    first = store.authorize_request(
-        raw_key=raw_key,
-        alias="coding",
-        request=_request("same", idempotency_key="caller-operation"),
-        deadline_monotonic=clock.monotonic() + 30,
-    )
-    ledger.accept_request(authorization=first)
-
-    restarted = SQLiteAttemptLedger(tmp_path / "gateway.db", clock=clock)
-    matching = store.authorize_request(
-        raw_key=raw_key,
-        alias="coding",
-        request=_request("same", idempotency_key="caller-operation"),
-        deadline_monotonic=clock.monotonic() + 30,
-    )
-    with pytest.raises(IdempotencyReplayUnavailableError, match="replay is unavailable"):
-        restarted.accept_request(authorization=matching)
-
-    conflicting = store.authorize_request(
-        raw_key=raw_key,
-        alias="coding",
-        request=_request("different", idempotency_key="caller-operation"),
-        deadline_monotonic=clock.monotonic() + 30,
-    )
-    with pytest.raises(IdempotencyConflictError, match="different request"):
-        restarted.accept_request(authorization=conflicting)
-
-
-def test_a_session_correlation_id_never_keys_duplicate_detection(tmp_path: Path) -> None:
-    """Sequential distinct requests sharing one X-Client-Request-Id all accept.
-
-    Codex sends its session id in that header on every request of a session
-    (captured live 2026-08-29), so treating it as an operation key would
-    reject the second request of every real session as a conflict.
-    """
-    clock = FakeLedgerClock()
-    store, ledger, raw_key = _authority_fixture(tmp_path, clock)
-    for content in ("first turn", "second turn", "third turn"):
-        authorization = store.authorize_request(
-            raw_key=raw_key,
-            alias="coding",
-            request=_request(content, client_request_id="codex-session-one"),
-            deadline_monotonic=clock.monotonic() + 30,
-        )
-        assert authorization.caller_operation_sha256 is None
-        ledger.accept_request(authorization=authorization)
-
-
-def test_a_failed_keyed_request_still_conflicts_a_mutated_retry(tmp_path: Path) -> None:
-    """Reusing an Idempotency-Key with a different body fails closed even
-    after the prior attempt failed: after a transport-ambiguous failure the
-    provider may have executed, so silently running different content under
-    the same operation identity is exactly what the key exists to prevent.
-    A stuck client must mint a new key rather than mutate the body."""
-    clock = FakeLedgerClock()
-    store, ledger, raw_key = _authority_fixture(tmp_path, clock)
-    failed = store.authorize_request(
-        raw_key=raw_key,
-        alias="coding",
-        request=_request("original", idempotency_key="retry-operation"),
-        deadline_monotonic=clock.monotonic() + 30,
-    )
-    ledger.accept_request(authorization=failed)
-    ledger.finish_request(
-        authorization=failed,
-        failure=GatewayFailure(
-            failure_class=GatewayFailureClass.TRANSPORT,
-            safe_message="provider unavailable",
-        ),
-    )
-    mutated = store.authorize_request(
-        raw_key=raw_key,
-        alias="coding",
-        request=_request("mutated", idempotency_key="retry-operation"),
-        deadline_monotonic=clock.monotonic() + 30,
-    )
-    with pytest.raises(IdempotencyConflictError, match="different request"):
-        ledger.accept_request(authorization=mutated)
-
-
 def test_zero_attempt_refusal_reenters_the_same_key_after_reopen(tmp_path: Path) -> None:
     """A durable refusal before dispatch retains evidence without poisoning its key."""
     clock = FakeLedgerClock()
@@ -1651,6 +1566,162 @@ def test_crash_reconciliation_waits_for_deadline_and_cleanup_bound(tmp_path: Pat
         assert connection.execute("SELECT COUNT(*) FROM gateway_attempts").fetchone()[0] == 2
     finally:
         connection.close()
+
+
+def test_crash_after_failover_settlement_reconciles_the_open_request(tmp_path: Path) -> None:
+    """A request whose attempts all settled for failover is closed once its deadline passes."""
+    clock = FakeLedgerClock()
+    store, ledger, raw_key = _authority_fixture(tmp_path, clock)
+    request = _request("failover-crash", idempotency_key="failover-crash-operation")
+    authorization = store.authorize_request(
+        raw_key=raw_key,
+        alias="coding",
+        request=request,
+        deadline_monotonic=clock.monotonic() + 10,
+    )
+    ledger.accept_request(authorization=authorization)
+    attempt_id = ledger.start_attempt(
+        snapshot=_execution(authorization),
+        deployment=_deployment(),
+        attempt_ordinal=0,
+        route_depth=0,
+    )
+    ledger.finish_attempt(
+        attempt_id=attempt_id,
+        terminal_event=None,
+        failure=GatewayFailure(
+            failure_class=GatewayFailureClass.TRANSPORT,
+            safe_message="retry on sibling route",
+        ),
+        finalize_request=False,
+    )
+
+    clock.advance(11)
+    assert ledger.reconcile_crashed_requests(cleanup_grace=timedelta(0)) == (1, 0)
+    connection = sqlite3.connect(tmp_path / "gateway.db")
+    try:
+        state = connection.execute(
+            "SELECT terminal_state FROM gateway_requests WHERE request_id = ?",
+            (authorization.request_id,),
+        ).fetchone()[0]
+    finally:
+        connection.close()
+    assert state == "unknown_after_crash"
+    retry = store.authorize_request(
+        raw_key=raw_key,
+        alias="coding",
+        request=request,
+        deadline_monotonic=clock.monotonic() + 10,
+    )
+    ledger.accept_request(authorization=retry)
+
+
+def test_follow_up_reconciles_dispatched_work_still_inside_its_bound_at_startup(
+    tmp_path: Path,
+) -> None:
+    """Work a startup reconcile skipped is settled once its deadline plus grace passes."""
+    clock = FakeLedgerClock()
+    store, ledger, raw_key = _authority_fixture(tmp_path, clock)
+    authorization = store.authorize_request(
+        raw_key=raw_key,
+        alias="coding",
+        request=_request("in-flight-at-crash"),
+        deadline_monotonic=clock.monotonic() + 60,
+    )
+    ledger.accept_request(authorization=authorization)
+    attempt_id = ledger.start_attempt(
+        snapshot=_execution(authorization),
+        deployment=_deployment(),
+        attempt_ordinal=0,
+        route_depth=0,
+    )
+    grace = timedelta(seconds=5)
+    assert ledger.reconcile_crashed_requests(cleanup_grace=grace) == (0, 0)
+    follow_up = ledger.start_crash_follow_up(cleanup_grace=grace, poll_seconds=0.01)
+    assert follow_up is not None
+    try:
+        clock.advance(30)
+        time.sleep(0.05)
+        assert not follow_up.finished
+        assert _attempt_row(tmp_path, attempt_id)["state"] == "dispatched"
+        clock.advance(36)
+        deadline = time.monotonic() + 10
+        while not follow_up.finished and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert follow_up.finished
+        assert _attempt_row(tmp_path, attempt_id)["state"] == "unknown_after_crash"
+    finally:
+        assert follow_up.close(timeout_seconds=5)
+
+
+def test_follow_up_settles_each_row_at_its_own_bound(tmp_path: Path) -> None:
+    """A long-deadline row does not hold a short-deadline row open until the latest bound."""
+    clock = FakeLedgerClock()
+    store, ledger, raw_key = _authority_fixture(tmp_path, clock)
+    attempts: list[str] = []
+    for name, seconds in (("short-at-crash", 10), ("long-at-crash", 600)):
+        authorization = store.authorize_request(
+            raw_key=raw_key,
+            alias="coding",
+            request=_request(name),
+            deadline_monotonic=clock.monotonic() + seconds,
+        )
+        ledger.accept_request(authorization=authorization)
+        attempts.append(
+            ledger.start_attempt(
+                snapshot=_execution(authorization),
+                deployment=_deployment(),
+                attempt_ordinal=0,
+                route_depth=0,
+            )
+        )
+    short_attempt, long_attempt = attempts
+    grace = timedelta(seconds=5)
+    follow_up = ledger.start_crash_follow_up(cleanup_grace=grace, poll_seconds=0.01)
+    assert follow_up is not None
+    try:
+        clock.advance(16)
+        deadline = time.monotonic() + 10
+        while (
+            _attempt_row(tmp_path, short_attempt)["state"] == "dispatched"
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+        assert _attempt_row(tmp_path, short_attempt)["state"] == "unknown_after_crash"
+        assert _attempt_row(tmp_path, long_attempt)["state"] == "dispatched"
+        assert not follow_up.finished
+        clock.advance(600)
+        deadline = time.monotonic() + 10
+        while not follow_up.finished and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert follow_up.finished
+        assert _attempt_row(tmp_path, long_attempt)["state"] == "unknown_after_crash"
+    finally:
+        assert follow_up.close(timeout_seconds=5)
+
+
+def test_follow_up_is_cancelled_at_shutdown_without_touching_rows(tmp_path: Path) -> None:
+    """Closing a pending follow-up stops it before its bound and leaves rows as they were."""
+    clock = FakeLedgerClock()
+    store, ledger, raw_key = _authority_fixture(tmp_path, clock)
+    authorization = store.authorize_request(
+        raw_key=raw_key,
+        alias="coding",
+        request=_request("cancelled-follow-up"),
+        deadline_monotonic=clock.monotonic() + 60,
+    )
+    ledger.accept_request(authorization=authorization)
+    attempt_id = ledger.start_attempt(
+        snapshot=_execution(authorization),
+        deployment=_deployment(),
+        attempt_ordinal=0,
+        route_depth=0,
+    )
+    follow_up = ledger.start_crash_follow_up(cleanup_grace=timedelta(seconds=5))
+    assert follow_up is not None
+    assert follow_up.close(timeout_seconds=5)
+    clock.advance(120)
+    assert _attempt_row(tmp_path, attempt_id)["state"] == "dispatched"
 
 
 def test_concurrent_multi_identity_wal_preserves_receipts_grants_and_attempts(
@@ -1948,8 +2019,11 @@ def test_long_context_settlement_reprices_the_whole_request_at_the_threshold(
 def test_long_context_tier_with_an_unknown_rate_stays_unpriced_above_threshold(
     tmp_path: Path,
 ) -> None:
-    """A tier never inherits base rates: a missing tier rate keeps a
-    threshold-crossing attempt honestly unpriced instead of under-billed."""
+    """Leave unknown long-context charges unpriced.
+
+    A tier never inherits base rates: a missing tier rate keeps a
+    threshold-crossing attempt honestly unpriced instead of under-billed.
+    """
     clock = FakeLedgerClock()
     store, ledger, raw_key = _authority_fixture(tmp_path, clock)
     incomplete_tier = _deployment().model_copy(

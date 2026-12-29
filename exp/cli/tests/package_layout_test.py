@@ -21,11 +21,10 @@ CLI_PACKAGES = frozenset(
     {
         "build",
         "capture",
+        "code",
         "config",
-        "evaluation",
+        "eval",
         "gateway",
-        "judge",
-        "optimize",
         "providers",
         "shared",
     }

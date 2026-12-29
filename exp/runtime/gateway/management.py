@@ -6,10 +6,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from pydantic import Field
-
 from exp.common.config.settings import load_settings
-from exp.common.core.artifacts import ContractModel
 from exp.common.models import (
     GATEWAY_EXCLUDED_PROVIDERS,
     ConnectionConfig,
@@ -19,6 +16,18 @@ from exp.common.models import (
 from exp.common.sqlite.connection import connect_database
 from exp.runtime.gateway.auth import IssuedVirtualKey
 from exp.runtime.gateway.contracts import DirectTarget, ProjectTarget
+from exp.runtime.gateway.management_views import (
+    GatewayAliasView,
+    GatewayGrantView,
+    GatewayIdentityView,
+    GatewayKeyView,
+    GatewayStatus,
+    alias_views,
+    grant_views,
+    identity_views,
+    key_views,
+    prior_alias_views,
+)
 from exp.runtime.gateway.model_chain_authority import (
     LocalSnapshotMemoOwner,
     refuse_local_chain_snapshot,
@@ -31,7 +40,8 @@ from exp.runtime.gateway.sqlite.provider_authority import (
     ProviderConnectionMutation,
     provider_connection_revision_id,
 )
-from exp.runtime.gateway.sqlite.store import GatewayStoreError, SQLiteGatewayStore
+from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
+from exp.runtime.gateway.store_errors import GatewayStoreError
 from exp.runtime.models import SUPPORTED_PROVIDERS
 
 
@@ -53,63 +63,6 @@ def require_gateway_servable_provider(*, connection_id: str, provider: str) -> N
             f"provider connection {connection_id!r} uses unsupported provider "
             f"{provider!r}; choose one of: {supported}"
         )
-
-
-class GatewayIdentityView(ContractModel):
-    """One content-free local identity."""
-
-    identity_id: str
-    display_name: str
-    description: str | None = None
-    active: bool
-
-
-class GatewayKeyView(ContractModel):
-    """One virtual-key record without secret material or fingerprints."""
-
-    key_id: str
-    identity_id: str
-    prefix: str
-    active: bool
-    expires_at: datetime | None = None
-    created_at: datetime
-    last_used_at: datetime | None = None
-
-
-class GatewayAliasView(ContractModel):
-    """One public alias and its active immutable revision."""
-
-    alias_id: str
-    alias_name: str
-    active: bool
-    revision_id: str | None = None
-    target_kind: str | None = None
-    pool_id: str | None = None
-    project_ref: str | None = None
-    activation_ref: str | None = None
-    snapshot_ref: str | None = None
-    catalog_sha256: str | None = None
-    refusal_failover: bool = False
-
-
-class GatewayGrantView(ContractModel):
-    """One deny-by-default identity-to-alias grant."""
-
-    identity_id: str
-    alias_id: str
-    alias_name: str
-
-
-class GatewayStatus(ContractModel):
-    """Content-free summary of initialized local gateway state."""
-
-    initialized: bool
-    organization_id: str
-    active_identities: int = Field(default=0, ge=0)
-    active_keys: int = Field(default=0, ge=0)
-    active_aliases: int = Field(default=0, ge=0)
-    active_provider_connections: int = Field(default=0, ge=0)
-    grants: int = Field(default=0, ge=0)
 
 
 class GatewayManagement(LocalSnapshotMemoOwner):
@@ -467,15 +420,7 @@ class GatewayManagement(LocalSnapshotMemoOwner):
             FROM identities WHERE organization_id = ? ORDER BY identity_id
             """
         )
-        return tuple(
-            GatewayIdentityView(
-                identity_id=str(row["identity_id"]),
-                display_name=str(row["display_name"]),
-                description=None if row["description"] is None else str(row["description"]),
-                active=bool(row["active"]),
-            )
-            for row in rows
-        )
+        return identity_views(rows)
 
     def issue_key(
         self,
@@ -520,22 +465,7 @@ class GatewayManagement(LocalSnapshotMemoOwner):
             """,
             parameters,
         )
-        now = datetime.now().astimezone()
-        views: list[GatewayKeyView] = []
-        for row in rows:
-            expires_at = _datetime(row["expires_at"])
-            views.append(
-                GatewayKeyView(
-                    key_id=str(row["key_id"]),
-                    identity_id=str(row["identity_id"]),
-                    prefix=str(row["prefix"]),
-                    active=row["revoked_at"] is None and (expires_at is None or expires_at > now),
-                    expires_at=expires_at,
-                    created_at=_required_datetime(row["created_at"]),
-                    last_used_at=_datetime(row["last_used_at"]),
-                )
-            )
-        return tuple(views)
+        return key_views(rows, now=datetime.now().astimezone())
 
     def aliases(self) -> tuple[GatewayAliasView, ...]:
         """Return public aliases and their active revision targets."""
@@ -553,28 +483,7 @@ class GatewayManagement(LocalSnapshotMemoOwner):
             WHERE a.organization_id = ? ORDER BY a.alias_name
             """
         )
-        return tuple(
-            GatewayAliasView(
-                alias_id=str(row["alias_id"]),
-                alias_name=str(row["alias_name"]),
-                active=bool(row["active"]),
-                revision_id=(
-                    None if row["active_revision_id"] is None else str(row["active_revision_id"])
-                ),
-                target_kind=None if row["target_kind"] is None else str(row["target_kind"]),
-                pool_id=None if row["pool_id"] is None else str(row["pool_id"]),
-                project_ref=None if row["project_ref"] is None else str(row["project_ref"]),
-                activation_ref=(
-                    None if row["activation_ref"] is None else str(row["activation_ref"])
-                ),
-                snapshot_ref=(None if row["snapshot_ref"] is None else str(row["snapshot_ref"])),
-                catalog_sha256=(
-                    None if row["catalog_sha256"] is None else str(row["catalog_sha256"])
-                ),
-                refusal_failover=bool(row["refusal_failover"]),
-            )
-            for row in rows
-        )
+        return alias_views(rows)
 
     def prior_alias_revisions(
         self, alias: GatewayAliasView, *, limit: int
@@ -608,23 +517,7 @@ class GatewayManagement(LocalSnapshotMemoOwner):
             """,
             (self.organization_id, alias.alias_id, alias.revision_id),
         )
-        return tuple(
-            alias.model_copy(
-                update={
-                    "revision_id": str(row["revision_id"]),
-                    "target_kind": str(row["target_kind"]),
-                    "pool_id": None if row["pool_id"] is None else str(row["pool_id"]),
-                    "project_ref": None if row["project_ref"] is None else str(row["project_ref"]),
-                    "activation_ref": (
-                        None if row["activation_ref"] is None else str(row["activation_ref"])
-                    ),
-                    "snapshot_ref": str(row["snapshot_ref"]),
-                    "catalog_sha256": str(row["catalog_sha256"]),
-                    "refusal_failover": bool(row["refusal_failover"]),
-                }
-            )
-            for row in rows
-        )
+        return prior_alias_views(rows, alias=alias)
 
     def activate_direct_alias(
         self,
@@ -741,14 +634,7 @@ class GatewayManagement(LocalSnapshotMemoOwner):
             """,
             parameters,
         )
-        return tuple(
-            GatewayGrantView(
-                identity_id=str(row["identity_id"]),
-                alias_id=str(row["alias_id"]),
-                alias_name=str(row["alias_name"]),
-            )
-            for row in rows
-        )
+        return grant_views(rows)
 
     def add_grant(self, *, identity_id: str, alias_id: str) -> bool:
         """Grant one identity access to one alias."""
@@ -964,16 +850,3 @@ class GatewayManagement(LocalSnapshotMemoOwner):
         finally:
             connection.close()
         return tuple(rows)
-
-
-def _datetime(value: object) -> datetime | None:
-    """Parse one optional stored UTC timestamp."""
-    return None if value is None else datetime.fromisoformat(str(value))
-
-
-def _required_datetime(value: object) -> datetime:
-    """Parse one required stored UTC timestamp."""
-    parsed = _datetime(value)
-    if parsed is None:
-        raise GatewayStoreError("gateway timestamp is missing")
-    return parsed

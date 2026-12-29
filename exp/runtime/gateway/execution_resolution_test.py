@@ -128,9 +128,12 @@ def test_profile_ranges_intersect_with_the_catalog_contract() -> None:
 
 
 def test_profile_resolution_carries_the_declared_output_floor() -> None:
-    """The catalog's ``minimum_output_tokens`` lane fact reaches the wire
+    """Carry the output token floor into the resolved wire profile.
+
+    The catalog's ``minimum_output_tokens`` lane fact reaches the wire
     profile untouched (a client profile cannot know it: one relay wire serves
-    floored and unfloored models), and an undeclared lane carries none."""
+    floored and unfloored models), and an undeclared lane carries none.
+    """
     profile = GatewayWireProfile(
         dialect="openai_compatible", url="https://example.test/v1/chat/completions"
     )
@@ -263,10 +266,13 @@ def test_profile_resolution_binds_the_runtime_tenant_origin() -> None:
 
 
 def test_profile_resolution_forwards_service_tier_on_a_tier_priced_house_lane() -> None:
-    """A host-funded rung whose model carries a per-tier pass-through CARD
+    """Forward an explicitly priced processing tier.
+
+    A host-funded rung whose model carries a per-tier pass-through CARD
     forwards that tier even though the caller does not pay the provider
     directly; settlement bills the requested tier at the card's cost. The card
-    set is per-tier: a flex-carded lane forwards flex, not priority."""
+    set is per-tier: a flex-carded lane forwards flex, not priority.
+    """
     base = GatewayWireProfile(dialect="openai_compatible", url="https://provider.test")
     hosted = _deployment(None).model_copy(update={"billing_source": BillingSource.HOST_MANAGED})
     # Author a flex-only card on the deployment's gateway prices.
@@ -337,13 +343,17 @@ def test_audio_claims_without_an_endpoint_or_a_billable_meter_block_the_alias() 
     assert execution_resolution._audio_claim_blockers(unclaimed, bare) == ()  # noqa: SLF001
 
 
-def test_an_elevenlabs_audio_claim_must_bill_a_unit_card() -> None:
-    """ElevenLabs reports no token usage, so a token-priced ElevenLabs rung is blocked."""
+@pytest.mark.parametrize(
+    ("dialect", "name"), [("elevenlabs_audio", "ElevenLabs"), ("deepgram_audio", "Deepgram")]
+)
+def test_a_unit_only_audio_claim_must_bill_a_unit_card(dialect: str, name: str) -> None:
+    """ElevenLabs and Deepgram report no token usage, so a token-priced rung is blocked."""
     claims = GatewayDeploymentCapabilities(supports_speech=True)
-    elevenlabs = GatewayWireProfile(
-        dialect="elevenlabs_audio",
-        url="https://example.test/v1/text-to-speech",
-        speech_url="https://example.test/v1/text-to-speech",
+    unit_only = GatewayWireProfile(
+        dialect=dialect,
+        url="https://example.test/v1/speak",
+        speech_url="https://example.test/v1/speak",
+        model_id="aura-2",
     )
     tokens = _deployment(None, claims).model_copy(
         update={"capabilities": ModelCapabilities(maximum_output_tokens=2_000)}
@@ -360,8 +370,8 @@ def test_an_elevenlabs_audio_claim_must_bill_a_unit_card() -> None:
             )
         }
     )
-    assert execution_resolution._audio_claim_blockers(tokens, elevenlabs) == (  # noqa: SLF001
-        "deployment 'primary' claims speech on ElevenLabs without a unit card",
+    assert execution_resolution._audio_claim_blockers(tokens, unit_only) == (  # noqa: SLF001
+        f"deployment 'primary' claims speech on {name} without a unit card",
     )
     units = tokens.model_copy(
         update={
@@ -374,4 +384,37 @@ def test_an_elevenlabs_audio_claim_must_bill_a_unit_card() -> None:
             )
         }
     )
-    assert execution_resolution._audio_claim_blockers(units, elevenlabs) == ()  # noqa: SLF001
+    assert execution_resolution._audio_claim_blockers(units, unit_only) == ()  # noqa: SLF001
+
+
+def test_a_deepgram_surface_claim_must_match_its_model() -> None:
+    """Deepgram speech serves only ``aura-2``; transcription never serves an Aura model."""
+    units = GatewayTokenPrices(
+        units=GatewayUnitPrices(kind=BilledUnitKind.CHARACTER, rates={"": 30_000})
+    )
+
+    def blockers(model_id: str, claims: GatewayDeploymentCapabilities) -> tuple[str, ...]:
+        """Judge one unit-priced Deepgram deployment serving ``model_id``."""
+        deployment = _deployment(None, claims)
+        deployment = deployment.model_copy(
+            update={"gateway": deployment.gateway.model_copy(update={"prices": units})}
+        )
+        profile = GatewayWireProfile(
+            dialect="deepgram_audio",
+            url="https://example.test/v1/speak",
+            speech_url="https://example.test/v1/speak",
+            transcriptions_url="https://example.test/v1/listen",
+            model_id=model_id,
+        )
+        return execution_resolution._audio_claim_blockers(deployment, profile)  # noqa: SLF001
+
+    speech = GatewayDeploymentCapabilities(supports_speech=True)
+    transcription = GatewayDeploymentCapabilities(supports_transcription=True)
+    assert blockers("aura-2", speech) == ()
+    assert blockers("nova-3", speech) == (
+        "deployment 'primary' claims speech on Deepgram model 'nova-3'; "
+        "Deepgram speech serves 'aura-2'",
+    )
+    assert blockers("aura-2", transcription)[-1] == (
+        "deployment 'primary' claims transcription on Deepgram speech model 'aura-2'"
+    )

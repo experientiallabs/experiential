@@ -373,7 +373,7 @@ fn overlay(
         return Err(internal());
     }
     let mut result = wire.clone();
-    result.upstream_payload = payload;
+    result.upstream_payload = std::sync::Arc::new(payload);
     // Recheck after the host callback and payload clone. Staleness alone needs
     // neither another create nor another callback; generation retains its input.
     if expires_at <= epoch_now() + 5.0 {

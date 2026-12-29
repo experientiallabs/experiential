@@ -33,6 +33,20 @@ class GatewayLongContextTier(ContractModel):
     base rates for every dimension of the whole request, not just excess tokens.
     This models Gemini and Anthropic's long-context premium schedules. A ``None``
     tier rate stays unknown; it never inherits the base rate.
+
+    Attributes:
+        input_threshold_tokens: Input token boundary for the long-context schedule. Above 0.
+        input_nano_usd_per_million_tokens: Nano-USD per million uncached input tokens.
+        cached_input_nano_usd_per_million_tokens: Nano-USD per million cache-read tokens.
+        cache_creation_input_nano_usd_per_million_tokens: Nano-USD per million cache-write tokens.
+        cache_creation_1h_input_nano_usd_per_million_tokens: Nano-USD per million one-hour cache
+            writes.
+        cache_creation_12h_input_nano_usd_per_million_tokens: Nano-USD per million twelve-hour
+            cache writes.
+        output_nano_usd_per_million_tokens: Nano-USD per million output tokens.
+        reasoning_nano_usd_per_million_tokens: Nano-USD per million reasoning tokens.
+        image_output_nano_usd_per_million_tokens: Nano-USD per million generated image tokens.
+        image_input_nano_usd_per_million_tokens: Nano-USD per million input image tokens.
     """
 
     input_threshold_tokens: int = Field(gt=0)
@@ -44,6 +58,7 @@ class GatewayLongContextTier(ContractModel):
     output_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     reasoning_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     image_output_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
+    image_input_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
 
 
 class GatewayServiceTierPrices(ContractModel):
@@ -54,6 +69,20 @@ class GatewayServiceTierPrices(ContractModel):
     dimension at cost, no markup. ``None`` on a dimension is unknown exactly as
     on the base schedule (never the base rate). Its own long-context schedule
     applies independently of the standard processing schedule.
+
+    Attributes:
+        input_nano_usd_per_million_tokens: Nano-USD per million uncached input tokens.
+        cached_input_nano_usd_per_million_tokens: Nano-USD per million cache-read tokens.
+        cache_creation_input_nano_usd_per_million_tokens: Nano-USD per million cache-write tokens.
+        cache_creation_1h_input_nano_usd_per_million_tokens: Nano-USD per million one-hour cache
+            writes.
+        cache_creation_12h_input_nano_usd_per_million_tokens: Nano-USD per million twelve-hour
+            cache writes.
+        output_nano_usd_per_million_tokens: Nano-USD per million output tokens.
+        reasoning_nano_usd_per_million_tokens: Nano-USD per million reasoning tokens.
+        image_output_nano_usd_per_million_tokens: Nano-USD per million generated image tokens.
+        image_input_nano_usd_per_million_tokens: Nano-USD per million input image tokens.
+        long_context: Alternate rates for requests above the context threshold.
     """
 
     input_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
@@ -64,6 +93,7 @@ class GatewayServiceTierPrices(ContractModel):
     output_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     reasoning_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     image_output_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
+    image_input_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     long_context: GatewayLongContextTier | None = None
 
 
@@ -103,18 +133,30 @@ class GatewayUnitPrices(ContractModel):
     whose variant has no rate falls back to the flat rate when one exists and
     is otherwise unpriced (fail-closed: never billed at an invented rate).
 
+    A provider that also bills what a request CONSUMES of the same kind (xAI
+    bills every source image of an image edit beside each image it returns)
+    prices those units in ``input_rates``, keyed and resolved exactly like
+    ``rates``. ``input_rates`` defaults to None (excluded from identity while
+    None): the lane bills no consumed units, and a request a provider would
+    bill consumed units for is never admitted on it (fail-closed).
+
     Attributes:
         kind: What one billed unit measures.
-        rates: Variant to integer nano-USD per unit; at least one entry.
+        rates: Variant to integer nano-USD per unit produced; at least one entry.
+        input_rates: Variant to integer nano-USD per unit consumed (an image
+            edit's source image), or None when the lane bills no consumed units.
     """
 
     kind: BilledUnitKind
     rates: dict[str, int] = Field(min_length=1)
+    input_rates: dict[str, int] | None = Field(default=None, min_length=1)
 
-    @field_validator("rates")
+    @field_validator("rates", "input_rates")
     @classmethod
-    def _bounded_rates(cls, value: dict[str, int]) -> dict[str, int]:
+    def _bounded_rates(cls, value: dict[str, int] | None) -> dict[str, int] | None:
         """Reject an out-of-range rate or an unbounded variant name."""
+        if value is None:
+            return value
         for variant, rate in value.items():
             if len(variant) > MAXIMUM_UNIT_VARIANT_CHARACTERS:
                 msg = (
@@ -144,6 +186,22 @@ class GatewayUnitPrices(ContractModel):
             return self.rates[variant]
         return self.rates.get("")
 
+    def input_rate_for(self, variant: str) -> int | None:
+        """Return the consumed-unit rate for one variant, falling back to its flat rate.
+
+        Args:
+            variant: The request's priced variant; ``""`` asks for the flat rate.
+
+        Returns:
+            Integer nano-USD per consumed unit, or None when the card prices no
+            consumed units for the variant.
+        """
+        if self.input_rates is None:
+            return None
+        if variant in self.input_rates:
+            return self.input_rates[variant]
+        return self.input_rates.get("")
+
 
 MINUTES_PER_DAY = 24 * 60
 MAXIMUM_PEAK_WINDOWS = 32
@@ -169,6 +227,7 @@ _TOKEN_RATE_FIELDS = (
     "output_nano_usd_per_million_tokens",
     "reasoning_nano_usd_per_million_tokens",
     "image_output_nano_usd_per_million_tokens",
+    "image_input_nano_usd_per_million_tokens",
 )
 """Every per-million token rate shared by base, tier, long-context, and off-peak cards."""
 
@@ -311,6 +370,12 @@ class GatewayTokenPrices(ContractModel):
         image_output_nano_usd_per_million_tokens: Generated-image tokens inside the
             output. None (the default) prices them at the output rate, the behavior of
             every card without it; it is excluded from identity while None.
+        image_input_nano_usd_per_million_tokens: Image-modality tokens inside the
+            input (an image edit's source images, OpenAI's
+            ``input_tokens_details.image_tokens``). None (the default) prices them
+            at the input rate, the behavior of every card without it; it is
+            excluded from identity while None. A token-billed image-edit rung is
+            admitted only when its card sets it.
         long_context: Whole-request premium schedule for long-context input, or None.
         flex: Pass-through rates for ``service_tier='flex'``, or None.
         priority: Pass-through rates for ``service_tier='priority'``, or None.
@@ -329,22 +394,12 @@ class GatewayTokenPrices(ContractModel):
     output_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     reasoning_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     image_output_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
+    image_input_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     long_context: GatewayLongContextTier | None = None
-    """Whole-request premium schedule for long-context input, when one exists.
-
-    Verified against the providers' published schedules (2026-08-30):
-    Gemini prices ``prompts > 200k tokens`` at a higher whole-request rate
-    for input, output, and cache reads; Anthropic's Claude 4.6+ models serve
-    the full 1M window at standard pricing (no tier), so current Anthropic
-    deployments leave this ``None``.
-    """
     flex: GatewayServiceTierPrices | None = None
-    """Pass-through rates when the caller requests ``service_tier='flex'``."""
     priority: GatewayServiceTierPrices | None = None
-    """Pass-through rates when the caller requests ``service_tier='priority'``."""
     units: GatewayUnitPrices | None = None
     off_peak: GatewayOffPeakPrices | None = None
-    """Off-peak replacement card and its UTC schedule; resolve it with :meth:`effective_at`."""
 
     @model_validator(mode="after")
     def _off_peak_bounded_by_base(self) -> Self:
@@ -402,6 +457,7 @@ class GatewayTokenPrices(ContractModel):
             output_nano_usd_per_million_tokens=card.output_nano_usd_per_million_tokens,
             reasoning_nano_usd_per_million_tokens=card.reasoning_nano_usd_per_million_tokens,
             image_output_nano_usd_per_million_tokens=card.image_output_nano_usd_per_million_tokens,
+            image_input_nano_usd_per_million_tokens=card.image_input_nano_usd_per_million_tokens,
             long_context=card.long_context,
         )
 
@@ -442,6 +498,7 @@ class GatewayTokenPrices(ContractModel):
             output_nano_usd_per_million_tokens=card.output_nano_usd_per_million_tokens,
             reasoning_nano_usd_per_million_tokens=card.reasoning_nano_usd_per_million_tokens,
             image_output_nano_usd_per_million_tokens=card.image_output_nano_usd_per_million_tokens,
+            image_input_nano_usd_per_million_tokens=card.image_input_nano_usd_per_million_tokens,
             long_context=card.long_context,
             # Processing tiers reprice tokens only; a unit card is tier-independent.
             units=self.units,

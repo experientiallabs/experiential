@@ -12,8 +12,7 @@ from exp.common.models.pricing import (
     ProviderPricingUnavailableError as ProviderPricingUnavailableError,
 )
 from exp.runtime.gateway.contracts import GatewayFailure, GatewayFailureClass
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded
-from exp.runtime.models.providers.transport import ProviderTransportError
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, ProviderTransportError
 
 
 class ProviderResponseError(ValueError):
@@ -37,9 +36,6 @@ def has_unbounded_response_liability(error: BaseException) -> bool:
 class ProviderTruncatedResponseError(ProviderResponseError):
     """A length-terminated tool response ended inside JSON, with no HTTP retry authority.
 
-    An explicitly uncapped evaluation may retain this invalid attempt and start a new bounded
-    rollout generation. The same request must not be resent by the provider client.
-
     Attributes:
         response_body: Successful decoded HTTP body retained by the owning client boundary,
             or None when no HTTP body has been attached. It never appears in the error message.
@@ -52,12 +48,29 @@ class ProviderTruncatedResponseError(ProviderResponseError):
 
 
 class ProviderRetryableResponseError(ProviderResponseError):
-    """A completed response decoded to no usable output and merits one bounded re-dispatch.
+    """A completed response decoded to no usable output, with its termination signal.
 
-    Reasoning models can consume an entire output budget on hidden reasoning and return
-    neither visible text nor a tool call. The response is well formed on the wire, so the
-    request is safe to dispatch again under the client's bounded retry policy.
+    An empty response without a known length stop may receive a bounded retry. A response
+    that spent its output allowance is terminal and must not buy another model draw.
+
+    Attributes:
+        hit_length_limit: Whether the provider reported output-allowance exhaustion rather
+            than choosing to say nothing.
+        response_body: Successful decoded HTTP body retained for a known length stop, or
+            None when none was attached. It never appears in the error message or repr.
     """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        hit_length_limit: bool = False,
+        response_body: JsonObject | None = None,
+    ) -> None:
+        """Keep the sanitized failure, length signal and optional returned wire evidence."""
+        super().__init__(message)
+        self.hit_length_limit = hit_length_limit
+        self.response_body = response_body
 
 
 class ProviderRefusalSignal(StrEnum):
@@ -97,7 +110,8 @@ class ProviderCapabilityError(ValueError):
             detail: Optional caller-safe sentence completing the public
                 message, such as which provider a media handle names.
         """
-        super().__init__(f"provider deployment does not support {capability}")
+        message = f"provider deployment does not support {capability}"
+        super().__init__(message if detail is None else f"{message}: {detail}")
         self.capability = capability
         self.detail = detail
 

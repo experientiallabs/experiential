@@ -14,9 +14,9 @@ import hashlib
 import hmac
 import json
 import secrets
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -37,7 +37,11 @@ from exp.runtime.gateway.contracts import (
     OpaqueReasoningContentBlock,
     SealedReasoningContentBlock,
 )
-from exp.runtime.models.providers.base import GatewayWireProfile
+
+if TYPE_CHECKING:
+    # Annotation only. Importing the provider package at runtime loads the provider
+    # registry, which imports the OpenAI request decoder, which imports this module.
+    from exp.runtime.models.providers.base import GatewayWireProfile
 
 MAXIMUM_REASONING_CONTENT_BYTES = 8 * 1024 * 1024
 """Maximum decrypted provider reasoning retained for one tool continuation."""
@@ -54,12 +58,20 @@ _EXACT_INTEGER_LIMIT = 2**53
 
 @dataclass(frozen=True)
 class ReasoningCarrierScheme:
-    """Per-provider carrier identity: a public prefix plus two DISTINCT domain
+    """Provider-specific identifiers for sealed reasoning history.
+
+    Per-provider carrier identity: a public prefix plus two DISTINCT domain
     separators for the AEAD key and credential fingerprint.
 
     Two providers must NEVER share a key-derivation or credential-identity
     domain: the domain separation is what makes a carrier sealed under one
     provider's credential unable to authenticate on another provider's route.
+
+    Attributes:
+        prefix: Public prefix that identifies the carrier encoding.
+        key_derivation_domain: Domain separator used to derive the sealing key.
+        credential_identity_domain: Domain separator for the credential identity hash.
+        route_sha256_field: Claim field identifying the authorized route.
     """
 
     prefix: str
@@ -110,8 +122,7 @@ def scheme_for_carrier(value: str) -> ReasoningCarrierScheme | None:
 
 
 def scheme_for_profile(profile: GatewayWireProfile) -> ReasoningCarrierScheme | None:
-    """Return the carrier scheme a rung authorizes, or None if it is not a
-    reasoning-carrier rung.
+    """Return the carrier scheme a rung authorizes, or None if it is not a reasoning-carrier rung.
 
     At most one per-provider route gate is set on a rung, so this selects the
     exact scheme whose key domain and prefix the rung's carriers use — a Hunyuan
@@ -125,7 +136,40 @@ def scheme_for_profile(profile: GatewayWireProfile) -> ReasoningCarrierScheme | 
 
 
 class ReasoningCarrierClaims(ContractModel):
-    """Authenticated plaintext held only while issuing or validating a carrier."""
+    """Authenticated plaintext held only while issuing or validating a carrier.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 3.
+        organization_id: Organization owning the resource. Minimum length 1, maximum length 256.
+        identity_id: Identity granted access to the gateway. Minimum length 1, maximum length 256.
+        virtual_key_id: Virtual key authorizing the request. Minimum length 1, maximum length 256.
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            256.
+        exact_model_id: Exact model identity shared by equivalent deployments. Minimum length 1,
+            maximum length 256.
+        pool_id: Identifier of the exact-model pool. Minimum length 1, maximum length 256.
+        deployment_id: Identifier of a concrete serving deployment. Minimum length 1, maximum
+            length 256.
+        source_alias: Catalog alias from which this deployment was derived. Minimum length 1,
+            maximum length 256.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        provider_model: Model name sent to the upstream endpoint. Minimum length 1, maximum length
+            2048.
+        model_revision: Revision of the model that issued the reasoning. Maximum length 256.
+        connection_id: Stable identifier of the provider connection. Minimum length 1, maximum
+            length 256.
+        connection_authority_sha256: Digest of the connection authority used at issue time.
+        credential_identity_sha256: Digest binding replay to the issuing credential.
+        reasoning_route_sha256: Digest of the reasoning-compatible route.
+        issuing_request_id: Request under which the carrier was issued. Minimum length 1, maximum
+            length 256.
+        issuing_route_depth: Route position of the issuing deployment. At least 0.
+        issuing_history_sha256: Digest of the history preceding the issuing turn.
+        issuing_turn_sha256: Digest of the turn containing the carrier.
+        tool_call_ids: Ordered call identifiers bound to this turn. Minimum length 1.
+        content: Reasoning text sealed for the authorized issuer. Minimum length 1.
+    """
 
     schema_version: Literal[3] = 3
     organization_id: str = Field(min_length=1, max_length=256)
@@ -153,7 +197,27 @@ class ReasoningCarrierClaims(ContractModel):
 
 @dataclass(frozen=True)
 class ReasoningCarrierAuthority:
-    """Exact route authority and ephemeral AEAD key for one Fireworks rung."""
+    """Exact route authority and ephemeral AEAD key for one Fireworks rung.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        virtual_key_id: Virtual key authorizing the request.
+        alias: Public name used to select the configured model.
+        exact_model_id: Exact model identity shared by equivalent deployments.
+        pool_id: Identifier of the exact-model pool.
+        deployment_id: Identifier of a concrete serving deployment.
+        source_alias: Catalog alias from which this deployment was derived.
+        provider: Provider identifier selecting the protocol and credentials.
+        provider_model: Model name sent to the upstream endpoint.
+        model_revision: Revision of the model that issued the reasoning.
+        connection_id: Stable identifier of the provider connection.
+        connection_authority_sha256: Digest of the connection authority used at issue time.
+        credential_identity_sha256: Digest binding replay to the issuing credential.
+        reasoning_route_sha256: Digest of the reasoning-compatible route.
+        aead_key: Key for authenticated encryption of the carrier.
+        scheme: Encoding and cryptographic domain of the issuer. Defaults to FIREWORKS_SCHEME.
+    """
 
     organization_id: str
     identity_id: str
@@ -331,9 +395,15 @@ def unseal_reasoning_content(
     assistant_content: str | None,
     tool_calls: tuple[ToolCall, ...],
     history_prefix: tuple[GatewayMessage, ...] = (),
+    history_sha256: Callable[[], Sha256] | None = None,
     scheme: ReasoningCarrierScheme = FIREWORKS_SCHEME,
 ) -> tuple[OpaqueReasoningContentBlock, ReasoningCarrierClaims]:
-    """Authenticate and decrypt one carrier against current exact authority."""
+    """Authenticate and decrypt one carrier against current exact authority.
+
+    The conversation prefix is bound either as ``history_prefix`` (hashed
+    here) or as ``history_sha256``, its digest computed on demand by the
+    caller (a :class:`ReasoningHistoryDigest` over the request's messages).
+    """
     tool_call_ids = _require_tool_calls(tool_calls)
     parsed = parse_reasoning_content_carrier(block.carrier, scheme=scheme)
     if (
@@ -383,6 +453,7 @@ def unseal_reasoning_content(
             history_prefix
             and claims.issuing_history_sha256 != reasoning_history_sha256(history_prefix)
         )
+        or (history_sha256 is not None and claims.issuing_history_sha256 != history_sha256())
     ):
         raise ReasoningCarrierTurnChangedError(
             "reasoning carrier tool-call identity or conversation prefix changed"
@@ -411,15 +482,91 @@ def reasoning_history_sha256(messages: tuple[GatewayMessage, ...]) -> Sha256:
     the same history: a client that echoes the empty string the gateway streamed for a
     tool-only turn continues the same conversation as one that echoes null.
     """
-    payload: list[dict[str, object]] = []
-    for message in messages:
-        item = message.model_dump(mode="json")
-        item["content"] = _normalized_content(message.content)
-        item["provider_reasoning"] = [
-            block.model_dump(mode="json") for block in message.provider_reasoning
-        ]
-        payload.append(item)
-    return sha256_json(payload)
+    return sha256_json([_history_item(message) for message in messages])
+
+
+def _history_item(message: GatewayMessage) -> dict[str, object]:
+    """Build the normalized history representation bound to the reasoning carrier."""
+    item = message.model_dump(mode="json")
+    item["content"] = _normalized_content(message.content)
+    item["provider_reasoning"] = [
+        block.model_dump(mode="json") for block in message.provider_reasoning
+    ]
+    return item
+
+
+class ReasoningHistoryDigest:
+    """:func:`reasoning_history_sha256` of growing prefixes of one message list.
+
+    Verifying every carrier of an agent's tool loop hashed the WHOLE prefix
+    before each one, so a request with k carriers dumped and hashed the
+    conversation k times (12% of a production gateway's GIL, 2026-12-13).
+    Canonical JSON of a list is ``[`` + the items joined by ``,`` + ``]``, so
+    each message is dumped once into a running hash and a prefix's digest is a
+    copy of that hash closed with ``]``: byte-identical to hashing the prefix
+    whole. ``messages`` is read live, so a message replaced before its prefix
+    is consumed is hashed as replaced, exactly as a fresh tuple would be.
+    """
+
+    def __init__(self, messages: list[GatewayMessage]) -> None:
+        """Bind the live message list; nothing is hashed until a prefix is asked for."""
+        self._messages = messages
+        self._hasher = hashlib.sha256(b"[", usedforsecurity=False)
+        self._count = 0
+        # The exact objects hashed so far (``messages`` is live, so a later
+        # replacement must not be mistaken for what the hash covers).
+        self._hashed: list[GatewayMessage] = []
+
+    def of_prefix(self, end: int) -> Sha256:
+        """The digest of ``messages[:end]``; prefixes must be asked for in increasing order."""
+        if end < self._count:
+            raise ValueError("reasoning history prefixes must be digested in order")
+        for message in self._messages[self._count : end]:
+            if self._count:
+                self._hasher.update(b",")
+            self._hasher.update(canonical_json_bytes(_history_item(message)))
+            self._hashed.append(message)
+            self._count += 1
+        closed = self._hasher.copy()
+        closed.update(b"]")
+        return closed.hexdigest()
+
+    def prefix(self) -> ReasoningHistoryPrefix:
+        """The running hash so far, bound to the message objects it consumed."""
+        return ReasoningHistoryPrefix(self._hasher.copy(), tuple(self._hashed))
+
+
+class ReasoningHistoryPrefix:
+    """An open running hash of one conversation prefix, resumable over a longer list.
+
+    Sealing a winning turn binds the WHOLE request conversation, which
+    admission's carrier verification already hashed up to its newest carrier.
+    The prefix keeps that open hash and the very message objects it consumed;
+    :meth:`digest_of` continues from it only when a list starts with those
+    same objects (identity, so frozen messages hash to the same bytes), and
+    otherwise hashes the list whole. Either way the digest is exactly
+    :func:`reasoning_history_sha256` of the list.
+    """
+
+    def __init__(self, hasher: hashlib._Hash, messages: tuple[GatewayMessage, ...]) -> None:
+        """Keep a private copy of an open ``[``-prefixed hash and the messages it covers."""
+        self._hasher = hasher
+        self._messages = messages
+
+    def digest_of(self, messages: tuple[GatewayMessage, ...]) -> Sha256:
+        """Return :func:`reasoning_history_sha256` of ``messages``, resuming when it can."""
+        covered = self._messages
+        if len(messages) < len(covered) or any(
+            held is not message for held, message in zip(covered, messages, strict=False)
+        ):
+            return reasoning_history_sha256(messages)
+        hasher = self._hasher.copy()
+        for index in range(len(covered), len(messages)):
+            if index:
+                hasher.update(b",")
+            hasher.update(canonical_json_bytes(_history_item(messages[index])))
+        hasher.update(b"]")
+        return hasher.hexdigest()
 
 
 def parse_reasoning_carrier_tool_calls(value: object) -> tuple[ToolCall, ...]:

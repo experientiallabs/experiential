@@ -13,7 +13,14 @@ class ModelCapabilityError(ValueError):
 
 @dataclass(frozen=True)
 class CapabilityRequirement:
-    """Provider behavior a caller must prove before sending a paid request."""
+    """Provider behavior a caller must prove before sending a paid request.
+
+    Attributes:
+        requires_tools: Whether this operation needs tool calls. Defaults to False.
+        requires_embeddings: Whether this operation needs embedding support. Defaults to False.
+        minimum_context_window_tokens: Smallest context window that can fit the request.
+        minimum_output_tokens: Minimum output capacity needed to complete the request.
+    """
 
     requires_tools: bool = False
     requires_embeddings: bool = False
@@ -21,6 +28,7 @@ class CapabilityRequirement:
     minimum_output_tokens: int | None = None
 
     def __post_init__(self) -> None:
+        """Reject nonpositive capacity requirements."""
         if (
             self.minimum_context_window_tokens is not None
             and self.minimum_context_window_tokens < 1

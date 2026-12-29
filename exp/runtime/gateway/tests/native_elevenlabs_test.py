@@ -63,7 +63,17 @@ _WAV_HEADER_BYTES = 44
 
 @dataclass
 class _Record:
-    """What the gateway sent the mock ElevenLabs API for one call."""
+    """What the gateway sent the mock ElevenLabs API for one call.
+
+    Attributes:
+        route: Provider route selected for the request.
+        path: Request path captured by the server.
+        query: Query parameters captured by the server.
+        api_key: Secret supplied for authentication, never for display.
+        body: Request or response payload in the selected wire format. Empty by default.
+        fields: Multipart form fields received by the stub. Empty by default.
+        audio_bytes: Length of the uploaded audio in bytes. Defaults to 0.
+    """
 
     route: str
     path: str

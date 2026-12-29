@@ -54,6 +54,11 @@ class VendorModelIdentity:
         provider: Declared provider or system name.
         model_id: Declared request or response model identifier.
         revision: Declared model revision, when the export carries one.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials.
+        model_id: Model identifier reported or configured for this provider.
+        revision: Provider revision recorded for this model, if available.
     """
 
     provider: str
@@ -69,6 +74,11 @@ class VendorTokenUsage:
         input_tokens: Declared prompt token count.
         output_tokens: Declared completion token count.
         cached_input_tokens: Declared cached prompt token count, when present.
+
+    Attributes:
+        input_tokens: Input token count reported by the provider.
+        output_tokens: Generated token count reported by the provider.
+        cached_input_tokens: Input tokens served from cache.
     """
 
     input_tokens: int
@@ -84,6 +94,11 @@ class VendorToolCall:
         name: Declared tool name.
         arguments: Declared arguments as durable text or compact JSON.
         call_id: Explicit vendor call identity used for exact result pairing.
+
+    Attributes:
+        name: Tool name as declared on the request.
+        arguments: Argument text as supplied by the exporting system.
+        call_id: Identifier linking the invocation to its result.
     """
 
     name: str
@@ -105,6 +120,10 @@ class VendorObservation:
         source_parent_span_id: Vendor parent span key, when the export declares one.
         request_text: User-visible request text carried by this record.
         input_messages: Declared input messages retained as canonical GenAI evidence.
+        input_history_prefix: Input declared as this many leading messages of the trace's shared
+            ``message_history`` instead of inline; exclusive with ``input_messages``.
+        message_history: The trace's shared conversation history. At most one observation of a
+            trace declares it, so the history is held and serialized once, not per step.
         completion_text: Assistant-visible output text for a model or agent record.
         tool_calls: Tool calls requested by a model record.
         tool_name: Executed tool name for a tool-result record.
@@ -118,6 +137,32 @@ class VendorObservation:
             such as a declared model name that carries no provider evidence.
         extensions: Approved EXP extension attributes read from the source record.
         synthetic_time: Whether timestamps are EXP-assigned because the export carries none.
+
+    Attributes:
+        source_trace_id: Original trace identifier before normalization.
+        source_span_id: Original span identifier before normalization.
+        ordinal: Position in source order used to resolve ties.
+        started_at: Start time recorded for this observation.
+        ended_at: Completion time when available.
+        kind: Discriminator selecting the payload variant.
+        source_parent_span_id: Original parent span identifier, when present.
+        request_text: User-visible prompt captured for this observation.
+        input_messages: Structured request messages supplied by the source.
+        input_history_prefix: Length of the already observed message prefix.
+        message_history: Conversation history associated with the observation. Empty by default.
+        completion_text: Assistant text returned by the provider.
+        tool_calls: Tool invocations in assistant order. Empty by default.
+        tool_name: Name of the invoked tool.
+        tool_arguments: Serialized input supplied to the tool.
+        tool_message: Result text associated with the tool invocation.
+        tool_call_id: Identifier joining a tool call to its result.
+        model: Provider and model identity reported by the source.
+        usage: Token usage reported for the operation.
+        failure_message: Diagnostic recorded for an unsuccessful operation.
+        declared_attributes: Source attributes retained under the declared mapping. Empty by
+            default.
+        extensions: Additional source metadata carried into normalization. Empty by default.
+        synthetic_time: Whether ordering required a synthesized timestamp. Defaults to False.
     """
 
     source_trace_id: str
@@ -129,6 +174,8 @@ class VendorObservation:
     source_parent_span_id: str | None = None
     request_text: str | None = None
     input_messages: JsonValue | None = None
+    input_history_prefix: int | None = None
+    message_history: tuple[JsonObject, ...] = ()
     completion_text: str | None = None
     tool_calls: tuple[VendorToolCall, ...] = ()
     tool_name: str | None = None
@@ -141,6 +188,13 @@ class VendorObservation:
     declared_attributes: JsonObject = field(default_factory=dict)
     extensions: JsonObject = field(default_factory=dict)
     synthetic_time: bool = False
+
+    def __post_init__(self) -> None:
+        """Reject an input declared both inline and as a history prefix."""
+        if self.input_messages is not None and self.input_history_prefix is not None:
+            raise VendorTraceFormatError(
+                "an observation declares its input inline or as a history prefix, not both"
+            )
 
 
 def declared_tool_calls(output: JsonValue | None) -> tuple[VendorToolCall, ...]:

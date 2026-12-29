@@ -60,7 +60,14 @@ class GuardrailSetupMode(StrEnum):
 
 @dataclass(frozen=True)
 class GuardrailInspection:
-    """Content-free view of the selected identity's current guardrail file."""
+    """Content-free view of the selected identity's current guardrail file.
+
+    Attributes:
+        mode: Current guardrail setup mode.
+        display: Human-readable summary shown during setup.
+        classifier_url: Endpoint for remote classification, when configured.
+        bearer_env: Environment variable supplying the classifier bearer token.
+    """
 
     mode: GuardrailSetupMode
     display: str
@@ -70,7 +77,17 @@ class GuardrailInspection:
 
 @dataclass(frozen=True)
 class GuardrailSetupPlan:
-    """One explicit mutation of the selected identity's setup-owned policy."""
+    """One explicit mutation of the selected identity's setup-owned policy.
+
+    Attributes:
+        action: Operation requested by the selection.
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        classifier_url: Endpoint for remote classification, when configured. Empty by default.
+        bearer_env: Environment variable supplying the classifier bearer token.
+        replace_custom: Whether the operator authorized replacing custom settings. Defaults to
+            False.
+    """
 
     action: Literal["off", "standard"]
     organization_id: str
@@ -82,7 +99,12 @@ class GuardrailSetupPlan:
 
 @dataclass(frozen=True)
 class GuardrailSetupSelection:
-    """Operator choice collected by the defaults screen."""
+    """Operator choice collected by the defaults screen.
+
+    Attributes:
+        plan: Validated changes to apply after confirmation.
+        display: Human-readable summary shown during setup.
+    """
 
     plan: GuardrailSetupPlan | None
     display: str

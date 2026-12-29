@@ -90,7 +90,12 @@ _ANSWER: JsonObject = {
 
 @dataclass
 class _Upstream:
-    """A served fake Gemini endpoint and the request bodies it received."""
+    """A served fake Gemini endpoint and the request bodies it received.
+
+    Attributes:
+        bodies: Upstream request bodies in arrival order.
+        server: Local HTTP server used by the fixture.
+    """
 
     bodies: list[JsonObject]
     server: ThreadingHTTPServer

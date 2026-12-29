@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from exp.runtime.gateway.contracts import StructuredTextFormat
+from exp.runtime.openai_protocol.chat_wire import _ChatResponseFormat
 from exp.runtime.openai_protocol.errors import invalid_field
-from exp.runtime.openai_protocol.wire_models import _ChatResponseFormat, _ResponseText
+from exp.runtime.openai_protocol.responses_wire import _ResponseText
 
 
 def chat_json_object_output(value: _ChatResponseFormat | None) -> bool:

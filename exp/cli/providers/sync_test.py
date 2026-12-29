@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from exp.cli.providers.declaration import eligible_for_role
 from exp.cli.providers.experiential_cloud import hosted_connection
 from exp.cli.providers.model_picker import configured_models
 from exp.cli.providers.sync import sync_account_models
@@ -16,13 +15,12 @@ from exp.common.models import (
     ModelCapabilities,
     ModelCatalog,
     ModelRecord,
-    SetupRole,
     load_model_catalog,
-    serves_role,
     write_model_catalog,
 )
 from exp.runtime.models.providers import HttpProviderModelLister
-from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 @pytest.mark.parametrize("structured_output", [False, True])
@@ -91,13 +89,13 @@ def test_login_refreshes_unknown_models_from_the_cloud_catalog_without_new_alias
     saved = load_model_catalog(tmp_path / "models.toml")
     capabilities = saved.models["my-model"].capabilities
     assert capabilities is not None
-    assert serves_role(capabilities, SetupRole.JUDGE) is structured_output
+    assert capabilities.supports_structured_output is structured_output
     assert saved.models["my-model"].discovery is not None
     assert saved.models["my-model"].discovery.supports_structured_output is structured_output
     available = configured_models(
         saved.models, connection_providers={connection.name: connection.provider}
     )
-    assert eligible_for_role(available[0], SetupRole.JUDGE) is structured_output
+    assert available[0].capabilities == capabilities
     assert capabilities.input_cost_per_million_tokens_usd == 0.2
     assert capabilities.output_cost_per_million_tokens_usd == 1.2
     assert saved.models["my-model"].supported_reasoning_efforts == ("low", "high", "max")

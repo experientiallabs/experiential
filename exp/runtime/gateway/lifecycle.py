@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 import logging
-import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import cast
-
-from filelock import FileLock, Timeout
 
 from exp.common.config import ARTIFACT_DIR
 from exp.common.core.artifacts import sha256_json
+from exp.common.core.locks import CoordinationLock, Timeout
 from exp.common.models import (
     SNAPSHOT_SCHEMA_VERSION,
     CatalogSnapshotUnitError,
@@ -26,18 +23,25 @@ from exp.common.models import (
     read_model_catalog_document,
     read_normalized_snapshot_document,
 )
+from exp.runtime.gateway.alias_authority import (
+    _AliasAuthorityReloader,
+    _AliasAuthorityState,
+    _project_resolver,
+    _served_triple,
+    _ServedFallback,
+)
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     DirectTarget,
     GatewayApiSurface,
-    GatewayTarget,
     ProjectTarget,
 )
 from exp.runtime.gateway.embeddings_contracts import ServingRequest
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
-from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger
-from exp.runtime.gateway.interfaces import GatewayControlStore, ProjectTargetResolver
+from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger, SyncGroupCommitLedger
+from exp.runtime.gateway.interfaces import GatewayControlStore
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
+from exp.runtime.gateway.ledger_crash_recovery import CrashReconcileFollowUp
 from exp.runtime.gateway.lifecycle_fields import (
     GatewayLifecycleError as GatewayLifecycleError,
 )
@@ -47,11 +51,13 @@ from exp.runtime.gateway.lifecycle_fields import (
 from exp.runtime.gateway.lifecycle_fields import (
     required_revision as _required_revision,
 )
-from exp.runtime.gateway.management import GatewayAliasView, GatewayManagement
+from exp.runtime.gateway.management import GatewayManagement
+from exp.runtime.gateway.management_views import GatewayAliasView
 from exp.runtime.gateway.model_chain_authority import (
     ModelChainAuthorityError,
     refuse_unenforced_model_chains,
 )
+from exp.runtime.gateway.native_components import BatchPlane
 from exp.runtime.gateway.project_activation import (
     ProjectActivationError,
     ProjectActivationRepository,
@@ -61,187 +67,18 @@ from exp.runtime.gateway.routing import (
     CatalogRouteResolver,
     GatewayRoutingError,
     ProjectSelector,
-    RouterProjectTargetResolver,
     SelectionWorkerPool,
     project_selector,
 )
 from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
-from exp.runtime.gateway.video.store import SQLiteVideoJobStore, VideoJobStore
+from exp.runtime.gateway.video.sqlite_store import SQLiteVideoJobStore
+from exp.runtime.gateway.video.store import VideoJobStore
 from exp.runtime.models import ModelConnectionError, RuntimeModelCatalog
 from exp.runtime.models.credentials import MissingModelCredentialError, ModelCredentialError
 from exp.runtime.router.runtime import DecisionSink, RouterRuntimeIntegrityError
 
-_RETIRED_REVISION_RETENTION_SECONDS = 600.0
-
 _logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class _ServedFallback:
-    """A last-good prior revision served in place of a dead active revision.
-
-    When an alias's active revision pins an unservable snapshot, admission
-    re-keys the request to this prior revision so routing, attribution, and
-    prices all follow the revision actually served.
-    """
-
-    alias_revision_id: str
-    catalog_sha256: str
-    target: GatewayTarget
-
-
-@dataclass(frozen=True)
-class _AliasAuthorityState:
-    """One fully validated generation of granted alias serving authority."""
-
-    authorities: frozenset[tuple[str, str, str]]
-    normalized_catalogs: Mapping[tuple[str, str], NormalizedGatewayCatalog]
-    runtime_catalogs: Mapping[tuple[str, str], RuntimeModelCatalog]
-    activations: Mapping[tuple[str, str, str], ProjectSelector]
-    exact_models: Mapping[tuple[str, str, str, str], str]
-    listing_pools: Mapping[tuple[str, str, str], str]
-    proof: ExecutionSnapshot
-    unavailable_aliases: tuple[tuple[str, str], ...] = ()
-    # (alias, dead active revision_id) -> the last-good prior revision serving it. Keyed by
-    # alias too, so a shared revision id never routes one alias's request to another alias's
-    # fallback target. Empty unless an alias's active pinned snapshot was unservable at load.
-    fallback_revisions: Mapping[tuple[str, str], _ServedFallback] = field(default_factory=dict)
-
-
-class _AliasAuthorityReloader:
-    """Swap fully validated authority generations while retaining in-flight revisions.
-
-    A candidate generation is loaded and digest-verified completely before it is
-    published, so requests never observe a half-loaded catalog. Revisions retired
-    by a swap stay resolvable for a bounded retention window so requests that
-    authorized against them finish on the revision they started with.
-    """
-
-    def __init__(
-        self,
-        *,
-        loader: Callable[[], _AliasAuthorityState],
-        state: _AliasAuthorityState,
-        routes: CatalogRouteResolver,
-        selection_workers: SelectionWorkerPool,
-        retention_seconds: float = _RETIRED_REVISION_RETENTION_SECONDS,
-        monotonic: Callable[[], float] = time.monotonic,
-    ) -> None:
-        """Bind the validated startup generation and its reload seam.
-
-        Args:
-            loader: Builds one complete candidate generation from current authority.
-            state: Fully validated startup generation.
-            routes: Shared route resolver whose catalog index this reloader swaps.
-            selection_workers: Process-wide selection lane reused by every generation.
-            retention_seconds: How long retired revisions stay resolvable.
-            monotonic: Monotonic clock used for retirement bookkeeping.
-        """
-        self._loader = loader
-        self._routes = routes
-        self._selection_workers = selection_workers
-        self._retention_seconds = retention_seconds
-        self._monotonic = monotonic
-        self._lock = threading.Lock()
-        self._retired: dict[tuple[str, str], float] = {}
-        self._state = state
-
-    @property
-    def state(self) -> _AliasAuthorityState:
-        """Return the current immutable authority generation."""
-        return self._state
-
-    def refresh_if_drifted(self, authority: tuple[str, str, str]) -> _AliasAuthorityState:
-        """Reload authority once when one authorized revision is not currently served.
-
-        Args:
-            authority: Alias, revision, and catalog digest triple from SQLite authority.
-
-        Returns:
-            The current generation after at most one reload attempt.
-
-        Raises:
-            GatewayRoutingError: The changed authority cannot form a valid generation;
-                the previous generation keeps serving unchanged.
-        """
-        with self._lock:
-            state = self._state
-            if authority in state.authorities:
-                return state
-            try:
-                loaded = self._loader()
-            except Exception as exc:  # noqa: BLE001 - any load failure keeps the previous generation.
-                _logger.warning("gateway alias authority reload failed: %s", exc)
-                raise GatewayRoutingError(
-                    "alias authority changed but the new revision failed to load; "
-                    "previously ready revisions keep serving; "
-                    f"fix the alias configuration and retry: {exc}"
-                ) from exc
-            self._swap(state, loaded)
-            return self._state
-
-    def _swap(self, previous: _AliasAuthorityState, loaded: _AliasAuthorityState) -> None:
-        """Publish one validated generation while retaining recent retired revisions."""
-        now = self._monotonic()
-        for key in previous.normalized_catalogs:
-            if key not in loaded.normalized_catalogs:
-                self._retired.setdefault(key, now)
-        for key in tuple(self._retired):
-            if key in loaded.normalized_catalogs:
-                del self._retired[key]
-        self._retired = {
-            key: retired_at
-            for key, retired_at in self._retired.items()
-            if now - retired_at <= self._retention_seconds
-        }
-        retained = tuple(key for key in self._retired if key in previous.normalized_catalogs)
-        normalized = {
-            **{key: previous.normalized_catalogs[key] for key in retained},
-            **dict(loaded.normalized_catalogs),
-        }
-        runtime = {
-            **{key: previous.runtime_catalogs[key] for key in retained},
-            **dict(loaded.runtime_catalogs),
-        }
-        digests = {digest for _revision, digest in normalized}
-        exact_models = {
-            key: value
-            for key, value in {**dict(previous.exact_models), **dict(loaded.exact_models)}.items()
-            if key[2] in digests
-        }
-        active_projects = {(key[0], key[1], key[2]) for key in exact_models}
-        activations = {
-            key: value
-            for key, value in {**dict(previous.activations), **dict(loaded.activations)}.items()
-            if key in active_projects
-        }
-        listing_pools = {
-            key: value
-            for key, value in {
-                **dict(previous.listing_pools),
-                **dict(loaded.listing_pools),
-            }.items()
-            if (key[1], key[2]) in normalized
-        }
-        merged = _AliasAuthorityState(
-            authorities=loaded.authorities,
-            normalized_catalogs=normalized,
-            runtime_catalogs=runtime,
-            activations=activations,
-            exact_models=exact_models,
-            listing_pools=listing_pools,
-            proof=loaded.proof,
-            unavailable_aliases=loaded.unavailable_aliases,
-            fallback_revisions=loaded.fallback_revisions,
-        )
-        self._routes.swap_catalogs(
-            normalized,
-            project_resolver=_project_resolver(
-                activations, exact_models, selection_workers=self._selection_workers
-            ),
-            listing_pools=listing_pools,
-        )
-        self._state = merged
+_CRASH_CLEANUP_GRACE = timedelta(seconds=5)
 
 
 def _revision_served(
@@ -263,25 +100,6 @@ def _revision_served(
     """
     key = (authorization.alias_revision_id, authorization.catalog_sha256)
     return key in state.normalized_catalogs and key in state.runtime_catalogs
-
-
-def _served_triple(
-    state: _AliasAuthorityState,
-    triple: tuple[str, str, str],
-) -> tuple[str, str, str] | None:
-    """Return the served authority triple for one granted active triple, or None.
-
-    The granted triple names the alias's active revision. When that revision is
-    served it is returned verbatim; when it pins an unservable snapshot its
-    last-good fallback triple is returned; otherwise ``None``.
-    """
-    if triple in state.authorities:
-        return triple
-    alias, active_revision_id, _digest = triple
-    fallback = state.fallback_revisions.get((alias, active_revision_id))
-    if fallback is None:
-        return None
-    return (alias, fallback.alias_revision_id, fallback.catalog_sha256)
 
 
 def _serve_or_fallback(
@@ -318,7 +136,12 @@ def _serve_or_fallback(
 
 @dataclass(frozen=True)
 class _ReadyControlStore:
-    """Filter public authority through the current hot-reloadable ready generation."""
+    """Filter public authority through the current hot-reloadable ready generation.
+
+    Attributes:
+        store: Persistence interface for gateway authority.
+        reloader: Owner of catalog refreshes.
+    """
 
     store: SQLiteGatewayStore
     reloader: _AliasAuthorityReloader
@@ -414,7 +237,7 @@ def gateway_instance_lock(root: Path, *, port: int) -> Iterator[None]:
     """
     state_dir = root / "gateway"
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock = FileLock(state_dir / "run.lock", timeout=0, mode=0o600)
+    lock = CoordinationLock(state_dir / "run.lock", timeout=0, mode=0o600)
     try:
         lock.acquire()
     except Timeout:
@@ -434,20 +257,35 @@ class LocalGatewayComponents:
     The native engine's control-plane bridge uses these directly for
     admission and settlement over shared SQLite state and hot-reloadable
     authority generations.
+
+    Attributes:
+        manager: Local management service for this gateway.
+        store: Persistence interface for gateway authority.
+        ledger: Accounting interface for provider attempts.
+        write_ledger: Synchronous writer owning the local group-commit thread.
+        routes: Resolver for authorized serving targets.
+        reloader: Owner of catalog refreshes.
+        selection_workers: Worker pool for bounded model selection.
+        reconciled_expired_requests: Expired requests reconciled during startup.
+        reconciled_unknown_attempts: Attempts recovered with an unknown outcome.
+        batches: Batch processing service when enabled.
+        video_jobs: Video generation service when configured.
+        crash_follow_up: Worker that follows up on outstanding crash recovery.
     """
 
     manager: GatewayManagement
     store: GatewayControlStore
     ledger: SQLiteAttemptLedger
-    write_ledger: GroupCommitAttemptLedger
+    write_ledger: SyncGroupCommitLedger
     routes: CatalogRouteResolver
     reloader: _AliasAuthorityReloader
     selection_workers: SelectionWorkerPool
     reconciled_expired_requests: int
     reconciled_unknown_attempts: int
-    # Hosted compositions supply a BatchControlPlane (/v1/batches); the local launch has none.
-    batches: object | None = None
+    batches: BatchPlane | None = None
     video_jobs: VideoJobStore | None = None  # /v1/videos jobs, in the gateway database
+    # One deferred reconcile of rows open at startup; the owner closes it at shutdown.
+    crash_follow_up: CrashReconcileFollowUp | None = None
 
     @property
     def runtime_catalogs(self) -> Mapping[tuple[str, str], RuntimeModelCatalog]:
@@ -458,10 +296,10 @@ class LocalGatewayComponents:
     def accounting_healthy(self) -> bool:
         """Return whether the shared group-commit writer can still land writes.
 
-        The native bridge's readiness callback reads this composition health
-        surface; per-settlement losses latch in the bridge's own registry.
+        The native bridge's readiness callback reads this writer-wide surface;
+        per-settlement losses fence only their organization in the registry.
         """
-        return not self.write_ledger.closed
+        return self.write_ledger.writable()
 
     @property
     def readiness(self) -> tuple[ExecutionSnapshot, ...]:
@@ -486,6 +324,7 @@ def load_gateway_components(
     project_repository: ProjectActivationRepository | None = None,
     decision_sink: DecisionSink | None = None,
     only_aliases: frozenset[str] | None = None,
+    exclusive_owner: bool = False,
 ) -> LocalGatewayComponents:
     """Load granted active aliases into engine-neutral gateway components.
 
@@ -495,6 +334,9 @@ def load_gateway_components(
         project_repository: Repository for verified immutable project activations.
         decision_sink: Optional aggregate-safe recorder for served project selections.
         only_aliases: Optional exact public aliases to expose.
+        exclusive_owner: Whether the caller holds ``gateway_instance_lock`` for
+            ``root``. Only an exclusive owner schedules the crash follow-up pass:
+            without the lock another live gateway may own the open rows.
 
     Returns:
         Hot-reloadable authority, ledger, routes, and startup proof.
@@ -510,8 +352,8 @@ def load_gateway_components(
         serving_snapshot_max_bytes=manager.serving_snapshot_max_bytes,
         classification_memo=manager.classification_memo,
     )
-    write_ledger = GroupCommitAttemptLedger(ledger)
-    expired, unknown = ledger.reconcile_crashed_requests(cleanup_grace=timedelta(seconds=5))
+    write_ledger = SyncGroupCommitLedger(GroupCommitAttemptLedger(ledger))
+    expired, unknown = ledger.reconcile_crashed_requests(cleanup_grace=_CRASH_CLEANUP_GRACE)
 
     def loader() -> _AliasAuthorityState:
         """Build one complete validated generation from current granted authority."""
@@ -538,6 +380,14 @@ def load_gateway_components(
         routes=routes,
         selection_workers=selection_workers,
     )
+    video_jobs = SQLiteVideoJobStore(manager.database_path)
+    # Rows still inside their bound at startup belong to no live process only when
+    # this caller owns the root exclusively; otherwise another gateway may own them.
+    crash_follow_up = (
+        ledger.start_crash_follow_up(cleanup_grace=_CRASH_CLEANUP_GRACE)
+        if exclusive_owner
+        else None
+    )
     return LocalGatewayComponents(
         manager=manager,
         store=_ReadyControlStore(store=store, reloader=reloader),
@@ -548,22 +398,8 @@ def load_gateway_components(
         selection_workers=selection_workers,
         reconciled_expired_requests=expired,
         reconciled_unknown_attempts=unknown,
-        video_jobs=SQLiteVideoJobStore(manager.database_path),
-    )
-
-
-def _project_resolver(
-    activations: Mapping[tuple[str, str, str], ProjectSelector],
-    exact_models: Mapping[tuple[str, str, str, str], str],
-    *,
-    selection_workers: SelectionWorkerPool,
-) -> ProjectTargetResolver | None:
-    """Build one selection-only project bridge on the shared worker lane."""
-    if not activations:
-        return None
-    return cast(
-        ProjectTargetResolver,
-        RouterProjectTargetResolver(activations, exact_models, selection_workers=selection_workers),
+        video_jobs=video_jobs,
+        crash_follow_up=crash_follow_up,
     )
 
 

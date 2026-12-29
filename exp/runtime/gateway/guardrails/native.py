@@ -5,10 +5,19 @@ from __future__ import annotations
 import importlib
 import json
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Never, Protocol, cast
+
+from exp_gateway_native import OptionalInputDecision
 
 from exp.common.core.artifacts import JsonObject
-from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayRequest
+from exp.common.models import BillingSource
+from exp.runtime.gateway.contracts import (
+    AuthorizationSnapshot,
+    DirectTarget,
+    GatewayFailure,
+    GatewayFailureClass,
+    GatewayRequest,
+)
 from exp.runtime.gateway.guardrails.contracts import (
     GuardrailAction,
     GuardrailCompletion,
@@ -17,19 +26,24 @@ from exp.runtime.gateway.guardrails.contracts import (
     OutputGuardrailMode,
 )
 from exp.runtime.gateway.guardrails.session import GuardrailSession, denied_input_failure
-from exp.runtime.gateway.native_accounting_errors import NativeBridgeError
+from exp.runtime.gateway.native_accounting_errors import NativeBridgeError, authority_error
 from exp.runtime.gateway.native_capture import (
     CaptureController,
     PendingCapture,
     begin_capture,
     capture_unavailable_failure,
     discard_capture,
+    finish_rejected_capture,
 )
-from exp.runtime.openai_protocol.errors import OpenAIProtocolError
+from exp.runtime.gateway.native_settlement import optional_text
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError, public_failure_error
 
 if TYPE_CHECKING:
+    from exp.runtime.gateway.guardrails.deterministic import NativeDetector
     from exp.runtime.gateway.guardrails.enforcement import GuardrailEngine
     from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
+    from exp.runtime.gateway.native_components import SyncWriteLedger
+    from exp.runtime.gateway.routing import GatewayRoute
 
 
 def require_capture(
@@ -71,9 +85,9 @@ def validate_guardrail_engine(engine: GuardrailEngine | None) -> None:
     if engine is None:
         return
     native = importlib.import_module("exp_gateway_native")
-    if getattr(native, "GUARDRAIL_CONTRACT_VERSION", None) != 3:
+    if getattr(native, "GUARDRAIL_CONTRACT_VERSION", None) != 7:
         raise ValueError(
-            "guardrails require native GUARDRAIL_CONTRACT_VERSION=3; "
+            "guardrails require native GUARDRAIL_CONTRACT_VERSION=7; "
             "install the coordinated native package"
         )
 
@@ -118,7 +132,7 @@ def require_unguarded_surface(
     policies = () if engine is None else engine.policies_for(authorization)
     if engine is not None:
         engine.record_unsupported_observations(policies)
-    if any(policy.mode == "enforce" for policy in policies):
+    if any(policy.mode == "enforce" and not policy.fail_open for policy in policies):
         raise NativeBridgeError(
             OpenAIProtocolError(
                 status_code=400,
@@ -277,10 +291,159 @@ class _GuardrailPlane(Protocol):
 
     _accounting: NativeAttemptAccounting
     _capture: CaptureController | None
+    _write_ledger: SyncWriteLedger
+    _guardrails: GuardrailEngine | None
+    _guardrail_detectors: dict[str, NativeDetector]
+
+
+def inspect_new_admission(
+    plane: _GuardrailPlane,
+    authorization: AuthorizationSnapshot,
+    request: GatewayRequest,
+    data: JsonObject,
+    deadline: float,
+) -> tuple[GuardrailSession | None, GatewayRequest, bool]:
+    """Freeze policy and choose the input gate before routing or capture admission."""
+    session = open_admission_guardrails(
+        plane._guardrails, authorization, request, data, deadline_monotonic=deadline
+    )
+    if session is not None:
+        session.detectors = plane._guardrail_detectors
+    parallel = isinstance(authorization.target, DirectTarget) and (
+        session is not None and session.can_overlap_input(request)
+    )
+    inspected = inspect_admission_input(
+        plane,
+        session,
+        authorization,
+        request,
+        session_id=optional_text(data.get("capture_session_id")),
+        defer=parallel,
+    )
+    return session, inspected, parallel
+
+
+def inspect_admission_input(
+    plane: _GuardrailPlane,
+    session: GuardrailSession | None,
+    authorization: AuthorizationSnapshot,
+    request: GatewayRequest,
+    *,
+    session_id: str | None,
+    defer: bool,
+    captured_request: GatewayRequest | None = None,
+) -> GatewayRequest:
+    """Inspect admission input and durably finish a consented pre-route rejection."""
+    if session is None:
+        return request
+    try:
+        return session.inspect_input(request, defer=defer)
+    except GuardrailRejected as exc:
+        if plane._capture is None or exc.failure.failure_class is not GatewayFailureClass.GUARDRAIL:
+            raise NativeBridgeError(public_failure_error(exc.failure)) from None
+        try:
+            plane._write_ledger.accept_request(authorization=authorization)
+        except Exception as error:  # noqa: BLE001 - ledger diagnostics stay private.
+            raise authority_error(error) from error
+        reject_admitted_input(
+            plane,
+            authorization,
+            exc.failure,
+            PendingCapture(captured_request or request, session_id),
+        )
+
+
+def reject_admitted_input(
+    plane: _GuardrailPlane,
+    authorization: AuthorizationSnapshot,
+    failure: GatewayFailure,
+    pending: PendingCapture | None,
+    *,
+    web_search_requests: int = 0,
+) -> Never:
+    """Retain eligible input and durably reject without exposing any provider output."""
+    finish_rejected_capture(plane._capture, authorization, failure, pending)
+    plane._accounting.finish_request_quietly(
+        authorization, failure, web_search_requests=web_search_requests
+    )
+    raise NativeBridgeError(public_failure_error(failure)) from None
+
+
+def prepare_admission_capture(
+    plane: _GuardrailPlane,
+    authorization: AuthorizationSnapshot,
+    request: GatewayRequest,
+    session_id: str | None,
+    *,
+    parallel: bool,
+) -> PendingCapture | None:
+    """Register serial capture or hold the same consented input for its parallel decision."""
+    pending = None if plane._capture is None else PendingCapture(request, session_id)
+    if parallel:
+        return pending
+    require_capture(plane._capture, plane._accounting, authorization, pending)
+    return None
+
+
+def prepare_admitted_input(
+    session: GuardrailSession,
+    controller: CaptureController | None,
+    authorization: AuthorizationSnapshot,
+    pending: PendingCapture | None,
+    route: GatewayRoute,
+    subjects: Sequence[GatewayRequest],
+    *,
+    parallel: bool,
+) -> PendingCapture | None:
+    """Prepare one authenticated inspection owner before handing the route to dispatch."""
+    overlap = parallel and all(
+        deployment.billing_source is BillingSource.HOST_MANAGED for deployment in route.deployments
+    )
+    if overlap and _prepare_native_optional_input(
+        session, controller, authorization, pending, route.snapshot.exact_model_id
+    ):
+        pending = None
+    session.prepare_dispatch(subjects, overlap=overlap)
+    return pending
+
+
+def _prepare_native_optional_input(
+    session: GuardrailSession,
+    controller: CaptureController | None,
+    authorization: AuthorizationSnapshot,
+    pending: PendingCapture | None,
+    model_id: str,
+) -> bool:
+    """Bind optional expiry and consented input capture to one native decision capability."""
+    wait_ms = session.optional_input_wait_ms()
+    if wait_ms is None:
+        return False
+    try:
+        prepared = (
+            None
+            if controller is None or pending is None
+            else controller.prepare(
+                authorization, pending.request, model_id, session_id=pending.session_id
+            )
+        )
+        collector = None if prepared is None or controller is None else controller.native
+        session.native_input = OptionalInputDecision(
+            authorization.request_id, wait_ms, collector, prepared
+        )
+    except Exception:  # noqa: BLE001 - required capture preparation remains a sanitized refusal.
+        raise GuardrailRejected(capture_unavailable_failure()) from None
+    return True
 
 
 class NativeGuardrailsMixin:
     """Resolve native operations to one frozen session, independent of policy scope."""
+
+    def guardrail_input_latch(self: _GuardrailPlane, argument: str) -> OptionalInputDecision:
+        """Return the exact admitted request's in-process capability in the admission crossing."""
+        entry = self._accounting.entry(str(json.loads(argument)["request_id"]))
+        if entry is None or entry.guardrails is None or entry.guardrails.native_input is None:
+            raise RuntimeError("native optional input owner is unavailable")
+        return entry.guardrails.native_input
 
     def guardrail_input_status(self: _GuardrailPlane, argument: str) -> str:
         """Poll the shared input session and register capture once before allowing release.
@@ -300,16 +463,22 @@ class NativeGuardrailsMixin:
             NativeBridgeError: A concurrent abandonment's durable terminal write failed;
                 accounting keeps the request for retry and the native gate fails closed.
         """
-        request_id = str(json.loads(argument).get("request_id") or "")
+        payload = json.loads(argument)
+        request_id = str(payload.get("request_id") or "")
         entry = self._accounting.entry(request_id)
         if entry is None or entry.pending_abandon is not None:
             return '{"action":"closed"}'
+        elapsed = payload.get("input_wait_elapsed_seconds")
+        if isinstance(elapsed, (float, int)) and elapsed >= 0 and entry.guardrails is not None:
+            entry.guardrails.begin_input_wait(elapsed_seconds=elapsed)
         decision = (
             {"action": "error", "failure": denied_input_failure().model_dump(mode="json")}
             if entry.guardrails is None
             else entry.guardrails.input_decision()
         )
-        if decision["action"] == "allow":
+        if decision["action"] == "allow" or (
+            decision["action"] == "error" and entry.pending_capture is not None
+        ):
             # Reservation owns this same lock during ledger I/O. Poll without
             # waiting so unrelated dispatch and settlement workers remain available.
             if not entry.execution_lock.acquire(blocking=False):
@@ -319,7 +488,7 @@ class NativeGuardrailsMixin:
                 if self._accounting.entry(request_id) is not entry or entry.pending_abandon:
                     return '{"action":"closed"}'
                 session = entry.guardrails
-                assert session is not None  # Only the same session's approval reaches capture.
+                assert session is not None  # Only the admitted session decides retention timing.
                 decision = session.input_decision()
                 pending = entry.pending_capture
                 if decision["action"] == "allow" and pending is not None:
@@ -334,6 +503,15 @@ class NativeGuardrailsMixin:
                         session.cancel(capture_unavailable_failure())
                     entry.pending_capture = None
                     decision = session.input_decision()
+                elif decision["action"] == "error" and pending is not None:
+                    finish_rejected_capture(
+                        self._capture,
+                        entry.authorization,
+                        GatewayFailure.model_validate(decision["failure"]),
+                        pending,
+                        entry.route.snapshot.exact_model_id,
+                    )
+                    entry.pending_capture = None
             finally:
                 entry.execution_lock.release()
                 try:

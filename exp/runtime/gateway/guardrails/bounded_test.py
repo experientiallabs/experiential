@@ -18,9 +18,11 @@ from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, Gat
 from exp.runtime.gateway.guardrails.bounded import (
     BoundedInspect,
     ClassifierTimeoutError,
+    _IsolationPool,
     _IsolationWorker,
     _NativeCallbackRunner,
     run_on_native_loop,
+    start_on_native_loop,
 )
 from exp.runtime.gateway.guardrails.classifiers import ClassifierRegistry, ScriptedClassifier
 from exp.runtime.gateway.guardrails.client import DirectClassifierClient
@@ -988,6 +990,17 @@ def test_native_callback_returns_when_inspect_blocks_before_first_await() -> Non
         _wait_sync(lambda: bound.detached_inspect_count() == 0)
 
 
+@pytest.fixture
+def _ready_observation_scheduler() -> None:
+    """Warm the shared native loop: observation admission on a cold one is a refusal.
+
+    Cold admission has its own coverage (observation_test.py). Without this, the
+    observing tests below passed only when an earlier test in the run had already
+    started the process-wide loop, and failed alone or under a different xdist split.
+    """
+    start_on_native_loop(asyncio.sleep(0)).result(timeout=2)
+
+
 class _ShutdownClassifier(ScriptedClassifier):
     """Expose the actual worker thread and optionally hold cancellation-resistant work."""
 
@@ -1043,6 +1056,7 @@ def _shutdown_engine(
     return engine, policy, request
 
 
+@pytest.mark.usefixtures("_ready_observation_scheduler")
 def test_repeated_engine_close_stops_owned_observation_and_enforcement_workers() -> None:
     """Each closed SDK engine releases its idle pool threads instead of accumulating them."""
     workers: set[threading.Thread] = set()
@@ -1102,6 +1116,7 @@ def test_engine_close_preserves_a_caller_owned_enforcement_pool() -> None:
     assert not classifier.threads[0].is_alive()
 
 
+@pytest.mark.usefixtures("_ready_observation_scheduler")
 def test_pool_shutdown_preserves_stubborn_observation_ownership_until_actual_exit() -> None:
     """A bounded close cannot release bytes or destroy a classifier still using its subject."""
     release = threading.Event()
@@ -1181,6 +1196,32 @@ def test_pool_close_wakes_queued_acquisition_and_refuses_new_admission() -> None
     finally:
         release.set()
         bound.close(timeout_seconds=2)
+
+
+def test_waiter_cancelled_after_delivery_returns_the_worker_to_the_pool() -> None:
+    """A worker handed to a waiter that is cancelled before resuming is not lost."""
+    pool = _IsolationPool(1)
+
+    async def scenario() -> None:
+        """Deliver the sole worker to a queued waiter, then cancel that waiter."""
+        worker = await pool.acquire(5)
+        assert worker is not None
+        waiting = asyncio.create_task(pool.acquire(5))
+        await _wait_until(lambda: bool(pool._waiters))
+        delivered = pool._waiters[0]
+        pool.release(worker)
+        while not delivered.done():
+            await asyncio.sleep(0)
+        assert delivered.result() is worker
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        assert await pool.acquire(0.5) is worker
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        pool.close(timeout_seconds=2)
 
 
 def test_pool_close_stops_a_worker_whose_startup_finishes_after_shutdown(

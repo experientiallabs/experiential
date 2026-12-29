@@ -1,7 +1,7 @@
 [project]
 name = "experiential"
-version = "0.7.225"
-description = "Build simulations and optimize model routing from agent traces."
+version = "0.8.1"
+description = "Serve models, capture traffic, and prepare traces for agent workflows."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -9,11 +9,11 @@ dependencies = [
     # Every requirement here and in the extras is an exact pin, except `openai`: callers'
     # own code imports that SDK next to this package, so it stays a certified range. A
     # version moves only by a reviewed edit, and [tool.uv] keeps it 7 days old.
-    "exp-gateway-native==0.3.173",  # compiled gateway data plane; checkouts build it via [tool.uv.sources]
+    "exp-gateway-native==0.3.227",  # compiled gateway data plane; checkouts build it via [tool.uv.sources]
     # Cross-platform advisory locking for durable registries edited in place. Declared directly
     # because `exp.common.core.locks` imports it and Unix-only `fcntl` is not a portable boundary.
-    "filelock==4.2.1",
-    "jsonschema==4.26.0",  # Validate induced local-only tool and state contracts.
+    "filelock==4.3.0",
+    "jsonschema==4.26.0",  # Validate structured model responses.
     "ijson==3.5.1",  # incremental parsing of local trace archives
     "typer==0.26.8",
     "click==8.4.2",  # no_args_is_help semantics: help + usage-error exit 2 (<8.2 exited 0)
@@ -23,10 +23,10 @@ dependencies = [
     "httpx2==2.13.1",  # at or above 2.12, the OpenAI SDK's response-decompression security floor
     # The capture engine needs Python 3.13+ because mitmproxy on 3.12 conflicts with
     # Pydantic's typing-extensions floor. Other commands remain available on 3.12.
-    "exp-mitmproxy==12.2.3.post2; python_version >= '3.13'",
+    "exp-mitmproxy==12.2.3.post5; python_version >= '3.13'",
     "exp-mitmproxy-rs==0.12.11.post1; python_version >= '3.13'",
     "cryptography==50.0.1; python_version >= '3.13'",
-    "brotli==1.2.0; python_version >= '3.13'",
+    "brotli==1.2.1; python_version >= '3.13'",
     "zstandard==0.25.0; python_version >= '3.13'",
     "truststore==0.10.4",  # verified provider TLS through native system certificate stores
     # At or above HTTPX's async-transport security floor, 4.14.2 (CVE-2026-63374).
@@ -46,14 +46,15 @@ dependencies = [
     # paid worst-case ceiling) count the prompt with the o200k BPE instead of a byte bound.
     "tiktoken==0.14.0",
     "google-re2==1.1.20251105",
+    "pypdf==7.3.0",  # Local text extraction for inline PDFs on text-only routes.
 ]
 
 [project.optional-dependencies]
-# Persisted supervised fine-tuning uses the native Tinker SDK and cookbook renderer surface.
-sft = ["tinker==0.23.4", "tinker-cookbook==0.4.3"]
 dev = [
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
+    # The segment tests also run on Python 3.12 without the Capture engine.
+    "zstandard==0.25.0",
     # Powers the Anthropic SDK-surface drift gate in the Messages manifest tests,
     # mirroring the runtime `openai` dependency's drift gate: an SDK bump turns new
     # request surface into a loud classification decision instead of a silent 400.
@@ -61,11 +62,11 @@ dev = [
     "ruff==0.15.20",
     "packaging==26.2",  # Compare Cargo SemVer and Python prerelease versions in release guards.
     "ty==0.0.56",
-    "experiential[sft]",
     # Builds the optional Rust gateway data-plane extension (exp_gateway_native).
     "maturin==1.14.1",
     # WebSocket client for the Responses-over-WebSocket gateway e2e tests.
     "websockets==15.0.1",
+    "google-genai==3.0.0",
 ]
 
 [project.scripts]
@@ -112,15 +113,12 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ANN", "BLE", "T20"]
-extend-select = ["D100", "D101", "D102", "D103", "D104"]
+# Apply the stable Google docstring rules to application code, tests and fixtures.
+extend-select = ["D"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-[tool.ruff.lint.per-file-ignores]
-# Test modules are fixtures and assertions rather than public package APIs. Production modules
-# still require a module docstring and Google-style public API documentation.
-"**/*_test.py" = ["D"]
 [tool.ty.environment]
 python-version = "3.12"
 
@@ -134,10 +132,11 @@ python-version = "3.12"
 # CA keys were compromised (GHSA-6q48-6c7w-9gw2). Remove this entry after
 # 2026-10-27, when the 7-day window covers that release; until then no later
 # certifi release is eligible.
-# filelock: 4.2.1 (uploaded 2026-10-17) fixes ReadWriteLock reopening its database
-# by name (GHSA-v4x8-3wr5-3wq8, high). Remove this entry after 2026-10-24.
+# pyasn1: 0.6.5 fixes the ASN.1 decoder denial-of-service advisories.
+# Remove the cutoff after 2026-11-04, once the seven-day window admits it.
+required-environments = ["sys_platform == 'win32'"]
 exclude-newer = "7 days"
-exclude-newer-package = { experiential = false, exp-gateway-native = false, exp-mitmproxy = false, exp-mitmproxy-rs = false, certifi = "2026-10-21T00:00:00Z", filelock = "2026-10-18T00:00:00Z" }
+exclude-newer-package = { experiential = false, exp-gateway-native = false, exp-mitmproxy = false, exp-mitmproxy-rs = false, certifi = "2026-10-21T00:00:00Z", pyasn1 = "2026-10-28T00:00:00Z" }
 
 [tool.uv.sources]
 # The one permitted path source (AGENTS.md "One package"): repo checkouts rebuild the
@@ -145,5 +144,5 @@ exclude-newer-package = { experiential = false, exp-gateway-native = false, exp-
 exp-gateway-native = { path = "exp/runtime/gateway/native" }
 
 # Immutable development pins for Capture's reviewed forks; release metadata uses PyPI names.
-exp-mitmproxy = { git = "https://github.com/experientiallabs/mitmproxy.git", rev = "95b902a8ffb0b02da8a8888d6cb86f0fa9255e5b" }
+exp-mitmproxy = { git = "https://github.com/experientiallabs/mitmproxy.git", rev = "101bf8e89cd1833edc2333c10540036b745fecb5" }
 exp-mitmproxy-rs = { git = "https://github.com/experientiallabs/mitmproxy_rs.git", rev = "866da0a0aff1a8e57def4da6a941fca0c44dd98d", subdirectory = "mitmproxy-rs" }

@@ -6,6 +6,7 @@ are imported by `azure_test` and `native_test` so every adapter exercises one tr
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
@@ -18,6 +19,7 @@ from exp.common.core.artifacts import JsonObject
 from exp.common.models import (
     AssistantAction,
     BillingSource,
+    ModelClient,
     ModelFinishReason,
     ModelMessage,
     ModelRequest,
@@ -33,6 +35,7 @@ from exp.runtime.models.providers.errors import (
     ProviderRefusalError,
     ProviderRefusalSignal,
     ProviderResponseError,
+    ProviderRetryableResponseError,
     ProviderTruncatedResponseError,
 )
 from exp.runtime.models.providers.openai_compatible import (
@@ -46,13 +49,11 @@ from exp.runtime.models.providers.openai_compatible import (
     openai_embedding_response_raw,
     openai_images_request,
     parse_openai_wire_tool_call,
+    returns_base64_images_only,
 )
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    RetryPolicy,
-    ScriptedJsonTransport,
-    classify_retry,
-)
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.retry import RetryPolicy, classify_retry
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def _snapshot(provider: str = "openai-compatible", model_id: str = "fake-model") -> ModelSnapshot:
@@ -1236,3 +1237,286 @@ def test_other_rungs_forward_the_callers_response_format() -> None:
     asked = ImagesRequest(prompt="a cat", response_format="url")
     assert openai_images_request("dall-e-3", asked)["response_format"] == "url"
     assert "response_format" not in openai_images_request("dall-e-3", ImagesRequest(prompt="a"))
+
+
+@pytest.mark.parametrize("asked", [None, "b64_json"])
+@pytest.mark.parametrize("inline", [False, True])
+def test_gpt_image_models_never_receive_response_format(
+    asked: Literal["b64_json"] | None, inline: bool
+) -> None:
+    """GPT image models refuse the field (400 ``Unknown parameter``) and answer base64 anyway."""
+    request = ImagesRequest(prompt="a cat", response_format=asked)
+    body = openai_images_request("chatgpt-image-latest", request, inline_images=inline)
+    assert body == {"model": "chatgpt-image-latest", "prompt": "a cat", "n": 1}
+
+
+def test_gpt_image_models_cannot_be_asked_for_url() -> None:
+    """Admission excludes the rung first; the builder never silently swaps the format."""
+    with pytest.raises(ValueError, match="base64 images only"):
+        openai_images_request("gpt-image-1", ImagesRequest(prompt="a", response_format="url"))
+
+
+@pytest.mark.parametrize(
+    ("model_id", "base64_only"),
+    (
+        ("gpt-image-1", True),
+        ("gpt-image-1-mini", True),
+        ("gpt-image-1.5", True),
+        ("gpt-image-2-2026-04-21", True),
+        ("chatgpt-image-latest", True),
+        ("openai/GPT-Image-1", True),
+        ("dall-e-3", False),
+        ("dall-e-2", False),
+        ("grok-imagine-image", False),
+    ),
+)
+def test_returns_base64_images_only_names_the_gpt_image_family(
+    model_id: str, base64_only: bool
+) -> None:
+    """Only the GPT image family; dall-e keeps ``url`` and ``b64_json``."""
+    assert returns_base64_images_only(model_id) is base64_only
+
+
+def test_an_azure_deployment_name_is_classified_by_its_exact_model_id() -> None:
+    """A freely named Azure deployment of a GPT image model is still base64-only."""
+    assert returns_base64_images_only("prod-images", "gpt-image-1.5") is True
+    assert returns_base64_images_only("prod-images", "dall-e-3") is False
+    body = openai_images_request(
+        "prod-images",
+        ImagesRequest(prompt="a cat", response_format="b64_json"),
+        exact_model_id="gpt-image-1.5",
+    )
+    assert body == {"model": "prod-images", "prompt": "a cat", "n": 1}
+
+
+def test_an_azure_catalog_model_id_alone_decides() -> None:
+    """On Azure the catalog model id decides; the free deployment name never does."""
+    assert returns_base64_images_only("gpt-image-production", "dall-e-3") is False
+    assert returns_base64_images_only("dall-e-prod", "gpt-image-1.5") is True
+    assert returns_base64_images_only("gpt-image-prod", "mai-image-2") is False
+    assert returns_base64_images_only("gpt-image-prod", "flux.2-pro") is False
+    assert returns_base64_images_only("gpt-image-prod", "FLUX-1.1-pro") is False
+    assert returns_base64_images_only("gpt-image-1", None) is True
+    assert returns_base64_images_only("dall-e-3", None) is False
+
+
+def test_openrouter_uses_one_compatible_endpoint_without_failover() -> None:
+    """OpenRouter decorates the shared request without adding a provider chain."""
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=200,
+                body={"model": "served/router", "choices": [{"message": {"content": "ok"}}]},
+            )
+        ]
+    )
+    client = OpenRouterClient(
+        model=_snapshot("openrouter", "vendor/model"),
+        api_key="fixture-router-key",
+        base_url="https://router.fixture/v1",
+        transport=transport,
+    )
+
+    response = client.complete(_request())
+
+    assert isinstance(client, ModelClient)
+    assert response.model.model_id == "served/router"
+    url, headers, payload = transport.requests[0]
+    assert url == "https://router.fixture/v1/chat/completions"
+    assert headers["HTTP-Referer"] == "https://github.com/experientiallabs/experiential"
+    assert headers["X-Title"] == "experiential"
+    assert payload["stream"] is False
+
+
+def _relay_payload(*, responses: bool, marked_count: int = 0) -> JsonObject:
+    """Build a compatible completed response with one explicitly unobserved meter."""
+    details: JsonObject = {
+        "cached_tokens": 0,
+        "cache_write_tokens": marked_count,
+        "cache_write_1h_tokens": 0,
+    }
+    usage: JsonObject = {
+        "input_tokens" if responses else "prompt_tokens": 100,
+        "output_tokens" if responses else "completion_tokens": 20,
+        "total_tokens": 120,
+        "input_tokens_details" if responses else "prompt_tokens_details": details,
+        "output_tokens_details" if responses else "completion_tokens_details": {
+            "reasoning_tokens": 0
+        },
+        "unreported_token_details": [
+            "cached_tokens",
+            "cache_write_tokens",
+            "cache_write_1h_tokens",
+            "reasoning_tokens",
+        ],
+    }
+    if not responses:
+        return {
+            "model": "fixture",
+            "choices": [{"message": {"content": "done"}}],
+            "usage": usage,
+        }
+    return {
+        "id": "resp_fixture",
+        "object": "response",
+        "created_at": 1.0,
+        "status": "completed",
+        "model": "fixture",
+        "parallel_tool_calls": True,
+        "tool_choice": "auto",
+        "tools": [],
+        "output": [
+            {
+                "type": "message",
+                "id": "msg_fixture",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "done", "annotations": []}],
+            }
+        ],
+        "usage": usage,
+    }
+
+
+def test_relay_unknown_marker_cannot_hide_a_top_level_reasoning_count() -> None:
+    """The unreported marker refuses a positive top-level Chat count as it does a nested one."""
+    payload = _relay_payload(responses=False)
+    usage = payload["usage"]
+    assert isinstance(usage, dict)
+    usage["reasoning_tokens"] = 18
+    with pytest.raises(ProviderResponseError, match="unreported token detail"):
+        openai_compatible_response(payload, configured_model=_snapshot(), latency_seconds=1)
+
+
+@pytest.mark.parametrize(
+    "empty",
+    [
+        {"choices": []},
+        {"choices": [{"finish_reason": "stop", "message": {"content": None}}]},
+    ],
+)
+def test_empty_chat_response_retries_then_returns_real_output(empty: JsonObject) -> None:
+    """Empty output without a known allowance stop may retry within its finite policy."""
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(status_code=200, body=empty),
+            JsonHttpResponse(status_code=200, body={"choices": [{"message": {"content": "done"}}]}),
+        ]
+    )
+    client = OpenAICompatibleClient(
+        model=_snapshot(),
+        base_url="https://example.test/v1",
+        api_key="fixture",
+        transport=transport,
+        retry_policy=RetryPolicy(maximum_attempts=2, initial_delay_seconds=0),
+    )
+    assert client.complete(_request()).output.content == "done"
+    assert len(transport.requests) == 2
+    assert (
+        transport.requests[0].headers["Idempotency-Key"]
+        != transport.requests[1].headers["Idempotency-Key"]
+    )
+
+
+@pytest.mark.parametrize("explicit_key", [None, "caller-owned-operation"])
+def test_lost_completed_replay_stops_without_rotating_any_key(explicit_key: str | None) -> None:
+    """A lost completed result is unknown; neither generated nor explicit keys authorize redraw."""
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=409, body={"error": {"code": "idempotency_replay_unavailable"}}
+            ),
+            JsonHttpResponse(status_code=200, body={"choices": [{"message": {"content": "done"}}]}),
+        ]
+    )
+    client = OpenAICompatibleClient(
+        model=_snapshot(),
+        base_url="https://example.test/v1",
+        api_key="fixture",
+        transport=transport,
+        retry_policy=RetryPolicy(maximum_attempts=2, initial_delay_seconds=0),
+    )
+    with pytest.raises(ProviderTransportError) as failure:
+        if explicit_key is None:
+            client.complete(_request())
+        else:
+            asyncio.run(client.complete_async(_request(), idempotency_key=explicit_key))
+    assert failure.value.error_code == "idempotency_replay_unavailable"
+    assert len(transport.requests) == 1
+    if explicit_key is not None:
+        assert transport.requests[0].headers["Idempotency-Key"] == explicit_key
+
+
+def test_empty_chat_response_stops_at_the_retry_bound() -> None:
+    """Repeated emptiness remains invalid and cannot cause an unbounded provider loop."""
+    transport = ScriptedJsonTransport(
+        [JsonHttpResponse(status_code=200, body={"choices": []}) for _ in range(2)]
+    )
+    client = OpenAICompatibleClient(
+        model=_snapshot(),
+        base_url="https://example.test/v1",
+        api_key="fixture",
+        transport=transport,
+        retry_policy=RetryPolicy(maximum_attempts=2, initial_delay_seconds=0),
+    )
+    with pytest.raises(ProviderRetryableResponseError) as raised:
+        client.complete(_request())
+    assert raised.value.hit_length_limit is False
+    assert raised.value.response_body is None
+    assert len(transport.requests) == 2
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_safe_idempotent_status_retry_keeps_original_key(status: int) -> None:
+    """Ordinary safe endpoint retries may obtain the original operation's returned result."""
+    inner = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(status, {"error": {"code": "overloaded"}}),
+            JsonHttpResponse(200, {"choices": [{"message": {"content": "done"}}]}),
+        ]
+    )
+    client = OpenAICompatibleClient(
+        model=_snapshot(),
+        api_key="fixture",
+        base_url="https://fixture.test/v1",
+        transport=inner,
+        retry_policy=RetryPolicy(maximum_attempts=3, initial_delay_seconds=0),
+    )
+    assert client.complete(_request()).output.content == "done"
+    assert len(inner.requests) == 2
+    assert (
+        inner.requests[0].headers["Idempotency-Key"] == inner.requests[1].headers["Idempotency-Key"]
+    )
+
+
+class UnrepeatableClient(OpenAICompatibleClient):
+    """Exercise the same real wire implementation with deduplication explicitly unavailable."""
+
+    supports_idempotency_key = False
+
+
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize("surface", ["completion", "raw-embedding"])
+def test_nonidempotent_wire_does_not_infer_safe_resend_from_http_status(
+    status: int, surface: str
+) -> None:
+    """Both completion and raw-post owners refuse an unproven resend on a non-deduplicating wire."""
+    inner = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(status, {"error": {"code": "overloaded"}}),
+            JsonHttpResponse(200, {"choices": [{"message": {"content": "must not consume"}}]}),
+        ]
+    )
+    client = UnrepeatableClient(
+        model=_snapshot(),
+        api_key="fixture",
+        base_url="https://fixture.test/v1",
+        transport=inner,
+        retry_policy=RetryPolicy(maximum_attempts=3, initial_delay_seconds=0),
+    )
+    with pytest.raises(ProviderTransportError):
+        if surface == "completion":
+            client.complete(_request())
+        else:
+            client.embed(["visible input"])
+    assert len(inner.requests) == 1

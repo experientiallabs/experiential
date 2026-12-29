@@ -4,7 +4,10 @@ mod deadline;
 pub use deadline::{
     deadline_while_generating, stream_timeout_failure, DEADLINE_BEFORE_OUTPUT_MESSAGE,
 };
+mod collect;
 mod progress;
+pub use collect::collect_committed;
+pub(crate) use collect::collect_committed_observed;
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime};
@@ -23,7 +26,6 @@ use crate::metrics::METRICS;
 use crate::stop_sequences::StopSequenceGuard;
 use crate::tool_search::{ToolSearchWithholder, WithheldSearchCall};
 use crate::tool_serialization::ToolCallSerializer;
-use crate::waterfall::CommittedAttempt;
 
 /// Map collection failures to public errors, honoring aggregate-output bounds.
 pub fn collection_public_error(failure: &Failure) -> PublicError {
@@ -170,6 +172,9 @@ pub struct UpstreamRelay {
     customer_managed_provider: Option<String>,
     /// A tenant origin: every failure this stream yields answers opaquely.
     tenant_origin: bool,
+    /// The Gemini-dialect deployment whose relayed thought signatures this
+    /// worker remembers (`thought_signature_issuers`); `None` elsewhere.
+    signature_issuer: Option<String>,
     eof: bool,
     /// Whether any body byte has arrived: stamps the time-to-first-byte
     /// histogram once. It does NOT satisfy the stall bound below: a provider
@@ -271,6 +276,7 @@ impl UpstreamRelay {
             tool_serializer: None,
             customer_managed_provider: None,
             tenant_origin: false,
+            signature_issuer: None,
             eof: false,
             first_byte_recorded: false,
             stall_bound_armed: true,
@@ -369,13 +375,21 @@ impl UpstreamRelay {
                 observation.mark_unreported_truncation();
             }
         }
+        if let Some(deployment_id) = &self.signature_issuer {
+            for event in &events {
+                crate::thought_signature_issuers::ISSUERS.observe(event, deployment_id);
+            }
+        }
         self.pending.extend(events);
     }
 
     /// Pin the attempt. Structural output can commit before generation, so
     /// it keeps the full first-token allowance until genuine progress arrives.
-    pub fn commit(&mut self) {
+    pub fn commit(&mut self, reason: crate::settlement::CommitReason) {
         self.committed = true;
+        if let Some(observation) = &self.observation {
+            observation.record_commit(reason, SystemTime::now());
+        }
         if self.last_progress_at.is_some() {
             self.stall_bound_armed = false;
         }
@@ -454,6 +468,11 @@ impl UpstreamRelay {
             .set_cache_writes_within_reads(writes_within_reads);
     }
 
+    /// Carry whether this rung's provider reports its own per-request charge (OpenRouter).
+    pub fn set_provider_reported_cost(&mut self, reported: bool) {
+        self.normalizer.set_provider_reported_cost(reported);
+    }
+
     /// Carry whether this rung asked for 12-hour cache writes into usage normalization.
     pub fn set_twelve_hour_cache_writes(&mut self, requested: bool) {
         self.normalizer.set_twelve_hour_cache_writes(requested);
@@ -462,6 +481,11 @@ impl UpstreamRelay {
     /// Carry the tokens this attempt's own automatic cache create wrote.
     pub fn set_gemini_cache_writes(&mut self, written: Option<u64>) {
         self.normalizer.set_gemini_cache_writes(written);
+    }
+
+    /// Read this rung's frames through the Cloud Code Assist envelope.
+    pub fn set_code_assist_envelope(&mut self, enveloped: bool) {
+        self.normalizer.set_code_assist_envelope(enveloped);
     }
 
     /// Carry the Codex native-tool inversion map (see
@@ -510,6 +534,12 @@ impl UpstreamRelay {
     /// Mark this relay's origin as a tenant's, so every failure it yields is opaque.
     pub fn set_tenant_origin(&mut self, tenant: bool) {
         self.tenant_origin = tenant;
+    }
+
+    /// Remember which deployment minted each thought signature this stream
+    /// relays, so a later turn replaying it can be routed back there.
+    pub fn set_signature_issuer(&mut self, deployment_id: Option<String>) {
+        self.signature_issuer = deployment_id;
     }
 
     /// Attribute one yielded failure: a customer-managed provider owns its
@@ -800,62 +830,6 @@ impl UpstreamRelay {
 impl Drop for UpstreamRelay {
     fn drop(&mut self) {
         self.close_transport();
-    }
-}
-
-/// Drain one non-streaming attempt, bounding output like the Python aggregation.
-pub async fn collect_committed(
-    committed: &mut CommittedAttempt,
-    deadline: Instant,
-    phase_timeout: Duration,
-    request_started: Instant,
-) -> Result<Vec<Event>, Failure> {
-    let mut events: Vec<Event> = Vec::new();
-    let mut retained_bytes = 0usize;
-    let mut lease = crate::retained::RetainedLease::default();
-    let mut retain = |events: &mut Vec<Event>, event: Event| -> Result<(), Failure> {
-        let bytes = event_retained_bytes(&event);
-        retained_bytes = retained_bytes.saturating_add(bytes);
-        if retained_bytes > MAXIMUM_RETAINED_OUTPUT_BYTES {
-            return Err(Failure::new(
-                FailureClass::ProviderInternal,
-                OUTPUT_OVERFLOW_MESSAGE,
-            ));
-        }
-        if !lease.reserve(bytes) {
-            return Err(Failure::new(
-                FailureClass::Unavailable,
-                crate::retained::WORKER_RETENTION_EXHAUSTED_MESSAGE,
-            ));
-        }
-        events.push(event);
-        Ok(())
-    };
-    for event in committed.prefix.drain(..) {
-        retain(&mut events, event)?;
-    }
-    if events.last().is_some_and(Event::is_terminal) {
-        return Ok(events);
-    }
-    loop {
-        let next = committed
-            .relay
-            .next_event(deadline, phase_timeout, request_started)
-            .await;
-        if matches!(next, Err(_) | Ok(None) | Ok(Some(Event::Failed(_)))) {
-            committed.usage = committed.relay.usage_before_failure(committed.usage.take());
-        }
-        match next? {
-            Some(event) => {
-                track_event(&event, &mut committed.usage, &mut committed.tool_names);
-                let terminal = event.is_terminal();
-                retain(&mut events, event)?;
-                if terminal {
-                    return Ok(events);
-                }
-            }
-            None => return Err(ended_without_terminal()),
-        }
     }
 }
 

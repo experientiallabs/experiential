@@ -58,6 +58,20 @@ def test_parse_input_jsonl_rejects_invalid_json() -> None:
         parse_input_jsonl(b"{nope}\n")
 
 
+def test_parse_input_jsonl_refuses_undecodable_input_as_a_submit_error() -> None:
+    """Non-UTF-8 bytes, an over-long integer, and deep nesting are caller 400s.
+
+    Each is reported as a ``BatchSubmitError`` naming the line, so the plane
+    answers the caller's fault rather than an internal error.
+    """
+    with pytest.raises(BatchSubmitError, match="not valid UTF-8"):
+        parse_input_jsonl(b"\xff\xfe{}")
+    with pytest.raises(BatchSubmitError, match="line 2 carries a JSON number too long"):
+        parse_input_jsonl(b'{"a": 1}\n{"n": ' + b"1" * 5_000 + b"}\n")
+    with pytest.raises(BatchSubmitError, match="line 1 is nested too deeply"):
+        parse_input_jsonl(b"[" * 200_000)
+
+
 def test_parse_input_jsonl_rejects_empty_payload() -> None:
     """A payload without any request line is refused."""
     with pytest.raises(BatchSubmitError, match="no request lines"):
@@ -127,8 +141,11 @@ def test_line_result_failure_reason_reads_the_provider_message_or_type() -> None
 
 
 def test_line_result_carries_the_usage_subsets_by_their_sync_lane_names() -> None:
-    """The cached, cache-creation, and reasoning subsets ride the result, optional and named
-    exactly as the synchronous usage contract names them."""
+    """Use the same usage subset names for batch and synchronous calls.
+
+    The cached, cache-creation, and reasoning subsets ride the result, optional and named
+    exactly as the synchronous usage contract names them.
+    """
     result = BatchLineResult(
         custom_id="a",
         status_code=200,

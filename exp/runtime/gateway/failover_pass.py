@@ -44,11 +44,22 @@ from exp.runtime.gateway.contracts import (
     GatewayFailure,
     GatewayFailureClass,
 )
-from exp.runtime.gateway.health import DeploymentHealthKey, DeploymentHealthRegistry
+from exp.runtime.gateway.health import (
+    DeploymentHealthKey,
+    DeploymentHealthRegistry,
+    claim_route_from,
+)
 from exp.runtime.gateway.lane_ejection import DEAD_LANE_FAILURES
 from exp.runtime.gateway.lane_saturation import lane_saturated_failure
-from exp.runtime.gateway.native_execution import InflightRequest, claim_route_from
-from exp.runtime.gateway.native_fallback_rules import route_fallback_rules, untried_depths
+from exp.runtime.gateway.native_content_filter import other_providers, route_providers
+from exp.runtime.gateway.native_context_window import route_context_windows, wider_windows
+from exp.runtime.gateway.native_execution import InflightRequest
+from exp.runtime.gateway.native_fallback_rules import (
+    reserve_fresh_families,
+    route_fallback_rules,
+    route_rung_families,
+    untried_depths,
+)
 from exp.runtime.gateway.rung_admission import RungShed
 
 
@@ -65,6 +76,12 @@ class FailoverPass:
             failure that earns a forced pass.
         forced: Depths this walk already tried to force past their bound.
         forcing: Whether the current candidate is a forced pass.
+        redial: The rung a transport failure or a malformed tool call left
+            for its siblings (``next_route_candidate`` tries them first) while
+            its own redial is still permitted: claimed once the sideways walk runs out, so a
+            sibling that sheds or is rejected never ends the request.
+        redial_forced: Whether that redial may take the forced claim (the
+            request's only dial failed).
     """
 
     untried: tuple[int, ...]
@@ -72,6 +89,8 @@ class FailoverPass:
     may_force: bool = False
     forced: set[int] = field(default_factory=set)
     forcing: bool = False
+    redial: int | None = None
+    redial_forced: bool = False
 
     @classmethod
     def begin(
@@ -99,13 +118,40 @@ class FailoverPass:
         )
         if not (failure.failover_eligible or refusal):
             return None
-        untried = untried_depths(
-            route_fallback_rules(entry.route), failure, entry.attempt_counts, current_depth
+        rules = route_fallback_rules(entry.route)
+        untried = reserve_fresh_families(
+            other_providers(
+                wider_windows(
+                    untried_depths(rules, failure, entry.attempt_counts, current_depth),
+                    failure,
+                    current_depth,
+                    route_context_windows(entry.route),
+                ),
+                failure,
+                current_depth,
+                route_providers(entry.route),
+                entry.authorization.refusal_failover,
+                rules,
+            ),
+            route_rung_families(entry.route, entry.denied_destination_pools),
+            entry.attempt_counts,
+            entry.attempt_policy.maximum_total_attempts - entry.total_attempts,
+        )
+        policy = entry.attempt_policy
+        cap = policy.physical_route_cap
+        redial_permitted = (
+            (failure.failure_class == GatewayFailureClass.TRANSPORT or failure.malformed_tool_call)
+            and failure.retryable_same_deployment
+            and entry.ordinary_attempt_counts[current_depth]
+            < policy.maximum_same_deployment_attempts
+            and (cap is None or entry.attempt_counts[current_depth] < cap)
         )
         return cls(
             untried=untried,
             ladder=untried,
             may_force=failure.failure_class in DEAD_LANE_FAILURES,
+            redial=current_depth if redial_permitted else None,
+            redial_forced=entry.total_attempts <= 1,
         )
 
     def sideways(
@@ -131,7 +177,13 @@ class FailoverPass:
             self.forcing = False
             return None
         self.ladder = tuple(depth for depth in self.ladder if depth != candidate)
-        return claim_route_from(health, keys, 0, self.ladder) if self.ladder else None
+        claimed = claim_route_from(health, keys, 0, self.ladder) if self.ladder else None
+        if claimed is not None or self.redial is None or self.redial == candidate:
+            return claimed
+        redial, self.redial = self.redial, None
+        if self.redial_forced:
+            return claim_route_from(health, keys, 0, (redial,))
+        return redial if health.claim(keys[redial]) else None
 
     def forced_target(
         self,
@@ -203,7 +255,9 @@ def failover_refusal(
         or not any(depth in shed_records for depth in failover.untried)
     ):
         return None
-    return lane_saturated_failure(authorization)
+    return lane_saturated_failure(
+        authorization, (shed_records[depth] for depth in failover.untried if depth in shed_records)
+    )
 
 
 def forced_failover_target(
@@ -236,6 +290,8 @@ def sideways_claim(
     keys: tuple[DeploymentHealthKey, ...],
     ladder: tuple[int, ...],
     candidate: int,
+    *,
+    throttle_probe: bool = False,
 ) -> int | None:
     """Claim where a shed or skipped ``candidate`` spills.
 
@@ -246,10 +302,42 @@ def sideways_claim(
         keys: One health key per route depth.
         ladder: The reservation's eligible depths (used without a failover).
         candidate: The depth that shed or was skipped.
+        throttle_probe: Whether the spill may take a paced probe through a
+            hintless throttle window (a dial with no failure of its own).
 
     Returns:
         The next claimed depth, or ``None`` when nothing is left.
     """
     if failover is None:
-        return claim_route_from(health, keys, candidate + 1, ladder)
+        return claim_route_from(health, keys, candidate + 1, ladder, throttle_probe=throttle_probe)
     return failover.sideways(health, keys, candidate)
+
+
+def no_failure_claim(
+    health: DeploymentHealthRegistry,
+    keys: tuple[DeploymentHealthKey, ...],
+    ladder: tuple[int, ...],
+    *,
+    selected_first: bool,
+    start: int,
+) -> int | None:
+    """Claim for a dial with no failure of its own (a first dial, a tool or repair turn).
+
+    A caller-selected first dial may take only its lead, through a healthy
+    claim. Every other such dial walks the ladder and, when every candidate
+    sits in a throttle window, may take one paced probe through a hintless
+    one (``DeploymentHealthRegistry.claim_throttle_probe``).
+
+    Args:
+        health: The worker's circuit registry.
+        keys: One health key per route depth.
+        ladder: The depths this dial may claim.
+        selected_first: Whether this is a caller-selected route's first dial.
+        start: The first depth eligible for the claim.
+
+    Returns:
+        The claimed depth, or ``None`` when nothing is claimable.
+    """
+    if selected_first:
+        return 0 if health.claim(keys[0]) else None
+    return claim_route_from(health, keys, start, ladder, throttle_probe=True)

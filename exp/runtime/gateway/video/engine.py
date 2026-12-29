@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 from exp.common.models.gateway_catalog import ExactModelDeployment
+from exp.runtime.gateway.budgets import BudgetReservationRejected
 from exp.runtime.gateway.client_apps import with_client_identity
 from exp.runtime.gateway.contracts import AuthorizationSnapshot, DirectTarget
 from exp.runtime.gateway.guardrails.enforcement import GuardrailEngine
@@ -45,7 +46,7 @@ from exp.runtime.gateway.native_execution import (
     select_route_deployments,
 )
 from exp.runtime.gateway.native_request_settlement import RequestSettlements
-from exp.runtime.gateway.native_settlement import gateway_updating_failure
+from exp.runtime.gateway.native_settlement import budget_quota_failure, gateway_updating_failure
 from exp.runtime.gateway.stream_contracts import (
     GatewayEvent,
     GatewayEventKind,
@@ -55,20 +56,24 @@ from exp.runtime.gateway.stream_contracts import (
 from exp.runtime.gateway.video.contracts import (
     VIDEO_JOB_SETTLEMENT_SECONDS,
     VIDEO_LEDGER_DEADLINE_SLACK_SECONDS,
+    VideoContentFetch,
     VideoJob,
     VideoRequest,
     VideoStatus,
     video_ceiling_nano_usd,
     video_unit_rate,
 )
+from exp.runtime.gateway.video.errors import (
+    not_a_video_model_error,
+    reservation_refusal,
+    video_not_found_error,
+)
 from exp.runtime.gateway.video.output import VideoOutputStore
 from exp.runtime.gateway.video.providers import (
-    VideoContentFetch,
     VideoProviderClient,
     VideoProviderSnapshot,
     VideoSubmission,
     VideoSubmitRejected,
-    default_video_clients,
     video_dialect,
 )
 from exp.runtime.gateway.video.settlement import (
@@ -100,29 +105,6 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def not_a_video_model_error(alias: str) -> OpenAIProtocolError:
-    """Build the public 400 for an alias none of whose rungs generate video."""
-    return OpenAIProtocolError(
-        status_code=400,
-        code="unsupported_capability",
-        message=(
-            f"The model {alias!r} does not generate video. Choose a video model from "
-            "GET /v1/models and resend the request to /v1/videos."
-        ),
-        param="model",
-    )
-
-
-def video_not_found_error(video_id: str) -> OpenAIProtocolError:
-    """Build the public 404 shared by absent, deleted, and foreign video ids."""
-    return OpenAIProtocolError(
-        status_code=404,
-        code="not_found",
-        message=f"No video found with id {video_id!r}.",
-        param="video_id",
-    )
-
-
 class VideoEngine:
     """Video job lifecycle over the native control plane's shared seams.
 
@@ -137,11 +119,12 @@ class VideoEngine:
         components: NativeGatewayComponents,
         ledger: SyncWriteLedger,
         jobs: VideoJobStore,
+        clients: Mapping[str, VideoProviderClient],
         guardrails: GuardrailEngine | None = None,
-        clients: Mapping[str, VideoProviderClient] | None = None,
         clock: Callable[[], datetime] = _now,
         poll_interval_seconds: float = POLL_INTERVAL_SECONDS,
         outputs: VideoOutputStore | None = None,
+        budget_error_factory: Callable[[str], NativeBridgeError] | None = None,
     ) -> None:
         """Bind the shared seams and the provider client registry.
 
@@ -149,19 +132,21 @@ class VideoEngine:
             components: Authority store, routes, and runtime catalogs.
             ledger: The synchronous write ledger every surface settles through.
             jobs: Durable job persistence.
-            guardrails: Policy engine; a guarded identity is refused this surface.
             clients: Provider clients keyed by video dialect.
+            guardrails: Policy engine. A guarded identity is refused this surface.
             clock: Injectable wall clock.
             poll_interval_seconds: Minimum spacing between polls of one job.
             outputs: Host storage rendered videos upload into; when set, every
                 job on a dialect that ``stores_output`` uploads there.
+            budget_error_factory: The host's refused-reservation mapping (chat's).
         """
         self._components = components
         self._ledger = ledger
+        self._budget_error_factory = budget_error_factory
         self._request_settlements = RequestSettlements(ledger)
         self._jobs = jobs
         self._guardrails = guardrails
-        self._clients = dict(clients) if clients is not None else default_video_clients()
+        self._clients = dict(clients)
         self._clock = clock
         self._poll_interval = timedelta(seconds=max(0.0, poll_interval_seconds))
         self._outputs = outputs
@@ -223,7 +208,7 @@ class VideoEngine:
                 self._ledger.accept_request(authorization=authorization)
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
                 raise authority_error(exc) from exc
-            return self._dispatch(authorization, request, reference_image)
+            return self._dispatch(authorization, request, reference_image, raw_key)
         finally:
             with self._pending_lock:
                 self._active_creates -= 1
@@ -242,6 +227,7 @@ class VideoEngine:
         authorization: AuthorizationSnapshot,
         request: VideoRequest,
         reference_image: bytes | None,
+        raw_key: str = "",
     ) -> VideoJob:
         """Route one accepted request and walk its video rungs until one accepts."""
         if not isinstance(authorization.target, DirectTarget):
@@ -311,6 +297,15 @@ class VideoEngine:
                     reserved_input_tokens=0,
                     reserved_output_tokens=0,
                 )
+            except BudgetReservationRejected as exc:
+                key, factory = raw_key, self._budget_error_factory
+                error = reservation_refusal(
+                    exc, more_rungs=depth < last, raw_key=key, factory=factory
+                )
+                if error is None:
+                    continue
+                self._finish_request(authorization, budget_quota_failure())
+                raise error from exc
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
                 self._finish_request(
                     authorization,
@@ -673,6 +668,12 @@ class VideoEngine:
         resolved = self._resolve(job)
         if resolved is None:
             return job
+        # The check above only pre-filters a read; the atomic claim is the gate (claim_poll).
+        if not self._jobs.claim_poll(
+            video_id=job.video_id, polled_at=now, stale_before=now - self._poll_interval
+        ):
+            return job
+        job = job.model_copy(update={"last_polled_at": now})  # equal to the claimed row
         try:
             snapshot = self._poll_snapshot(job, resolved)
         except Exception:  # noqa: BLE001 - transient; the next poll retries.

@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Final
 
 from exp.common.core.artifacts import JsonObject
@@ -31,6 +32,7 @@ from exp.runtime.gateway.failover_pass import (
     FailoverPass,
     failover_refusal,
     forced_failover_target,
+    no_failure_claim,
     sideways_claim,
 )
 from exp.runtime.gateway.guardrails.session import discard_guardrails
@@ -44,6 +46,7 @@ from exp.runtime.gateway.native_accounting_errors import (
     authority_error,
     internal_protocol_error,
 )
+from exp.runtime.gateway.native_accounting_fence import OrganizationFence, fences_after
 from exp.runtime.gateway.native_accounting_recovery import (
     RecoveryRotation,
     recover_expired,
@@ -51,17 +54,9 @@ from exp.runtime.gateway.native_accounting_recovery import (
     recovery_drained,
 )
 from exp.runtime.gateway.native_attempt_pricing import deployment_priced_at, priced_attempt
+from exp.runtime.gateway.native_commit_observation import commit_observation_kwargs
 from exp.runtime.gateway.native_components import SyncWriteLedger
-from exp.runtime.gateway.native_execution import (
-    THROTTLE_BACKOFF,
-    THROTTLE_FAILOVER_COLD,
-    THROTTLE_SURFACED_CACHE_PRESERVING,
-    InflightRequest,
-    ThrottleDisposition,
-    claim_route_from,
-    deployment_health_key,
-    dispatch_disclosure,
-)
+from exp.runtime.gateway.native_execution import InflightRequest, deployment_health_key
 from exp.runtime.gateway.native_fallback_rules import eligible_ladder, rule_fallback_reason
 from exp.runtime.gateway.native_recovery import (
     observe_reserved_attempt,
@@ -70,7 +65,15 @@ from exp.runtime.gateway.native_recovery import (
     recovery_failure,
     retain_recovery_observation_time,
 )
+from exp.runtime.gateway.native_request_policy import unclaimed_route_failure
 from exp.runtime.gateway.native_request_settlement import RequestSettlements
+from exp.runtime.gateway.native_retry import (
+    THROTTLE_BACKOFF,
+    THROTTLE_FAILOVER_COLD,
+    THROTTLE_SURFACED_CACHE_PRESERVING,
+    ThrottleDisposition,
+    dispatch_disclosure,
+)
 from exp.runtime.gateway.native_rung_policy import (
     bind_sticky_dispatch,
     ejection_disclosure,
@@ -82,7 +85,6 @@ from exp.runtime.gateway.native_rung_policy import (
 )
 from exp.runtime.gateway.native_service_tiers import admission_kwarg, tier_ceiling
 from exp.runtime.gateway.native_settlement import (
-    all_routes_throttled_failure,
     all_routes_unavailable_failure,
     budget_quota_failure,
     budget_quota_protocol_error,
@@ -90,13 +92,12 @@ from exp.runtime.gateway.native_settlement import (
     failure_from_boundary_payload,
     graceful_transport_retirement,
     ledger_failure,
+    search_requests_kwargs,
     settlement_metadata,
     terminal_from_settlement,
-    tool_search_requests_from_terminal,
-    tool_search_requests_kwarg,
-    web_search_requests_from_terminal,
     web_search_requests_kwarg,
 )
+from exp.runtime.gateway.native_settlement_quote import quote_settlement, settlement_reply
 from exp.runtime.gateway.recovery import RecoveryHost, SessionRecoveryRegistry
 from exp.runtime.gateway.rung_admission import RungLoadRegistry, RungShed
 from exp.runtime.gateway.sticky_affinity import StickySpillRegistry
@@ -112,7 +113,6 @@ DEADLINE_BEFORE_ANSWER_MESSAGE: Final = (
 
 _logger = logging.getLogger(__name__)
 
-
 TOOL_SEARCH_ROUND: Final = "tool_search_round"
 """Dispatch reason of a same-rung re-dial after a gateway tool-search round."""
 
@@ -121,7 +121,8 @@ class NativeAttemptAccounting:
     """Registry of admitted requests and their durable attempt settlements.
 
     A lock protects Rust callbacks; a background sweep owns abandoned reservations.
-    Failed terminal writes block this control plane's admission until recovery.
+    A failed terminal write fences only its own organization's admission until
+    recovery lands it (``native_accounting_fence``).
     """
 
     def __init__(
@@ -132,6 +133,7 @@ class NativeAttemptAccounting:
         cache_sample_gate: Callable[[str], bool] | None = None,
         recovery_host: RecoveryHost | None = None,
         default_lane_bound: int | None = None,
+        strict_lane_share: bool = False,
         background_recovery: bool = True,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -141,12 +143,14 @@ class NativeAttemptAccounting:
             write_ledger: Blocking durable request and attempt ledger.
             budget_error_factory: Optional mapping for a rejected reservation.
             default_lane_bound: Per-worker cap for rungs authoring no bound (lane_saturation).
+            strict_lane_share: Enforce strict per-organization lane share (lane_share).
             background_recovery: Start the owned recovery thread. False requires
                 the host to serialize periodic sweeps and keep doing so through close.
             clock: Aware wall clock that dates each attempt's start for off-peak pricing.
             cache_sample_gate: Predicate admitting a settled attempt to the cache-priority
                 EWMA. Hosts exclude promo-funded samples so subsidized replay cannot buy
                 fair-share weight. ``None`` admits every sample; exceptions skip it.
+            recovery_host: Host callbacks for recovery of unfinished accounting operations.
         """
         self._write_ledger = write_ledger
         self._clock = clock
@@ -157,10 +161,13 @@ class NativeAttemptAccounting:
         self.recovery_host = recovery_host
         self.recovery = SessionRecoveryRegistry()
         self._health = DeploymentHealthRegistry()
-        self._loads = RungLoadRegistry(default_bound=default_lane_bound)
+        self._loads = RungLoadRegistry(
+            default_bound=default_lane_bound, strict_share=strict_lane_share
+        )
         # Cache-affinity spills stay on the rung holding the warmed conversation.
         self._sticky = StickySpillRegistry()
         self._inflight: dict[str, InflightRequest] = {}
+        self._fence = OrganizationFence()  # Fencing write ids per org, under ``_lock``.
         self._lock = threading.Lock()
         self._active_settlements = 0
         self._retained_recovery = RecoveryRotation[tuple[str, InflightRequest]](
@@ -175,20 +182,16 @@ class NativeAttemptAccounting:
         self._admission_dead_rungs_skipped = 0
         self._admission_parameter_coercions = 0
         self._admission_lead_rungs_skipped = 0
-        # Count bypasses by bound, rate, fresh-session and tenant-share limits,
-        # plus forced dispatches when no other rung can serve.
+        # Bound, rate, fresh-session and tenant-share sheds; forced dispatches (no rung left).
         self._rung_admission_sheds = 0
         self._rung_saturated_overflows = 0
         self._rung_saturation_refusals = 0
-        self._rung_rate_limit_sheds = 0
-        self._rung_fresh_session_spills = 0
-        # Cache-stakes throttle dispositions on pools authoring a
-        # throttle_cache_threshold (surfaced: no further attempt row, so the
-        # only worker-side trace; failed over cold: fallback reserved), plus
-        # post-backoff redials on pools authoring a throttle_redial schedule
-        # and the redials force-admitted past the warm rung's own rate shed.
-        self._throttles_surfaced = 0
-        self._throttles_failed_over = 0
+        self._rung_rate_limit_sheds = self._rung_fresh_session_spills = 0
+        # Cache-stakes throttle dispositions on pools authoring a throttle_cache_threshold
+        # (surfaced: no further attempt row, so the only worker-side trace; failed over cold:
+        # fallback reserved), plus post-backoff redials on pools authoring a throttle_redial
+        # schedule and the redials force-admitted past the warm rung's own rate shed.
+        self._throttles_surfaced = self._throttles_failed_over = 0
         self._throttle_backoff_redials = 0
         self._throttle_backoff_forced = 0
         # Reconcile retained writes and abandoned requests even without new traffic.
@@ -212,15 +215,26 @@ class NativeAttemptAccounting:
             )
         return not pending and not self.request_settlements.pending
 
-    def require_clear(self) -> None:
-        """Refuse new work while this control plane owns a failed accounting write."""
-        self.request_settlements.require_clear()
+    def fenced_organizations(self) -> frozenset[str]:
+        """Return the organizations whose admission a failed accounting write fences."""
         with self._lock:
-            pending = any(
-                entry.settlement_write_failed or entry.abandon_write_failed
-                for entry in self._inflight.values()
-            )
-        if pending:
+            fenced = self._fence.organizations()
+        return fenced | self.request_settlements.fenced_organizations()
+
+    def require_clear(self, organization_id: str) -> None:
+        """Refuse one organization's new work while it owns a failed accounting write.
+
+        Args:
+            organization_id: The admitting authorization's organization. Other
+                organizations' failed writes never refuse it.
+
+        Raises:
+            NativeBridgeError: ``accounting_unavailable`` until the sweep lands
+                this organization's retained writes.
+        """
+        with self._lock:
+            fenced = self._fence.fenced(organization_id)
+        if fenced or self.request_settlements.fenced(organization_id):
             raise NativeBridgeError(accounting_recovering_error())
 
     @property
@@ -354,6 +368,7 @@ class NativeAttemptAccounting:
     def register(self, entry: InflightRequest) -> None:
         """Track one accepted request until its terminal settlement."""
         with self._lock:
+            self._fence.drop(self._inflight, entry.authorization.request_id)
             self._inflight[entry.authorization.request_id] = entry
 
     def entry(self, request_id: str) -> InflightRequest | None:
@@ -411,7 +426,7 @@ class NativeAttemptAccounting:
             )
             self.finish_request_quietly(entry.authorization, failure)
             with self._lock:
-                discard_guardrails(self._inflight.pop(request_id, None))
+                discard_guardrails(self._fence.drop(self._inflight, request_id))
             raise NativeBridgeError(public_failure_error(failure))
         failure = failure_from_boundary_payload(data.get("failure"))
         current_depth = data.get("current_depth")
@@ -425,6 +440,7 @@ class NativeAttemptAccounting:
         tool_search_round = False
         reasoning_repair = data.get("reasoning_repair") is True and isinstance(current_depth, int)
         failover = FailoverPass.begin(entry, failure, current_depth)
+        probe = failure is None or not isinstance(current_depth, int)  # may probe a throttle
         if failure is not None and isinstance(current_depth, int):
             candidate, disposition = failed_dispatch_candidate(
                 health=self._health,
@@ -452,18 +468,17 @@ class NativeAttemptAccounting:
             tool_search_round = data.get("tool_search_round") is True and isinstance(
                 current_depth, int
             )
-            if selected_first:
-                candidate = 0 if self._health.claim(keys[0]) else None
-            else:
-                candidate = claim_route_from(
-                    self._health,
-                    keys,
-                    current_depth if tool_search_round or reasoning_repair else 0,
-                    (current_depth,) if reasoning_repair else ladder,
-                )
+            candidate = no_failure_claim(
+                self._health,
+                keys,
+                (current_depth,) if reasoning_repair else ladder,
+                selected_first=selected_first,
+                start=current_depth if tool_search_round or reasoning_repair else 0,
+            )
             if reasoning_repair:
                 ladder = (current_depth,)
             last_failure = None
+        spill = partial(sideways_claim, failover, self._health, keys, ladder, throttle_probe=probe)
         forced_overflow = False
         capacity_refused = False
         shed_records: dict[int, RungShed] = {}
@@ -493,7 +508,9 @@ class NativeAttemptAccounting:
                     )
                     forced_overflow = candidate is not None
                     if candidate is None:
-                        last_failure = lane_saturated_failure(entry.authorization)
+                        last_failure = lane_saturated_failure(
+                            entry.authorization, shed_records.values()
+                        )
                         capacity_refused = True
                         with self._lock:
                             self._rung_saturation_refusals += 1
@@ -513,7 +530,7 @@ class NativeAttemptAccounting:
                     forced_overflow = True
             if route.snapshot.stage_for_depth(candidate).pool_id in entry.denied_destination_pools:
                 self._health.release_probe(keys[candidate])
-                candidate = sideways_claim(failover, self._health, keys, ladder, candidate)
+                candidate = spill(candidate)
                 continue
             if not entry.attempt_policy.permits(
                 entry.total_attempts, entry.attempt_counts[candidate]
@@ -558,8 +575,16 @@ class NativeAttemptAccounting:
                 policy_sheds.append((candidate, ticket.reason))
                 shed_records[candidate] = ticket
                 self._health.release_probe(keys[candidate])
-                forced_overflow = not selected_first and shed_keeps_rung(
-                    route, candidate, redial_depth, last_failure, ticket.reason
+                # A fleet shed is a hard cap (fleet_lanes): never kept on the
+                # rung, except a refusing one, which keeps it to refuse below.
+                forced_overflow = not selected_first and (
+                    ticket.fleet_refuse
+                    or (
+                        not ticket.fleet
+                        and shed_keeps_rung(
+                            route, candidate, redial_depth, last_failure, ticket.reason
+                        )
+                    )
                 )
                 if (
                     forced_overflow
@@ -567,13 +592,13 @@ class NativeAttemptAccounting:
                     and overflow_target(route, [(candidate, ticket.reason)], {candidate: ticket})
                     is None
                 ):
-                    last_failure = lane_saturated_failure(entry.authorization)
+                    last_failure = lane_saturated_failure(entry.authorization, (ticket,))
                     capacity_refused = True
                     with self._lock:
                         self._rung_saturation_refusals += 1
                     break
                 if not forced_overflow:
-                    candidate = sideways_claim(failover, self._health, keys, ladder, candidate)
+                    candidate = spill(candidate)
                 continue
             throttle_backoff = candidate == redial_depth
             dispatch_reason, preferred_deployment = dispatch_disclosure(
@@ -626,7 +651,7 @@ class NativeAttemptAccounting:
                     entry.denied_destination_pools.add(denied_pool)
                     last_failure = budget_quota_failure()
                     forced_overflow = False
-                    candidate = sideways_claim(failover, self._health, keys, ladder, candidate)
+                    candidate = spill(candidate)
                     continue
                 if exc.scope_kind is not BudgetScopeKind.DEPLOYMENT:
                     error = (
@@ -636,7 +661,7 @@ class NativeAttemptAccounting:
                     )
                     self.finish_request_quietly(entry.authorization, budget_quota_failure())
                     with self._lock:
-                        discard_guardrails(self._inflight.pop(request_id, None))
+                        discard_guardrails(self._fence.drop(self._inflight, request_id))
                     raise error from exc
                 # A route whose hard monthly allocation cannot admit this
                 # call is skipped; a later certified route may still serve.
@@ -648,7 +673,7 @@ class NativeAttemptAccounting:
                 # A forced reservation belongs only to the selected rung, never
                 # a later destination reached after this one's budget rejection.
                 forced_overflow = False
-                candidate = sideways_claim(failover, self._health, keys, ladder, candidate)
+                candidate = spill(candidate)
                 continue
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
                 # A reservation that raised before returning an attempt id
@@ -668,7 +693,7 @@ class NativeAttemptAccounting:
                     ),
                 )
                 with self._lock:
-                    discard_guardrails(self._inflight.pop(request_id, None))
+                    discard_guardrails(self._fence.drop(self._inflight, request_id))
                 raise error from exc
             if ticket is not None:
                 self._loads.bind(ticket, attempt_id)
@@ -677,6 +702,7 @@ class NativeAttemptAccounting:
                 self._count_throttle_disposition(disposition)
             elif throttle_backoff:
                 self._count_throttle_disposition(THROTTLE_BACKOFF)
+            self._health.bind_throttle_probe(keys[candidate], attempt_id, probe=probe)
             if self.recovery_host is None:
                 bind_sticky_dispatch(self._sticky, entry, deployment)
             observe_reserved_attempt(self.recovery_host, entry, attempt_id, deployment)
@@ -698,15 +724,13 @@ class NativeAttemptAccounting:
             return started_attempt_payload(
                 attempt_id, candidate, attempt_output_pace(entry, deployment, self._loads)
             )
-        exhaustion = last_failure
+        # The account failure holding every claimable circuit open (newer than any running
+        # throttle window there), else throttled naming the caller's confining controls,
+        # else unavailable; never a free-capacity certificate.
+        exhaustion = last_failure or self._health.circuit_failure(keys, ladder)
         if exhaustion is None:
-            # An empty forced claim means every deployment is provider-throttled.
-            # Otherwise report unavailable without a free-capacity certificate.
-            throttled_remaining = self._health.throttled_remaining_seconds(keys)
-            exhaustion = (
-                all_routes_throttled_failure(throttled_remaining)
-                if throttled_remaining is not None
-                else all_routes_unavailable_failure()
+            exhaustion = unclaimed_route_failure(
+                self._health, keys, ladder, route, first=selected_first, repair=reasoning_repair
             )
         certified = active and self.finish_request_quietly(
             entry.authorization,
@@ -715,7 +739,7 @@ class NativeAttemptAccounting:
         )
         with self._lock:
             if active or entry.pending_abandon is None:  # Settlement owns active exhaustion.
-                discard_guardrails(self._inflight.pop(request_id, None))
+                discard_guardrails(self._fence.drop(self._inflight, request_id))
         return exhausted_attempt_payload(exhaustion, known_unbilled=capacity_refused and certified)
 
     def settle(self, argument: str) -> str:
@@ -728,11 +752,10 @@ class NativeAttemptAccounting:
                 finalization flag, and witnessed provider metadata.
 
         Returns:
-            An empty JSON object; repeated settlement is a no-op.
+            The reply, with host response extensions when finalizing; a repeat is a no-op.
 
         Raises:
-            NativeBridgeError: The terminal write failed; the retained entry lets either
-                the data plane or the deadline sweep retry the original settlement.
+            NativeBridgeError: The write failed; the data plane or deadline sweep retries it.
         """
         with self._lock:
             self._active_settlements += 1
@@ -742,26 +765,29 @@ class NativeAttemptAccounting:
             with self._lock:
                 self._active_settlements -= 1
 
+    # Quote the decided settlement before its terminal frame without writing it.
+    price = quote_settlement
+
     def _settle(self, argument: str) -> str:
         """Commit one observed outcome while the caller retains shutdown ownership."""
         data = json.loads(argument)
         request_id = str(data["request_id"])
         with self._lock:
             entry = self._inflight.get(request_id)
-            if entry is None:
-                return "{}"
-            if entry.pending_settlement is not None:
+            if entry is not None and entry.pending_settlement is not None:
                 if entry.pending_settlement["attempt_id"] != data["attempt_id"]:
                     raise NativeBridgeError(accounting_recovering_error())
                 data = entry.pending_settlement
-            else:
+            elif entry is not None:
                 entry.pending_settlement = data
+        if entry is None:  # Already committed (or never live): reply outside the lock.
+            return settlement_reply(self._write_ledger, data)
         with entry.execution_lock:
-            if self.entry(request_id) is not entry or entry.pending_settlement is not data:
-                return "{}"
-            return self._commit_settlement(request_id, entry, data)
+            if self.entry(request_id) is entry and entry.pending_settlement is data:
+                self._commit_settlement(request_id, entry, data)
+            return settlement_reply(self._write_ledger, data)
 
-    def _commit_settlement(self, request_id: str, entry: InflightRequest, data: JsonObject) -> str:
+    def _commit_settlement(self, request_id: str, entry: InflightRequest, data: JsonObject) -> None:
         """Write the exact observed meter while holding the request execution gate."""
         attempt_id = str(data["attempt_id"])
         finalize = bool(data.get("finalize", True))
@@ -787,18 +813,16 @@ class NativeAttemptAccounting:
                     self._finish_attempt,
                     **tier_settlement(entry, attempt_id),
                 ),
-                **web_search_requests_kwarg(
-                    self._finish_attempt, web_search_requests_from_terminal(terminal)
-                ),
-                **tool_search_requests_kwarg(
-                    self._finish_attempt, tool_search_requests_from_terminal(terminal)
-                ),
+                **search_requests_kwargs(self._finish_attempt, terminal),
+                **commit_observation_kwargs(self._finish_attempt, data),
             )
         except Exception as exc:  # noqa: BLE001 - the data plane retries.
             # Both retry paths retain the original outcome, usage and tier evidence.
             with self._lock:
                 entry.pending_settlement = data
                 entry.settlement_write_failed = True
+                entry.refused_write = not fences_after(exc)
+                self._fence.sync(self._inflight, entry)
             raise authority_error(exc) from exc
         failure = terminal.failure
         record_attempt_health(
@@ -824,11 +848,11 @@ class NativeAttemptAccounting:
             if entry.pending_settlement == data:
                 entry.pending_settlement = None
                 entry.settlement_write_failed = False
+                self._fence.sync(self._inflight, entry)
             if finalize:
-                discard_guardrails(self._inflight.pop(request_id, None))
+                discard_guardrails(self._fence.drop(self._inflight, request_id))
             elif entry.active_attempt_id == attempt_id:
                 entry.active_attempt_id = None
-        return "{}"
 
     def abandon(self, argument: str) -> str:
         """Terminalize one accepted request with no settleable outcome.
@@ -897,6 +921,8 @@ class NativeAttemptAccounting:
             except Exception as exc:  # noqa: BLE001 - the data plane retries.
                 with self._lock:
                     entry.abandon_write_failed = True
+                    entry.refused_write = not fences_after(exc)
+                    self._fence.sync(self._inflight, entry)
                 raise authority_error(exc) from exc
             with self._lock:
                 # A meter may arrive while the unknown cancellation is writing.
@@ -904,7 +930,7 @@ class NativeAttemptAccounting:
                 # owner must retain the evidence instead of reporting a drain.
                 if entry.pending_settlement is not None:
                     return '{"terminalized":false}'
-                discard_guardrails(self._inflight.pop(request_id, None))
+                discard_guardrails(self._fence.drop(self._inflight, request_id))
             return '{"terminalized":true}'
         finally:
             entry.execution_lock.release()
@@ -967,22 +993,3 @@ class NativeAttemptAccounting:
     def sweep_expired(self) -> None:
         """Recover a fair bounded selection without running in admission callbacks."""
         recover_expired(self)
-
-    def _settle_swept(
-        self,
-        request_id: str,
-        entry: InflightRequest,
-        settlement: JsonObject,
-    ) -> bool:
-        """Replay owned evidence, skipping busy requests and stale sweep selections."""
-        if not entry.execution_lock.acquire(blocking=False):
-            return False
-        try:
-            if self.entry(request_id) is not entry or entry.pending_settlement != settlement:
-                return False
-            self._commit_settlement(request_id, entry, settlement)
-            return True
-        except Exception:  # noqa: BLE001 - keep the entry; the sweep retries.
-            return False
-        finally:
-            entry.execution_lock.release()

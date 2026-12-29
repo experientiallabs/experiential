@@ -42,8 +42,11 @@ def test_every_v19_money_column_is_named_and_renamed_by_rule() -> None:
 
 
 def _seed_v19_money_rows(path: Path, *, estimated_cost: int) -> None:
-    """Build one v19 (micro-USD) database holding one attempt, one monthly
-    budget, and one budget charge, each with money in every column."""
+    """Seed one historical attempt, budget and charge in micro-USD.
+
+    Build one v19 (micro-USD) database holding one attempt, one monthly
+    budget, and one budget charge, each with money in every column.
+    """
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(descriptor)
     connection = connect_database(path)
@@ -122,11 +125,14 @@ def _seed_v19_money_rows(path: Path, *, estimated_cost: int) -> None:
 def test_v20_migration_renames_every_money_column_to_nano_usd_and_scales_rows(
     tmp_path: Path,
 ) -> None:
-    """The v20 migration moves the local ledger from integer micro-USD to
+    """Convert all persisted monetary columns and their values.
+
+    The v20 migration moves the local ledger from integer micro-USD to
     integer nano-USD in place: every money column is renamed ``*_nano_usd``,
     every stored amount is multiplied by exactly 1000 (NULL stays NULL), the
     CHECK constraints follow the rename, and no ``micro_usd`` column survives
-    on any table."""
+    on any table.
+    """
     path = tmp_path / "gateway.db"
     _seed_v19_money_rows(path, estimated_cost=1_234)
 
@@ -231,9 +237,12 @@ def test_v20_migration_renames_every_money_column_to_nano_usd_and_scales_rows(
 def test_v20_migration_refuses_a_micro_usd_amount_that_overflows_int64_at_nano(
     tmp_path: Path,
 ) -> None:
-    """A stored micro-USD amount whose nano-USD value does not fit a signed
+    """Refuse monetary conversion that would overflow SQLite integers.
+
+    A stored micro-USD amount whose nano-USD value does not fit a signed
     64-bit integer fails the migration closed (the live database is left at
-    v19, untouched) instead of being wrapped, coerced to a REAL, or dropped."""
+    v19, untouched) instead of being wrapped, coerced to a REAL, or dropped.
+    """
     path = tmp_path / "gateway.db"
     _seed_v19_money_rows(path, estimated_cost=2**63 // 1000 + 1)
 

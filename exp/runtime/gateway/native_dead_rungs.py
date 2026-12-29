@@ -42,14 +42,20 @@ retryable 503 ``unavailable_route``; the ledger records it as ``unavailable``.
 
 @dataclass(frozen=True)
 class DeadRung:
-    """One route deployment that could not be resolved for dispatch at admission."""
+    """One route deployment that could not be resolved for dispatch at admission.
+
+    Attributes:
+        index: Position of this entry in the ordered sequence.
+        deployment: Concrete deployment chosen for dispatch.
+        failure: Failure evidence for an unsuccessful operation.
+        cause: Operator-only name of what failed (the exception type, plus its message for a
+            connection or capability drift); never reaches a caller.
+    """
 
     index: int
     deployment: ExactModelDeployment
     failure: GatewayFailure
     cause: str = ""
-    """Operator-only name of what failed (the exception type, plus its message
-    for a connection or capability drift); never reaches a caller."""
 
 
 def dead_rung(index: int, deployment: ExactModelDeployment, exc: Exception) -> DeadRung:
@@ -87,7 +93,7 @@ def admission_dead_failure(exc: Exception) -> GatewayFailure:
                 failure_class=GatewayFailureClass.PROVIDER_AUTHENTICATION,
                 safe_message=(
                     "the resolved deployment had no usable credential at admission; "
-                    "failing over to the next deployment"
+                    "ask the gateway operator to configure its credential"
                 ),
             )
         case _:

@@ -45,5 +45,5 @@ def test_every_other_root_is_not_xai(base_url: str) -> None:
     ],
 )
 def test_only_xais_own_image_endpoint_is_recognized(images_url: str, expected: bool) -> None:
-    """xAI's ``/images/generations`` matches; resellers, other paths, and look-alikes do not."""
+    """Recognize only the xAI image generation endpoint."""
     assert is_xai_images_url(images_url) is expected

@@ -15,7 +15,8 @@ from dataclasses import dataclass
 
 from exp.common.models import NormalizedGatewayCatalog
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
-from exp.runtime.gateway.management import GatewayAliasView, GatewayManagement
+from exp.runtime.gateway.management import GatewayManagement
+from exp.runtime.gateway.management_views import GatewayAliasView
 from exp.runtime.gateway.project_activation import (
     ProjectActivationError,
     ProjectActivationRepository,
@@ -35,7 +36,15 @@ FALLBACK_REVISION_WALK_LIMIT = 5
 
 @dataclass(frozen=True)
 class LoadedRevision:
-    """One fully loaded and readiness-proven alias revision awaiting registration."""
+    """One fully loaded and readiness-proven alias revision awaiting registration.
+
+    Attributes:
+        key: Revision ID and catalog digest identifying the loaded configuration.
+        normalized: Verified catalog for this revision.
+        runtime_catalog: Runtime clients bound to the selected catalog.
+        proof: Verified execution snapshot for the loaded revision.
+        activation: Project selection state, when the target is a project.
+    """
 
     key: tuple[str, str]
     normalized: NormalizedGatewayCatalog

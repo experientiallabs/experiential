@@ -19,7 +19,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class PreparedSelection:
-    """One decision and the exact physical evidence incurred while selecting it."""
+    """One decision and the exact physical evidence incurred while selecting it.
+
+    Attributes:
+        decision: Frozen model selection for this request.
+        request_key: Episode and feature digests used for selection reuse.
+        economics: Usage, charge and latency for the operation.
+        disposition: How the physical provider work is accounted for.
+    """
 
     decision: RoutingDecision
     request_key: tuple[Sha256, Sha256]

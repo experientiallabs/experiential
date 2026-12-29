@@ -13,6 +13,7 @@ from pathlib import Path
 
 from exp.common.core.artifacts import Sha256, sha256_json
 from exp.common.sqlite.connection import persistent_connection
+from exp.runtime.gateway import store_errors
 from exp.runtime.gateway.auth import (
     FingerprintPepperFile,
     GatewayAuthError,
@@ -58,50 +59,6 @@ from exp.runtime.gateway.sqlite.setup_authority import (
 _LAST_USED_REFRESH_SECONDS = 60.0
 
 
-class GatewayStoreError(ValueError):
-    """A control-store mutation or lookup violates gateway authority invariants."""
-
-
-class InvalidVirtualKeyError(GatewayStoreError):
-    """A virtual key is unknown, expired, revoked, or attached to disabled authority."""
-
-
-class ZdrRoutingUnavailableError(GatewayStoreError):
-    """A request demanded zero-data-retention routing this gateway cannot judge."""
-
-
-class AliasNotGrantedError(GatewayStoreError):
-    """The authenticated identity has no active grant for the requested alias."""
-
-
-class OperationConflictError(GatewayStoreError):
-    """An operation ID was reused for different mutation input."""
-
-
-class OperationReplayUnavailableError(GatewayStoreError):
-    """A completed one-time key operation cannot reveal its raw key again."""
-
-
-class OperationOutcomeUnknownError(GatewayStoreError):
-    """A one-time key operation could not prove its durable commit outcome."""
-
-    def __init__(self, *, issued: IssuedVirtualKey) -> None:
-        """Create a content-free recovery error for one non-secret key identifier."""
-        self.issued = issued
-        super().__init__(
-            "operation_outcome_unknown: preserve the delivered secret and inspect key status "
-            f"for {issued.key_id!r} before retrying"
-        )
-
-
-class KeyIssuanceCommitError(GatewayStoreError):
-    """A virtual-key transaction was proven not to have committed."""
-
-
-class KeyIssuanceConflictError(GatewayStoreError):
-    """Virtual-key issuance conflicts with existing gateway authority."""
-
-
 class SystemGatewayClock:
     """Production wall and monotonic clock implementation."""
 
@@ -116,8 +73,6 @@ class SystemGatewayClock:
 
 class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
     """SQLite implementation of gateway authority and management operations."""
-
-    _store_error = GatewayStoreError
 
     def __init__(
         self,
@@ -276,7 +231,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
         """
         expires_text = None if expires_at is None else utc_text(expires_at)
         if expires_at is not None and expires_at <= self._clock.now():
-            raise GatewayStoreError("virtual key expiry must be in the future")
+            raise store_errors.GatewayStoreError("virtual key expiry must be in the future")
         request_sha256 = sha256_json(
             {
                 "organization_id": organization_id,
@@ -312,7 +267,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
                     request_sha256=request_sha256,
                 )
                 if replay is not None:
-                    raise OperationReplayUnavailableError(
+                    raise store_errors.OperationReplayUnavailableError(
                         f"virtual key {replay!r} was already issued and cannot be revealed again"
                     )
                 connection.execute(
@@ -368,12 +323,14 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
                     connection.execute("ROLLBACK")
                 except BaseException as rollback_error:
                     if delivery_hooks is not None:
-                        raise OperationOutcomeUnknownError(issued=issued) from rollback_error
+                        raise store_errors.OperationOutcomeUnknownError(
+                            issued=issued
+                        ) from rollback_error
                     raise body_error from rollback_error
                 if delivery_hooks is not None:
                     delivery_hooks.rollback()
                 if isinstance(body_error, sqlite3.IntegrityError):
-                    raise KeyIssuanceConflictError(
+                    raise store_errors.KeyIssuanceConflictError(
                         "virtual key issuance conflicts with existing gateway authority"
                     ) from None
                 raise
@@ -399,8 +356,10 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
         if outcome is False:
             if delivery_hooks is not None:
                 delivery_hooks.rollback()
-            raise KeyIssuanceCommitError("virtual key issuance did not commit") from commit_error
-        raise OperationOutcomeUnknownError(issued=issued) from commit_error
+            raise store_errors.KeyIssuanceCommitError(
+                "virtual key issuance did not commit"
+            ) from commit_error
+        raise store_errors.OperationOutcomeUnknownError(issued=issued) from commit_error
 
     def revoke_virtual_key(self, *, organization_id: str, key_id: str) -> bool:
         """Revoke a key idempotently.
@@ -496,7 +455,9 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
             refusal_failover: Whether typed precommit refusals may advance within the pool.
         """
         if isinstance(target, ProjectTarget) and target.catalog_sha256 != catalog_sha256:
-            raise GatewayStoreError("project target catalog digest differs from alias activation")
+            raise store_errors.GatewayStoreError(
+                "project target catalog digest differs from alias activation"
+            )
         now = utc_text(self._clock.now())
         with alias_activation_transaction(
             connect=self._connect,
@@ -521,7 +482,6 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
                 provider_connections=provider_connections,
                 refusal_failover=refusal_failover,
                 now=now,
-                store_error=GatewayStoreError,
                 maximum_bytes=self._serving_snapshot_max_bytes,
             )
 
@@ -652,6 +612,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
             client_ip: Caller IP from the trusted proxy hop, frozen onto the snapshot
                 for the hosted authority's per-key IP enforcement; local SQLite serving
                 has no proxy, so it is simply carried through (usually ``None``).
+            app_title: Optional client application title for usage attribution.
 
         Returns:
             Immutable content-free authority snapshot.
@@ -661,7 +622,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
             AliasNotGrantedError: No active grant resolves the alias.
         """
         if deadline_monotonic <= self._clock.monotonic():
-            raise GatewayStoreError("request deadline has already expired")
+            raise store_errors.GatewayStoreError("request deadline has already expired")
         with self._transaction() as connection:
             organization_id, identity_id, key_id = self._authenticate_in_transaction(
                 connection, raw_key
@@ -686,7 +647,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
                 (organization_id, identity_id, alias),
             ).fetchone()
         if row is None:
-            raise AliasNotGrantedError("requested model alias is not granted")
+            raise store_errors.AliasNotGrantedError("requested model alias is not granted")
         request_id = f"request-{uuid.uuid4().hex}"
         with (
             self._connect() as reader,
@@ -728,7 +689,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
                 # This gateway publishes no provider data-retention postures, so a
                 # zero-data-retention demand cannot be judged; refusing is the
                 # only honest answer.
-                raise ZdrRoutingUnavailableError(
+                raise store_errors.ZdrRoutingUnavailableError(
                     "provider.zdr demands zero-data-retention routing, which this "
                     "gateway cannot judge: it publishes no provider data-retention postures"
                 )
@@ -851,7 +812,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
         try:
             prefix = key_prefix(raw_key)
         except GatewayAuthError as exc:
-            raise InvalidVirtualKeyError("virtual key is invalid") from exc
+            raise store_errors.InvalidVirtualKeyError("virtual key is invalid") from exc
         rows = connection.execute(
             """
             SELECT k.organization_id, k.identity_id, k.key_id,
@@ -878,7 +839,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
             if hmac.compare_digest(fingerprint, str(row["fingerprint_sha256"])):
                 selected = row
         if selected is None:
-            raise InvalidVirtualKeyError("virtual key is invalid")
+            raise store_errors.InvalidVirtualKeyError("virtual key is invalid")
         expires_at = selected["expires_at"]
         expired = expires_at is not None and datetime.fromisoformat(str(expires_at)) <= now
         if (
@@ -887,7 +848,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
             or int(selected["identity_active"]) != 1
             or int(selected["organization_active"]) != 1
         ):
-            raise InvalidVirtualKeyError("virtual key is invalid")
+            raise store_errors.InvalidVirtualKeyError("virtual key is invalid")
         organization_id = str(selected["organization_id"])
         identity_id = str(selected["identity_id"])
         key_id = str(selected["key_id"])
@@ -956,7 +917,9 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
             str(row["operation_kind"]) != operation_kind
             or str(row["request_sha256"]) != request_sha256
         ):
-            raise OperationConflictError("operation ID was reused with different input")
+            raise store_errors.OperationConflictError(
+                "operation ID was reused with different input"
+            )
         return str(row["resource_id"])
 
     @staticmethod

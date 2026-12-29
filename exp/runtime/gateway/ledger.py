@@ -30,6 +30,12 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.interfaces import GatewayClock
+from exp.runtime.gateway.ledger_crash_recovery import (
+    FOLLOW_UP_POLL_SECONDS,
+    CrashReconcileFollowUp,
+    pending_crash_follow_up,
+    reconcile_crashed,
+)
 from exp.runtime.gateway.ledger_errors import (
     AttemptRejectedError as AttemptRejectedError,
 )
@@ -43,7 +49,7 @@ from exp.runtime.gateway.ledger_errors import (
     IdempotencyReplayUnavailableError as IdempotencyReplayUnavailableError,
 )
 from exp.runtime.gateway.ledger_reconciliation import reconcile_terminal_attempt, record_recovery
-from exp.runtime.gateway.ledger_requests import finish_request
+from exp.runtime.gateway.ledger_requests import finish_request, record_request
 from exp.runtime.gateway.ledger_service_tiers import (
     long_context_values,
     record_tier_admission,
@@ -62,6 +68,7 @@ from exp.runtime.gateway.ledger_valuation import (
     billed_unit_columns,
     budget_settlement_nano_usd,
     frozen_usage_cost,
+    image_input_rates,
     observed_usage_cost,
     optional_int,
     usage_source_label,
@@ -106,6 +113,10 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
         self._clock = SystemGatewayClock() if clock is None else clock
         self._busy_timeout_ms = busy_timeout_ms
         initialize_database(database_path, busy_timeout_ms=busy_timeout_ms)
+
+    def release_callback_resources(self) -> None:
+        """Evict cached snapshot handles without closing the shared memo or active proofs."""
+        self.classification_memo.clear()
 
     @contextmanager
     def prepare_chain_authority(
@@ -196,82 +207,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
         now = self._clock.now()
         remaining = max(0.0, authorization.deadline_monotonic - self._clock.monotonic())
         deadline_at = now + timedelta(seconds=remaining)
-        if authorization.caller_operation_sha256 is not None:
-            prior = connection.execute(
-                """
-                SELECT canonical_request_sha256, terminal_state, failed_without_effects,
-                  NOT EXISTS (SELECT 1 FROM gateway_attempts AS a
-                    WHERE a.request_id = gateway_requests.request_id) AS no_dispatch
-                FROM gateway_requests
-                WHERE organization_id = ? AND identity_id = ?
-                  AND alias_revision_id = ? AND api_surface = ?
-                  AND caller_operation_sha256 = ?
-                ORDER BY rowid DESC LIMIT 1
-                """,
-                (
-                    authorization.organization_id,
-                    authorization.identity_id,
-                    authorization.alias_revision_id,
-                    authorization.surface.value,
-                    authorization.caller_operation_sha256,
-                ),
-            ).fetchone()
-            if prior is not None:
-                if str(prior["canonical_request_sha256"]) != (
-                    authorization.canonical_request_sha256
-                ):
-                    # A failed request never authorizes different content under the same key.
-                    raise IdempotencyConflictError(
-                        "caller operation key was reused with different request content"
-                    )
-                if not (
-                    str(prior["terminal_state"])
-                    in {"expired_before_dispatch", "unknown_after_crash"}
-                    or (
-                        prior["terminal_state"] == "failed"
-                        and prior["failed_without_effects"]
-                        and prior["no_dispatch"]
-                    )
-                ):
-                    raise IdempotencyReplayUnavailableError(
-                        "matching keyed request exists but durable content replay is unavailable"
-                    )
-        alias_row = connection.execute(
-            """
-            SELECT alias_id FROM alias_revisions
-            WHERE organization_id = ? AND revision_id = ?
-            """,
-            (authorization.organization_id, authorization.alias_revision_id),
-        ).fetchone()
-        if alias_row is None:
-            raise GatewayLedgerError("authorized alias revision is not present in the ledger")
-        connection.execute(
-            """
-            INSERT INTO gateway_requests (
-                request_id, organization_id, identity_id, key_id, alias_id,
-                alias_revision_id, api_surface, canonical_request_sha256,
-                caller_operation_sha256, accepted_at, deadline_at,
-                app_referer, app_title, client_app, user_agent
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                authorization.request_id,
-                authorization.organization_id,
-                authorization.identity_id,
-                authorization.virtual_key_id,
-                str(alias_row["alias_id"]),
-                authorization.alias_revision_id,
-                authorization.surface.value,
-                authorization.canonical_request_sha256,
-                authorization.caller_operation_sha256,
-                utc_text(now),
-                utc_text(deadline_at),
-                authorization.app_referer,
-                authorization.app_title,
-                authorization.client_app,
-                authorization.user_agent,
-            ),
-        )
+        record_request(connection, authorization=authorization, now=now, deadline_at=deadline_at)
 
     def start_attempt(
         self,
@@ -303,6 +239,9 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             preferred_deployment: The route's bypassed preferred rung, given
                 only when it differs from ``deployment``; its base rates are
                 frozen for the settle-time counterfactual cost.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -365,6 +304,9 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             preferred_deployment: The route's bypassed preferred rung, given
                 only when it differs from ``deployment``; its base rates are
                 frozen for the settle-time counterfactual cost.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -445,10 +387,11 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
                 preferred_input_rate, preferred_cached_input_rate,
                 preferred_cache_creation_input_rate, preferred_cache_creation_1h_input_rate,
                 preferred_output_rate, preferred_reasoning_rate, unit_prices,
+                image_input_rate, long_context_image_input_rate,
                 state, started_at, budget_period_start, budget_reserved_nano_usd
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 'dispatched', ?, ?, ?
             )
             """,
@@ -500,6 +443,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
                 if preferred_prices is None
                 else preferred_prices.reasoning_nano_usd_per_million_tokens,
                 None if prices.units is None else prices.units.model_dump_json(),
+                *image_input_rates(prices),
                 utc_text(now),
                 period_start,
                 maximum_cost_nano_usd,
@@ -557,6 +501,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             web_search_requests: Gateway-executed web searches billed to the attempt.
             tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
                 Both meters are priced by the hosted ledger; not yet persisted or priced locally.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         with self._transaction() as connection:
             self.apply_finish_attempt(
@@ -613,6 +558,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             upstream_provider: The upstream an aggregator rung (OpenRouter) named as serving.
             web_search_requests: Accepted for the shared settle signature (see ``finish_attempt``).
             tool_search_requests: Accepted alongside ``web_search_requests``; same local status.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         del web_search_requests, tool_search_requests  # Hosted ledger prices both meters.
         state, normalized_failure, failure_message, usage = _terminal_values(
@@ -630,7 +576,8 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
                    preferred_deployment_id, preferred_input_rate,
                    preferred_cached_input_rate, preferred_output_rate,
                    preferred_cache_creation_input_rate, preferred_cache_creation_1h_input_rate,
-                   preferred_reasoning_rate, unit_prices,
+                   preferred_reasoning_rate, unit_prices, image_input_rate,
+                   long_context_image_input_rate,
                    (SELECT api_surface FROM gateway_requests
                     WHERE request_id = gateway_attempts.request_id) AS api_surface
             FROM gateway_attempts WHERE attempt_id = ?
@@ -685,7 +632,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
                 ratelimit_remaining_requests = ?, ratelimit_limit_tokens = ?,
                 ratelimit_remaining_tokens = ?, upstream_provider = ?,
                 billed_unit_kind = ?, billed_unit_variant = ?, billed_quantity_milli = ?,
-                billed_unit_rate = ?
+                billed_unit_rate = ?, billed_input_quantity_milli = ?
             WHERE attempt_id = ? AND state = 'dispatched'
             """,
             (
@@ -822,73 +769,64 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             web_search_requests=web_search_requests,
         )
 
-    def reconcile_crashed_requests(self, *, cleanup_grace: timedelta) -> tuple[int, int]:
-        """Settle expired pre-dispatch and dispatched work after a crash.
+    def reconcile_crashed_requests(
+        self, *, cleanup_grace: timedelta, request_ids: frozenset[str] | None = None
+    ) -> tuple[int, int]:
+        """Settle expired pre-dispatch, failover-orphaned, and dispatched work after a crash.
 
         Args:
             cleanup_grace: Additional bound allowed for upstream cleanup after deadline.
+            request_ids: When given, only these requests and their attempts are settled.
 
         Returns:
-            Counts of expired pre-dispatch requests and unknown dispatched attempts.
+            Counts of reconciled open requests and unknown dispatched attempts.
         """
         if cleanup_grace < timedelta(0):
             raise ValueError("cleanup grace cannot be negative")
         now = self._clock.now()
-        expired_requests = 0
-        unknown_attempts = 0
         with self._transaction() as connection:
-            request_rows = connection.execute(
-                """
-                SELECT r.request_id, r.deadline_at,
-                       EXISTS(
-                           SELECT 1 FROM gateway_attempts AS a WHERE a.request_id = r.request_id
-                       ) AS has_attempt
-                FROM gateway_requests AS r WHERE r.terminal_state IS NULL
-                """
-            ).fetchall()
-            for request in request_rows:
-                deadline = datetime.fromisoformat(str(request["deadline_at"]))
-                if int(request["has_attempt"]) == 0 and deadline <= now:
-                    connection.execute(
-                        """
-                        UPDATE gateway_requests
-                        SET terminal_state = 'expired_before_dispatch', terminal_at = ?
-                        WHERE request_id = ? AND terminal_state IS NULL
-                        """,
-                        (utc_text(now), str(request["request_id"])),
-                    )
-                    expired_requests += 1
-            attempt_rows = connection.execute(
-                """
-                SELECT a.attempt_id, a.request_id, r.deadline_at
-                FROM gateway_attempts AS a
-                JOIN gateway_requests AS r ON r.request_id = a.request_id
-                WHERE a.state = 'dispatched'
-                """
-            ).fetchall()
-            for attempt in attempt_rows:
-                deadline = datetime.fromisoformat(str(attempt["deadline_at"]))
-                if deadline + cleanup_grace > now:
-                    continue
-                connection.execute(
-                    """
-                    UPDATE gateway_attempts
-                    SET state = 'unknown_after_crash', terminal_at = ?,
-                        usage_source = 'unknown'
-                    WHERE attempt_id = ? AND state = 'dispatched'
-                    """,
-                    (utc_text(now), str(attempt["attempt_id"])),
+            return reconcile_crashed(
+                connection, now=now, cleanup_grace=cleanup_grace, request_ids=request_ids
+            )
+
+    def start_crash_follow_up(
+        self, *, cleanup_grace: timedelta, poll_seconds: float = FOLLOW_UP_POLL_SECONDS
+    ) -> CrashReconcileFollowUp | None:
+        """Schedule reconciles of the rows a startup reconcile left open, each when due.
+
+        Call it right after the startup reconcile and before serving, so every
+        open row belongs to a stopped process.
+
+        Args:
+            cleanup_grace: The bound the startup reconcile applied.
+            poll_seconds: Longest real wait between two clock reads.
+
+        Returns:
+            The running follow-up the owner must close at shutdown, or ``None``.
+        """
+        with self._connect() as connection:
+            pending = pending_crash_follow_up(connection, cleanup_grace=cleanup_grace)
+        if pending is None:
+            return None
+        request_ids = pending.request_ids
+
+        def next_due() -> datetime | None:
+            """Return when the next still-open startup row is due, or ``None``."""
+            with self._connect() as connection:
+                remaining = pending_crash_follow_up(
+                    connection, cleanup_grace=cleanup_grace, request_ids=request_ids
                 )
-                connection.execute(
-                    """
-                    UPDATE gateway_requests
-                    SET terminal_state = 'unknown_after_crash', terminal_at = ?
-                    WHERE request_id = ? AND terminal_state IS NULL
-                    """,
-                    (utc_text(now), str(attempt["request_id"])),
-                )
-                unknown_attempts += 1
-        return expired_requests, unknown_attempts
+            return None if remaining is None else remaining.due_at
+
+        return CrashReconcileFollowUp(
+            due_at=pending.due_at,
+            reconcile=lambda: self.reconcile_crashed_requests(
+                cleanup_grace=cleanup_grace, request_ids=request_ids
+            ),
+            clock=self._clock,
+            poll_seconds=poll_seconds,
+            next_due=next_due,
+        )
 
     def usage(
         self, *, organization_id: str, identity_id: str | None = None

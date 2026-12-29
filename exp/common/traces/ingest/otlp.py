@@ -62,6 +62,10 @@ class TraceNormalizationIssue:
     Args:
         source_record: Stable source location, such as a JSONL line number or trace identity.
         message: Human-readable validation reason.
+
+    Attributes:
+        source_record: Source record associated with this diagnostic.
+        message: Diagnostic describing the failure.
     """
 
     source_record: str
@@ -78,6 +82,12 @@ class TraceNormalizationResult:
         identity_evidence: Exact model-span provenance from a telemetry-aware normalizer. ``None``
             marks direct or programmatic records whose digest origin is unspecified.
         source: Original corpus identity, retained even if every record is excluded.
+
+    Attributes:
+        traces: Canonical traces in source order.
+        issues: Diagnostics for excluded or malformed records.
+        identity_evidence: Provenance for normalized model identifiers.
+        source: Provenance of the original input.
     """
 
     traces: tuple[Trace, ...]
@@ -93,7 +103,13 @@ class TraceNormalizationResult:
 
 @dataclass(frozen=True)
 class _RawSpan:
-    """One decoded OTLP span with inherited resource attributes."""
+    """One decoded OTLP span with inherited resource attributes.
+
+    Attributes:
+        raw: Original record before canonical conversion.
+        resource_attributes: Attributes inherited from the telemetry resource.
+        ordinal: Position in source order used to resolve ties.
+    """
 
     raw: JsonObject
     resource_attributes: JsonObject

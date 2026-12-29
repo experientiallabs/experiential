@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from pydantic import Field, ValidationError, model_validator
 
-from exp.common.core.artifacts import ArtifactInput, ContractModel, Sha256, sha256_json
+from exp.common.core.artifacts import ContractModel, Sha256, sha256_json
 from exp.common.models.catalog import (
     BillingSource,
     ConnectionConfig,
@@ -20,7 +20,6 @@ from exp.common.models.catalog import (
     GatewayTokenPrices,
     ModelCatalog,
     ModelRecord,
-    SFTModelProvenance,
 )
 from exp.common.models.dispatch_policy import GatewayThrottleRedialPolicy
 from exp.common.models.gateway_catalog import (
@@ -44,7 +43,7 @@ from exp.common.models.gateway_chains import (
     expand_model_chain,
 )
 from exp.common.models.gateway_pools import GatewayEquivalenceCertification, GatewayPoolRecord
-from exp.common.models.model import ModelCapabilities, ModelSnapshot
+from exp.common.models.model import ModelCapabilities
 
 _DIGEST = "a" * 64
 
@@ -221,7 +220,13 @@ def test_poolless_tombstone_requires_capable_reader_even_under_tolerant_loading(
 
 
 class _PreChainSchema5(ContractModel):
-    """Frozen current-main top-level reader shape without model-chain execution."""
+    """Frozen current-main top-level reader shape without model-chain execution.
+
+    Attributes:
+        schema_version: Version of the serialized record format. At least 1. Defaults to 5.
+        deployments: Serving deployments included in this snapshot. Empty by default.
+        pools: Groups of deployments serving the same exact model. Empty by default.
+    """
 
     schema_version: int = Field(default=5, ge=1)
     deployments: tuple[ExactModelDeployment, ...] = ()
@@ -233,7 +238,11 @@ class _PreChainSchema5(ContractModel):
 
 
 class _PreChainSchema4(_PreChainSchema5):
-    """Older stable reader uses tolerant parsing for schema-five documents."""
+    """Read newer catalog fields using the version-four fixture.
+
+    Attributes:
+        schema_version: Positive format identifier, defaulting to four.
+    """
 
     schema_version: int = Field(default=4, ge=1)
 
@@ -284,9 +293,12 @@ def test_populated_chains_require_a_feature_floor_not_only_schema5() -> None:
 
 
 def test_load_forward_compatible_drops_unknown_fields_and_reports_them() -> None:
-    """A snapshot authored by a newer build (unknown top-level and nested pool
+    """Report unfamiliar fields when loading a newer snapshot.
+
+    A snapshot authored by a newer build (unknown top-level and nested pool
     fields) parses with those fields dropped and reported, so an old pod reading
-    it mid-roll never hard-fails on ``extra="forbid"``."""
+    it mid-roll never hard-fails on ``extra="forbid"``.
+    """
     catalog = _minimal_normalized()
     raw = json.loads(catalog.model_dump_json())
     raw["future_top_level"] = {"anything": 1}
@@ -298,8 +310,11 @@ def test_load_forward_compatible_drops_unknown_fields_and_reports_them() -> None
 
 
 def test_load_forward_compatible_still_enforces_required_fields_and_invariants() -> None:
-    """Only unknown extras are tolerated: a genuinely malformed snapshot (a
-    required field removed) still raises instead of being silently served."""
+    """Validate required deployment data even when ignoring unknown fields.
+
+    Only unknown extras are tolerated: a genuinely malformed snapshot (a
+    required field removed) still raises instead of being silently served.
+    """
     raw = json.loads(_minimal_normalized().model_dump_json())
     del raw["pools"][0]["exact_model_id"]
     with pytest.raises(ValidationError):
@@ -324,9 +339,12 @@ def test_is_foreign_snapshot_tracks_the_schema_version() -> None:
 
 
 def test_wild_schema_version_is_not_foreign_and_fails_closed() -> None:
-    """Corruption guard: a schema_version beyond the sane range is NOT trusted as
+    """Reject implausible schema versions.
+
+    Corruption guard: a schema_version beyond the sane range is NOT trusted as
     a real cross-build skew, so it takes the strict digest path and fails closed
-    (never served unverified) instead of suppressing the pinned-digest check."""
+    (never served unverified) instead of suppressing the pinned-digest check.
+    """
     wild = _minimal_normalized().model_copy(
         update={"schema_version": SANE_MAX_SNAPSHOT_SCHEMA_VERSION + 1}
     )
@@ -336,8 +354,11 @@ def test_wild_schema_version_is_not_foreign_and_fails_closed() -> None:
 
 
 def test_read_pinned_snapshot_same_version_requires_the_exact_digest() -> None:
-    """A same-version snapshot must reproduce its pinned digest; a mismatch is
-    content tampering and fails closed with a distinct error."""
+    """Check the content digest of a same-version snapshot.
+
+    A same-version snapshot must reproduce its pinned digest; a mismatch is
+    content tampering and fails closed with a distinct error.
+    """
     catalog = _minimal_normalized()
     assert (
         read_pinned_normalized_snapshot(
@@ -350,10 +371,13 @@ def test_read_pinned_snapshot_same_version_requires_the_exact_digest() -> None:
 
 
 def test_read_pinned_snapshot_upgrades_schema_3_and_refuses_older_money_units() -> None:
-    """Schema 3 (the previous build's micro-USD snapshot) is UPGRADED at read
+    """Accept only supported price units in pinned snapshots.
+
+    Schema 3 (the previous build's micro-USD snapshot) is UPGRADED at read
     time by version (see ``nano_usd_upgrade_test`` for the price twin pins);
     schema 1 and 2 are refused by name; a schema-4 document smuggling a micro
-    key is refused. The refusal is its own error, never a digest mismatch."""
+    key is refused. The refusal is its own error, never a digest mismatch.
+    """
     assert SNAPSHOT_SCHEMA_VERSION == 5
     assert FIRST_NANO_USD_SNAPSHOT_SCHEMA_VERSION == 4
     micro: dict[str, Any] = json.loads(_minimal_normalized().model_dump_json())
@@ -379,7 +403,9 @@ def test_read_pinned_snapshot_upgrades_schema_3_and_refuses_older_money_units() 
 
 
 def test_read_pinned_snapshot_serves_a_cross_version_snapshot_without_the_digest_check() -> None:
-    """Roll-safety guard: a snapshot from a NEWER build (higher schema_version,
+    """Honor the stored digest when reading a supported foreign schema.
+
+    Roll-safety guard: a snapshot from a NEWER build (higher schema_version,
     an unknown pool field, a digest this build cannot recompute) is SERVED under
     its pinned digest rather than raising, so a rolling deploy never hard-fails.
     """
@@ -762,59 +788,6 @@ def test_normalized_deployment_rejects_inconsistent_reasoning_metadata() -> None
                 )
             ),
         )
-
-
-def test_tinker_and_sft_records_are_not_gateway_deployments() -> None:
-    """Training handles retain provenance without being treated as operational model routes."""
-    sampling_handle = "tinker://sampling/run-1"
-    provenance = SFTModelProvenance(
-        source_dataset=ArtifactInput(artifact_id="dataset", sha256=_DIGEST),
-        optimization_config=ArtifactInput(artifact_id="config", sha256="b" * 64),
-        training_spec_sha256="c" * 64,
-        run_id="run-1",
-        model_id="model-1",
-        model_sha256="d" * 64,
-        result_id="result-1",
-        result_sha256="e" * 64,
-        base_model=ModelSnapshot(
-            provider="tinker",
-            model_id="base",
-            billing_source=BillingSource.CUSTOMER_MANAGED,
-            capabilities_sha256="f" * 64,
-            connection_sha256="0" * 64,
-        ),
-        connection_config_sha256="1" * 64,
-        sampling_handle_sha256=sha256_json({"sampling_handle": sampling_handle}),
-    )
-    catalog = ModelCatalog(
-        connections={
-            "openai": ConnectionConfig(provider="openai"),
-            "tinker": ConnectionConfig(provider="tinker"),
-        },
-        models={
-            "regular": ModelRecord(
-                connection="openai",
-                model="gpt-coding",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-            ),
-            "training": ModelRecord(
-                connection="openai",
-                model=sampling_handle,
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                sft_provenance=provenance,
-            ),
-            "tinker-handle": ModelRecord(
-                connection="tinker",
-                model="base",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-            ),
-        },
-    )
-
-    normalized = normalize_gateway_catalog(catalog)
-
-    assert tuple(item.source_alias for item in normalized.deployments) == ("regular",)
-    assert normalized.identity_sha256() == normalize_gateway_catalog(catalog).identity_sha256()
 
 
 def test_operator_certified_pool_preserves_explicit_deployment_order_and_provenance() -> None:

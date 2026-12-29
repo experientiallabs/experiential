@@ -48,7 +48,7 @@ impl ResponsesSseEncoder {
             json!({
                 "code": "server_error",
                 "message": failure
-                    .map(|failure| failure.caller_message().to_string())
+                    .map(|failure| failure.caller_message())
                     .unwrap_or_else(|| "Gateway stream failed.".to_string()),
             })
         } else {
@@ -92,6 +92,12 @@ impl ResponsesSseEncoder {
                 Value::Null
             },
         });
+        if let Some(limit) = self.envelope.max_tool_calls {
+            response
+                .as_object_mut()
+                .expect("response envelope is an object")
+                .insert("max_tool_calls".to_string(), json!(limit));
+        }
         if !self.envelope.ignored_parameters.is_empty() {
             response
                 .as_object_mut()

@@ -109,6 +109,18 @@ def test_common_marked_prefix_preserves_system_contents_and_generation() -> None
     assert _profile().preserves_cache_control is False
 
 
+def test_safety_identifier_stays_on_generation_and_out_of_the_cached_prefix() -> None:
+    """The current request's label survives a cache hit without tagging the shared content."""
+    request = _request()
+    payload = _payload(request)
+    payload["labels"] = {"safety_identifier": "a" * 63}
+    plan = build_google_cache_plan(_profile(), request, payload)
+    assert plan is not None
+    assert plan.prefix_sha256 == _plan(request).prefix_sha256
+    assert "labels" not in plan.create_payload
+    assert plan.apply("cachedContents/abc")["labels"] == payload["labels"]
+
+
 def test_captured_shape_decoder_retains_positions_and_last_explicit_checkpoint() -> None:
     """Synthetic data follows retained multi-system-block and user-block shapes."""
     request = decode_messages(
@@ -636,7 +648,6 @@ def test_plain_assistant_history_after_prefix_is_retained_verbatim() -> None:
 
 def test_automatic_vertex_plans_preserve_changed_suffix_and_schema() -> None:
     """Whole-message caches share exact prefix bytes while schemas stay per request."""
-
     profile = _profile(
         f"https://aiplatform.us.rep.googleapis.com/v1/projects/fruit-project/locations/us/"
         f"publishers/google/models/{_MODEL}:streamGenerateContent?alt=sse"
@@ -661,6 +672,8 @@ def test_automatic_vertex_plans_preserve_changed_suffix_and_schema() -> None:
         }
     )
     a, b = _payload(first), _payload(second)
+    a["labels"] = {"safety_identifier": "first"}
+    b["labels"] = {"safety_identifier": "second"}
     b["generationConfig"] = {
         "responseMimeType": "application/json",
         "responseJsonSchema": {
@@ -676,6 +689,8 @@ def test_automatic_vertex_plans_preserve_changed_suffix_and_schema() -> None:
         assert plan.create_url.startswith("https://aiplatform.us.rep.googleapis.com/")
         restored = deepcopy(plan.generation_payload)
         resource = plan.create_payload
+        assert "labels" not in resource
+        assert restored["labels"] == original["labels"]
         restored["systemInstruction"] = resource["systemInstruction"]
         restored["contents"] = cast("list[JsonValue]", resource["contents"]) + cast(
             "list[JsonValue]", restored["contents"]
@@ -717,7 +732,6 @@ def test_jurisdictional_endpoint_requires_exact_host_and_location(location: str)
 @pytest.mark.parametrize("shape", ["history", "single", "oversized"])
 def test_automatic_cache_skips_unsupported_shapes(shape: str) -> None:
     """Automatic selection never invents message boundaries or caches history."""
-
     profile = _profile(
         f"https://aiplatform.us.rep.googleapis.com/v1/projects/fruit-project/locations/us/publishers/google/models/{_MODEL}:streamGenerateContent"
     )
@@ -808,12 +822,14 @@ def test_automatic_studio_plans_offer_a_lone_system_prefix() -> None:
 
 
 def _vertex_profile() -> GatewayWireProfile:
+    """Build a wire profile for the regional Vertex endpoint."""
     return _profile(
         f"https://aiplatform.us.rep.googleapis.com/v1/projects/fruit-project/locations/us/publishers/google/models/{_MODEL}:streamGenerateContent"
     )
 
 
 def _tool_request(*tools: GatewayToolDefinition, tool_choice: str | None = None) -> GatewayRequest:
+    """Attach tool history to the base cache request."""
     return _request().model_copy(
         update={
             "messages": (
@@ -857,6 +873,7 @@ def test_automatic_tool_caches_are_keyed_by_the_toolset() -> None:
     profile = _vertex_profile()
 
     def digests(request: GatewayRequest) -> set[str]:
+        """Return the automatic cache identities for the selected profiles."""
         plans = build_automatic_google_cache_plans(profile, request, _payload(request))
         assert plans
         return {plan.prefix_sha256 for plan in plans}

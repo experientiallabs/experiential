@@ -184,7 +184,7 @@ pub(super) async fn open_against_body(status_line: &str, body: &str, model: &str
     open_dialect_against_body(status_line, body, model, Dialect::OpenAiCompatible).await
 }
 
-async fn open_dialect_against_body(
+pub(super) async fn open_dialect_against_body(
     status_line: &str,
     body: &str,
     model: &str,
@@ -364,7 +364,9 @@ async fn status_only_classifications_carry_the_status_as_ledger_detail() {
     assert_eq!(failure.provider_detail.as_deref(), Some("http 503"));
     assert_eq!(
         failure.public_error().message,
-        "provider service failed; retry after a short delay",
+        "The model's provider had a server error and no other provider for this model \
+         could take the request. Retry after a short delay; if it keeps failing, choose \
+         another model.",
         "a server-side class never relays detail to the caller"
     );
     let throttled = open_against_body("429 Too Many Requests", "", "m").await;
@@ -405,7 +407,7 @@ async fn a_refused_connection_names_the_transport_fault_for_the_ledger() {
     );
     assert_eq!(
         failure.public_error().message,
-        "provider transport failed; retry the request"
+        "The gateway could not reach the model's provider. Retry after a short delay; if it keeps failing, choose another model."
     );
 }
 
@@ -464,7 +466,7 @@ async fn a_content_filter_4xx_is_a_refusal_not_a_request_shape_error() {
     assert!(failure.provider_detail.is_some());
     assert_eq!(
         failure.public_error().message,
-        "provider refused the request: content policy"
+        "The model's provider declined this request (content policy). Rephrase the request or choose another model."
     );
 }
 
@@ -533,14 +535,14 @@ async fn an_azure_streamed_content_filter_chunk_under_a_400_is_a_refusal() {
     assert_eq!(public.code, "refusal");
     assert_eq!(
         public.message,
-        "provider refused the request: content policy"
+        "The model's provider declined this request (content policy). Rephrase the request or choose another model."
     );
     let messages = crate::encode_messages::anthropic_error_body(&public);
     assert_eq!(messages["error"]["type"], "invalid_request_error");
     assert_eq!(messages["error"]["refusal_reason"], "content_policy");
     assert_eq!(
         messages["error"]["message"],
-        "provider refused the request: content policy"
+        "The model's provider declined this request (content policy). Rephrase the request or choose another model."
     );
     // A chunk with only an error verdict (no finish yet) is the same refusal;
     // a stream of ordinary chunks stays a request-shape error.
@@ -660,7 +662,7 @@ async fn gemini_relay_refusal_http_403_keeps_the_bounded_public_contract() {
         );
         assert_eq!(
             public.message,
-            "provider refused the request: content policy"
+            "The model's provider declined this request (content policy). Rephrase the request or choose another model."
         );
         assert!(!public
             .json_body()
@@ -756,30 +758,53 @@ async fn a_plain_403_stays_a_credential_failure() {
 }
 
 #[tokio::test]
-async fn an_account_policy_block_is_a_credential_failure_under_any_relay_status() {
-    // OpenRouter's relay of OpenAI's account block on openai/gpt-6.1-sol: the
-    // generic invalid_prompt 400 with OpenAI's document in metadata.raw, and
-    // the flat 403. Both are the ACCOUNT's verdict, so both fail over.
+async fn an_end_user_policy_block_is_a_refusal_under_any_relay_status() {
+    // OpenRouter's relay of a block on the END USER the request carries: the
+    // flat 403 body, and the generic
+    // invalid_prompt 400 with OpenAI's document in metadata.raw. None is a
+    // verdict on the account credential.
+    let flat = r#"{"error":{"code":403,"message":"Policy Violation: this user has been blocked for a previous policy violation. Learn more: https://openrouter.ai/docs"}}"#;
     let relayed = r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"message\":\"Policy Violation: this user has been blocked for a previous policy violation\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_prompt\"}}","provider_name":"OpenAI"}}}"#;
-    let flat = r#"{"error":{"message":"Policy Violation: this user has been blocked for a previous policy violation","code":403}}"#;
-    for (status, body) in [("400 Bad Request", relayed), ("403 Forbidden", flat)] {
+    for (status, body) in [("403 Forbidden", flat), ("400 Bad Request", relayed)] {
         let failure = open_against_body(status, body, "openai/gpt-6.1-sol").await;
-        assert_eq!(failure.failure_class, FailureClass::ProviderAuthentication);
-        assert!(failure.failover_eligible && !failure.retryable_same_deployment);
-        assert!(failure.refusal_reason.is_none());
+        assert_eq!(failure.failure_class, FailureClass::Refusal, "{status}");
+        assert_eq!(
+            failure.refusal_reason,
+            Some(crate::errors::RefusalReason::ContentPolicy)
+        );
+        assert!(failure.provider_content_filter && !failure.retryable_same_deployment);
         assert!(failure
             .provider_detail
             .as_deref()
-            .is_some_and(|detail| detail.ends_with("account_policy_block")));
+            .is_some_and(|detail| detail.ends_with("end_user_policy_block")));
+        let public = failure.public_error();
+        assert_eq!(public.code, "refusal");
+        assert!(public.message.contains("end user"), "{}", public.message);
+        assert!(!public
+            .message
+            .to_ascii_lowercase()
+            .contains("authentication"));
     }
     // The same block arriving in-stream (OpenRouter's response.failed).
-    assert_eq!(
-        crate::stream_errors::classify_stream_error(
-            Some("invalid_prompt"),
-            Some("Policy Violation: this user has been blocked for a previous policy violation"),
-        ),
-        crate::stream_errors::StreamErrorKind::ProviderAuthentication
+    let kind = crate::stream_errors::classify_stream_error(
+        Some("invalid_prompt"),
+        Some("Policy Violation: this user has been blocked for a previous policy violation"),
     );
+    assert_eq!(kind, crate::stream_errors::StreamErrorKind::EndUserBlocked);
+    let failure = crate::stream_errors::stream_failure(kind, None);
+    assert_eq!(failure.failure_class, FailureClass::Refusal);
+}
+
+#[tokio::test]
+async fn a_plain_invalid_key_403_stays_a_credential_failure() {
+    let failure = open_against_body(
+        "403 Forbidden",
+        r#"{"error":{"code":403,"message":"Invalid API key"}}"#,
+        "openai/gpt-6.1-sol",
+    )
+    .await;
+    assert_eq!(failure.failure_class, FailureClass::ProviderAuthentication);
+    assert!(failure.failover_eligible && failure.refusal_reason.is_none());
 }
 
 #[tokio::test]

@@ -20,6 +20,12 @@ class ProgressEvent:
         completed: Exact completed unit count, present only with ``total``.
         total: Exact total unit count, present only with ``completed``.
         detail: Optional short qualifier distinguishing repeated stages.
+
+    Attributes:
+        stage: Phase of the current operation.
+        completed: Number of work units completed.
+        total: Expected number of work units when known.
+        detail: Additional message for the current operation.
     """
 
     stage: str
@@ -64,3 +70,30 @@ def report(
     """
     if hook is not None:
         hook(ProgressEvent(stage=stage, completed=completed, total=total, detail=detail))
+
+
+def qualified(hook: ProgressHook | None, detail: str) -> ProgressHook | None:
+    """Re-emit a service's events under one distinguishing qualifier.
+
+    Args:
+        hook: Downstream observer, or ``None`` when nobody is watching.
+        detail: Short qualifier separating repeated stages, such as an index name.
+
+    Returns:
+        A forwarding hook carrying the qualifier, or ``None`` when the observer is absent.
+    """
+    if hook is None:
+        return None
+
+    def forward(event: ProgressEvent) -> None:
+        """Forward one event with the owning command's qualifier attached."""
+        hook(
+            ProgressEvent(
+                stage=event.stage,
+                completed=event.completed,
+                total=event.total,
+                detail=event.detail or detail,
+            )
+        )
+
+    return forward

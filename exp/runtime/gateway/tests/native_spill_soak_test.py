@@ -138,7 +138,13 @@ class _DetachedServer(ThreadingHTTPServer):
 
 @dataclass(frozen=True)
 class _SoakEngine:
-    """One live native serving subprocess and its access facts."""
+    """One live native serving subprocess and its access facts.
+
+    Attributes:
+        port: Local listener port assigned to the fixture.
+        raw_keys: Keys issued to the simulated callers.
+        database_path: SQLite file used by the test gateway.
+    """
 
     port: int
     raw_keys: tuple[str, str]

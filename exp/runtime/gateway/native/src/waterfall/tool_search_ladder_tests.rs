@@ -144,6 +144,7 @@ fn plane() -> Py<PyAny> {
 fn wire_json(url: &str) -> Value {
     json!({
         "provider": "openai",
+        "upstream": "openai",
         "deployment_id": "a",
         "dialect": "openai_compatible",
         "url": url,
@@ -242,6 +243,7 @@ impl SearchHarness {
             output_token_cap: None,
             tool_search: Some(tool_search),
             output_guardrails: None,
+            buffered: &[],
         };
         let won = acquire_attempt(&context, &mut guard).await;
         (won, guard)

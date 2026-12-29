@@ -5,7 +5,8 @@
 use serde_json::Value;
 
 use super::super::{
-    finish_open_tools_relay, finish_open_tools_truncated, malformed, parse_object, Normalizer,
+    finish_open_tools_relay, finish_open_tools_truncated, malformed, malformed_tool_call,
+    parse_object, Normalizer,
 };
 use crate::errors::Failure;
 use crate::events::{require_u64, Event, ToolAccumulator};
@@ -134,6 +135,7 @@ impl Normalizer {
         frame: &crate::sse::SseEvent,
     ) -> Result<Vec<Event>, Failure> {
         if frame.data == "[DONE]" {
+            self.chat_logprobs.end_stream();
             return self.finish_openai_compatible_stream();
         }
         let payload = parse_object(&frame.data)?;
@@ -156,28 +158,58 @@ impl Normalizer {
             None
         };
         let raw_message = envelope.as_ref().and_then(|envelope| envelope.message);
+        let parameter = envelope
+            .as_ref()
+            .and_then(|envelope| envelope.param.clone());
         if envelope.is_some() {
-            let (code, message) = match envelope {
+            let (code, message, parameter) = match envelope {
                 Some(envelope) => {
-                    let message = envelope.message.map(|message| {
-                        // An aggregator's generic sentence yields to the
-                        // upstream provider's own (OpenRouter metadata.raw).
+                    // An aggregator's generic sentence yields to the upstream
+                    // provider's own (OpenRouter metadata.raw), and so do its
+                    // code and parameter decide the worded-refusal guard
+                    // (`provider_refusal`). A raw that is not an envelope is
+                    // never read as a worded refusal.
+                    let upstream =
                         envelope
                             .error_object
-                            .and_then(|error| {
+                            .zip(envelope.message)
+                            .and_then(|(error, message)| {
                                 crate::param_attribution::upstream_relayed_message(error, message)
-                            })
-                            .unwrap_or_else(|| message.to_string())
-                    });
-                    (envelope.code, message)
+                                    .map(|sentence| {
+                                        (
+                                            sentence,
+                                            crate::provider_refusal::aggregator_upstream(error),
+                                        )
+                                    })
+                            });
+                    match upstream {
+                        Some((sentence, facts)) => {
+                            let (code, named) =
+                                facts.map_or((None, true), |facts| (facts.code, facts.parameter));
+                            // The outer code still classifies the frame, save
+                            // a wrapped typed refusal code (its own rules).
+                            let typed = crate::stream_errors::is_refusal_code(code.as_deref());
+                            let vetoed =
+                                named || crate::provider_refusal::code_vetoes(code.as_deref());
+                            let parameter = vetoed.then(|| "upstream".to_string()).or(parameter);
+                            let code = if typed { code } else { envelope.code };
+                            (code, Some(sentence), parameter)
+                        }
+                        None => (
+                            envelope.code,
+                            envelope.message.map(str::to_string),
+                            parameter,
+                        ),
+                    }
                 }
-                None => (None, None),
+                None => (None, None, parameter),
             };
             return Ok(vec![Event::Failed(self.provider_stream_failure(
                 "openai_compatible",
                 code.as_deref(),
                 raw_message,
                 message.as_deref(),
+                parameter.as_deref(),
             ))]);
         }
         let mut events = Vec::new();
@@ -252,9 +284,43 @@ impl Normalizer {
                     _ => String::new(),
                 }
             };
+            let delta = choice.get("delta");
+            // Exactly the reasoning value the decoder emits: a string only.
+            let mut reasoning = delta
+                .and_then(|delta| {
+                    delta
+                        .get("reasoning_content")
+                        .filter(|value| !value.is_null())
+                        .or_else(|| delta.get("reasoning"))
+                })
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let (thinking, thinking_after_answer) = typed_thinking(delta);
+            reasoning.push_str(&thinking);
+            let present = |key: &str| {
+                delta
+                    .and_then(|delta| delta.get(key))
+                    .is_some_and(|value| match value {
+                        Value::Null => false,
+                        Value::Array(items) => !items.is_empty(),
+                        _ => true,
+                    })
+            };
             let output = crate::capture::logprobs::FrameOutput {
                 content: text("content"),
                 refusal: text("refusal"),
+                reasoning,
+                finishes: choice
+                    .get("finish_reason")
+                    .is_some_and(|reason| reason.is_string()),
+                // Tool calls and images are output the text check cannot
+                // spell; typed thinking after answer text in one frame cannot
+                // be ordered reasoning first.
+                opaque: present("tool_calls")
+                    || present("function_call")
+                    || present("images")
+                    || thinking_after_answer,
             };
             self.chat_logprobs
                 .retain(choice.get("logprobs"), choice_index as u32, &output);
@@ -292,6 +358,7 @@ impl Normalizer {
         }
         if let Some(Value::String(refusal)) = delta.get("refusal") {
             self.refusal_seen = true;
+            self.model_refusal_seen = true;
             events.push(Event::RefusalDelta(refusal.clone()));
         }
         let reasoning = delta
@@ -409,7 +476,7 @@ impl Normalizer {
                             let raw_fragment = match fragment {
                                 Value::String(text) => text.clone(),
                                 _ => {
-                                    return Err(malformed(
+                                    return Err(super::super::malformed_tool_call(
                                         "OpenAI-compatible argument delta must be text",
                                     ))
                                 }
@@ -445,9 +512,12 @@ impl Normalizer {
     /// Route one answer-text fragment through the DSML guard (`super::dsml`):
     /// text that cannot be tool-call markup becomes `TextDelta`, a complete
     /// DSML block becomes ordinary tool calls, and markup that does not parse
-    /// fails the stream as malformed without ever reaching the caller.
+    /// fails the stream as malformed without ever reaching the caller. That
+    /// failure is a malformed tool call like a JSON-argument one: a turn
+    /// whose first output it was is retried once (`Failure::malformed_tool_call`),
+    /// so a lane with no sibling still gets one redial.
     fn push_content(&mut self, text: &str, events: &mut Vec<Event>) -> Result<(), Failure> {
-        let released = self.dsml.push(text).map_err(malformed)?;
+        let released = self.dsml.push(text).map_err(malformed_tool_call)?;
         self.release_dsml(released, events)
     }
 
@@ -499,7 +569,19 @@ impl Normalizer {
     pub(in crate::dialects) fn finish_dsml(&mut self) -> Result<Vec<Event>, Failure> {
         let mut events = Vec::new();
         if self.dsml.holding() {
-            let released = self.dsml.finish().map_err(malformed)?;
+            let released = self.dsml.finish().map_err(malformed_tool_call)?;
+            self.release_dsml(released, &mut events)?;
+        }
+        Ok(events)
+    }
+
+    /// End the DSML guard on a stream the provider cut off at its output
+    /// budget: an open span that cannot parse is dropped rather than failed
+    /// (`DsmlGuard::finish_truncated`), so the turn settles Incomplete.
+    fn finish_dsml_truncated(&mut self) -> Result<Vec<Event>, Failure> {
+        let mut events = Vec::new();
+        if self.dsml.holding() {
+            let released = self.dsml.finish_truncated();
             self.release_dsml(released, &mut events)?;
         }
         Ok(events)
@@ -608,7 +690,11 @@ impl Normalizer {
                 .saturating_sub(usage.reasoning_tokens.unwrap_or(0))
                 .saturating_sub(usage.image_output_tokens.unwrap_or(0))
         });
-        let mut events = self.finish_dsml()?;
+        let mut events = if self.finish_reason.as_deref() == Some("length") {
+            self.finish_dsml_truncated()?
+        } else {
+            self.finish_dsml()?
+        };
         let finish = self.finish_reason.as_deref();
         let (tool_events, cut_mid_fragment) = if finish == Some("length") {
             (finish_open_tools_truncated(&mut self.tools)?, false)
@@ -628,7 +714,16 @@ impl Normalizer {
                 }
                 _ => crate::errors::RefusalReason::Unspecified,
             };
-            events.push(Event::Failed(Failure::refusal(reason)));
+            let failure = Failure::refusal(reason);
+            // A filter finish with no refusal of the model's own is the
+            // provider's content filter (`content_filter`); a visible
+            // refusal delta is the model declining and stays as it was.
+            let failure = if self.model_refusal_seen {
+                failure
+            } else {
+                crate::content_filter::mark(failure)
+            };
+            events.push(Event::Failed(failure));
         } else if finish == Some("length") || cut_mid_fragment {
             events.push(Event::Incomplete);
         } else if finish == Some("stop") && unreported && self.output_token_cap.is_some() {
@@ -692,6 +787,42 @@ impl Normalizer {
         }
         self.finish_openai_compatible_stream()
     }
+}
+
+/// Typed thinking text in a `delta.content` parts array, in wire order (the
+/// text the normalizer surfaces as reasoning), and whether a thinking part
+/// follows answer text within the same array. Capture alignment only: a
+/// malformed part contributes nothing here and fails the decoder instead.
+fn typed_thinking(delta: Option<&Value>) -> (String, bool) {
+    let mut thinking = String::new();
+    let mut answer = false;
+    let mut after_answer = false;
+    let Some(Value::Array(parts)) = delta.and_then(|delta| delta.get("content")) else {
+        return (thinking, after_answer);
+    };
+    for part in parts {
+        let before = thinking.len();
+        match part.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                answer |= part
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty());
+            }
+            Some("thinking") => match part.get("thinking") {
+                Some(Value::String(text)) => thinking.push_str(text),
+                Some(Value::Array(inner)) => inner
+                    .iter()
+                    .filter(|fragment| fragment.get("type").and_then(Value::as_str) == Some("text"))
+                    .filter_map(|fragment| fragment.get("text").and_then(Value::as_str))
+                    .for_each(|text| thinking.push_str(text)),
+                _ => {}
+            },
+            _ => {}
+        }
+        after_answer |= answer && thinking.len() > before;
+    }
+    (thinking, after_answer)
 }
 
 #[cfg(test)]

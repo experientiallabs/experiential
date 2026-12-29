@@ -229,6 +229,9 @@ fn the_normalizer_fails_the_customers_fragment_without_relaying_markup() {
     assert_eq!(failure.failure_class, FailureClass::MalformedResponse);
     assert_eq!(failure.safe_message, MALFORMED_TOOL_CALL);
     assert!(failure.failover_eligible);
+    // Marked like a JSON-argument failure, so the one pre-commit retry
+    // covers it (a turn that already relayed text never reaches the ladder).
+    assert!(failure.malformed_tool_call);
     let relayed = relayed_text(&events);
     assert_eq!(relayed, "Waiting twenty more to the post-apply boot.\n\n");
     assert!(!relayed.contains('｜') && !relayed.contains('<'));
@@ -279,8 +282,145 @@ fn a_whole_body_drain_never_carries_markup_either() {
     );
     let failure = failure.expect("the malformed fragment fails the drain");
     assert_eq!(failure.safe_message, MALFORMED_TOOL_CALL);
+    assert!(failure.malformed_tool_call);
     assert!(events
         .iter()
         .filter_map(|event| event["text"].as_str())
         .all(|text| !text.contains('｜')));
+}
+
+/// Every refusal names the parse step that refused it (the content-free
+/// `dsml_tool_call_rejected` log code), while the caller still sees only the
+/// one malformed-tool-call reason.
+#[test]
+fn each_refusal_names_its_parse_step() {
+    let step = |raw: &str| {
+        let mut calls = Vec::new();
+        parse_steps(raw, &mut calls).err().map(Reject::code)
+    };
+    let cases = [
+        (
+            "<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"shell\">\n<｜DSML｜parameter",
+            "unclosed_tag",
+        ),
+        (
+            "<｜DSML｜function_calls><｜DSML｜invoke></｜DSML｜invoke></｜DSML｜function_calls>",
+            "invoke_name_missing",
+        ),
+        (
+            concat!(
+                "<｜DSML｜function_calls><｜DSML｜invoke name=\"f\">",
+                "<｜DSML｜parameter name=\"n\" string=\"false\">not json</｜DSML｜parameter>",
+                "</｜DSML｜invoke></｜DSML｜function_calls>",
+            ),
+            "parameter_not_json",
+        ),
+        (
+            concat!(
+                "<｜DSML｜function_calls><｜DSML｜invoke name=\"f\">",
+                "<｜DSML｜parameter name=\"n\">1",
+            ),
+            "parameter_unclosed",
+        ),
+        (
+            "<｜DSML｜function_calls></｜DSML｜function_calls>",
+            "expected_invoke",
+        ),
+        (
+            concat!(
+                "<｜DSML｜function_calls><｜DSML｜invoke name=\"f\">",
+                "<｜DSML｜other></｜DSML｜invoke></｜DSML｜function_calls>",
+            ),
+            "expected_parameter",
+        ),
+        (
+            "<｜DSML｜function_calls><｜DSML｜invoke name=f>",
+            "attribute_unquoted",
+        ),
+        (
+            concat!(
+                "<｜DSML｜function_calls><｜DSML｜invoke name=\"f\"></｜DSML｜invoke>",
+                "</｜DSML｜function_calls>tail",
+            ),
+            "trailing_after_close",
+        ),
+        (CANONICAL, ""),
+    ];
+    for (raw, expected) in cases {
+        let got = step(raw).unwrap_or("");
+        assert_eq!(got, expected, "step for {raw:?}");
+    }
+    // The public surface is unchanged: one reason, never the step.
+    assert_eq!(
+        parse_block("<｜DSML｜function_calls></｜DSML｜function_calls>", true),
+        Err(MALFORMED_TOOL_CALL)
+    );
+    assert_eq!(
+        Reject::SpanTooLarge.code(),
+        "span_too_large",
+        "the size refusal keeps its code"
+    );
+}
+
+/// A span the output budget cut mid-call is dropped whole, never failed:
+/// the held text before it is released and no partial call set survives.
+#[test]
+fn a_span_cut_by_the_output_budget_is_dropped_not_failed() {
+    let mut guard = DsmlGuard::default();
+    let cut = concat!(
+        "<｜DSML｜function_calls>\n",
+        "<｜DSML｜invoke name=\"shell\">\n",
+        "<｜DSML｜parameter name=\"command\" string=\"true\">ls</｜DSML｜parameter>\n",
+        "</｜DSML｜invoke>\n",
+        "<｜DSML｜invoke name=\"shell\">\n",
+        "<｜DSML｜parameter name=\"command\" string=\"true\">cat REA",
+    );
+    let released = guard.push(&format!("Looking.\n\n{cut}")).unwrap();
+    assert_eq!(released.text, "Looking.\n\n");
+    assert!(guard.holding());
+    let released = guard.finish_truncated();
+    assert_eq!(released, Released::default());
+    assert!(!guard.holding());
+}
+
+/// A span whose invokes are all complete still becomes calls at the budget
+/// (only the outer closing tag was cut), and a held `<` is released as text.
+#[test]
+fn a_complete_span_at_the_output_budget_still_becomes_calls() {
+    let mut guard = DsmlGuard::default();
+    let open = CANONICAL.strip_suffix("</｜DSML｜function_calls>").unwrap();
+    guard.push(open).unwrap();
+    let released = guard.finish_truncated();
+    assert_eq!(released.calls, vec![shell_call("ls -la < in.txt")]);
+    let mut guard = DsmlGuard::default();
+    guard.push("a <").unwrap();
+    assert_eq!(guard.finish_truncated().text, "<");
+}
+
+/// A stream that ends with `finish_reason: "length"` inside DSML markup
+/// settles Incomplete (the caller's remedy is a larger budget), never as a
+/// malformed tool call the ladder would regenerate; under any other finish
+/// the same open span keeps failing as malformed.
+#[test]
+fn the_normalizer_settles_dsml_cut_by_the_budget_as_incomplete() {
+    let cut = "<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"shell\">\n<｜DSML｜parameter";
+    let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+    let mut events = normalizer.feed(&content_frame("On it.\n\n")).unwrap();
+    events.extend(normalizer.feed(&content_frame(cut)).unwrap());
+    events.extend(normalizer.feed(&finish_frame("length")).unwrap());
+    events.extend(normalizer.feed(&done()).unwrap());
+    assert_eq!(relayed_text(&events), "On it.\n\n");
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, Event::ToolCallStarted { .. })));
+    assert!(matches!(events.last(), Some(Event::Incomplete)));
+
+    let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+    normalizer.feed(&content_frame(cut)).unwrap();
+    let failure = normalizer
+        .feed(&finish_frame("stop"))
+        .and_then(|_| normalizer.feed(&done()))
+        .expect_err("an open span under a natural stop is malformed");
+    assert_eq!(failure.safe_message, MALFORMED_TOOL_CALL);
+    assert!(failure.malformed_tool_call);
 }

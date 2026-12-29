@@ -13,8 +13,6 @@ from exp.common.core.artifacts import (
     envelope_matches_manifest,
     sha256_json,
 )
-from exp.common.evaluations import load_evaluation_dataset
-from exp.common.evaluations.evidence import read_evaluation_plan
 from exp.common.models import PricingSnapshot, load_pricing_snapshot
 from exp.common.project import (
     ArtifactCorruptionError,
@@ -26,6 +24,7 @@ from exp.common.project import (
 )
 from exp.common.routing import KnnRouterPolicy
 from exp.common.routing.bank import KnnBankManifest, KnnEvidenceBank, bank_bytes, load_knn_bank
+from exp.common.routing.evidence import load_evaluation_dataset, read_evaluation_plan
 from exp.common.tasks import load_task_set
 from exp.runtime.gateway.tag_router import (
     TAG_RULES_POLICY_ARTIFACT_TYPE,
@@ -46,7 +45,17 @@ class ProjectActivationError(ValueError):
 
 @dataclass(frozen=True, eq=False)
 class ProjectActivation:
-    """Verified immutable material for one learned exact-model selector."""
+    """Verified immutable material for one learned exact-model selector.
+
+    Attributes:
+        project_ref: Local project bound to the target.
+        activation_ref: Immutable activation selected for the project.
+        policy: Frozen selection policy for the project.
+        bank_manifest: Manifest describing the policy's reference data.
+        bank: Verified neighborhood evidence used by the router.
+        pricing: Prices pinned to this activation.
+        pricing_sha256: Digest of the frozen price schedule.
+    """
 
     project_ref: str
     activation_ref: ArtifactId
@@ -137,7 +146,12 @@ def require_project_activation_authority(
 
 @dataclass(frozen=True)
 class LocalArtifactProjectActivationRepository:
-    """Load project activations from EXP's local immutable artifact store."""
+    """Load project activations from EXP's local immutable artifact store.
+
+    Attributes:
+        root: Local artifact storage root.
+        verifier: Validator for the frozen activation and its evidence.
+    """
 
     root: Path
     verifier: ProjectActivationVerifier | None = None
@@ -240,8 +254,7 @@ def only_router_policy(store: ArtifactStore) -> ArtifactId:
     )
     if not policies:
         raise ProjectActivationError(
-            "project has no frozen router policy; run exp optimize router "
-            "or exp config gateway router tags"
+            "project has no frozen router policy; run exp config gateway router tags"
         )
     if len(policies) > 1:
         raise ProjectActivationError(
@@ -335,5 +348,6 @@ def _verify_policy_inputs(
         return
     if automatic_inputs:
         raise ProjectActivationError(
-            "automatic router policy requires optimizer-owned activation verification"
+            "automatic router policies are unsupported; configure a direct gateway alias "
+            "or a tag-rules policy"
         )

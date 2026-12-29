@@ -76,8 +76,11 @@ _CLOSED_WITHOUT_TERMINAL = _provider_frame(
 def test_relay_tool_call_shapes_settle_instead_of_failing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
-    """A null-id call is served under a minted id, a phantom entry vanishes, and a
-    stream closed on a cut call answers ``finish_reason: length`` with its text."""
+    """Settle the supported relay tool call shapes.
+
+    A null-id call is served under a minted id, a phantom entry vanishes, and a
+    stream closed on a cut call answers ``finish_reason: length`` with its text.
+    """
     frames = {
         "minted_id_and_phantom": _MINTED_ID_AND_PHANTOM,
         "closed_without_terminal": _CLOSED_WITHOUT_TERMINAL,

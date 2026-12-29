@@ -109,6 +109,17 @@ class CustomToolCallItem(_StrictWire):
     forwards verbatim with the rest of the raw item (the whole item replays
     byte-for-byte on native Responses rungs), mirroring the typed
     ``function_call`` namespace round trip.
+
+    Attributes:
+        type: Fixed discriminator 'custom_tool_call'.
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        status: Provider item lifecycle state retained for replay.
+        call_id: Identifier linking the invocation to its result. Minimum length 1.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        namespace: Namespace qualifying the tool name. Minimum length 1, maximum length 256.
+        caller: Opaque SDK 3.0 programmatic tool-calling attribution, forwarded verbatim with the
+            rest of the raw item like ``namespace``.
+        input: Raw text supplied to the custom tool. Maximum length 4000000.
     """
 
     type: Literal["custom_tool_call"]
@@ -118,13 +129,19 @@ class CustomToolCallItem(_StrictWire):
     name: str = Field(min_length=1, max_length=256)
     namespace: str | None = Field(default=None, min_length=1, max_length=256)
     caller: JsonObject | None = None
-    """Opaque SDK 3.0 programmatic tool-calling attribution, forwarded
-    verbatim with the rest of the raw item like ``namespace``."""
     input: str = Field(max_length=4_000_000)
 
 
 class CustomToolCallOutputItem(_StrictWire):
-    """One freeform tool result echoed as Responses tool history."""
+    """One freeform tool result echoed as Responses tool history.
+
+    Attributes:
+        type: Fixed discriminator 'custom_tool_call_output'.
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        status: Provider item lifecycle state retained for replay.
+        call_id: Identifier linking the invocation to its result. Minimum length 1.
+        output: Result returned for the matching tool invocation.
+    """
 
     type: Literal["custom_tool_call_output"]
     id: str | None = Field(default=None, min_length=1, max_length=256)

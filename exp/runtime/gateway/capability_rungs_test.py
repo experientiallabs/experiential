@@ -9,8 +9,10 @@ from exp.common.core.artifacts import JsonObject
 from exp.common.models.catalog import GatewayDeploymentCapabilities, GatewayDeploymentMetadata
 from exp.common.models.gateway_catalog import ExactModelDeployment
 from exp.common.models.model import ModelCapabilities
+from exp.runtime.anthropic_protocol.requests import decode_messages
 from exp.runtime.gateway.capability_rungs import (
     PROMPT_CACHE_TTL_RUNG_DISCLOSURE,
+    generation_parameter_indexes,
     narrow_to_capable_rungs,
 )
 from exp.runtime.gateway.contracts import (
@@ -22,13 +24,19 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
-from exp.runtime.gateway.native_admission import admitted_route_requests
+from exp.runtime.gateway.native_admission import _candidate_serves, admitted_route_requests
 from exp.runtime.gateway.native_bridge_errors import public_capability_error
-from exp.runtime.gateway.routing import GatewayRoute
+from exp.runtime.gateway.native_fallback_rules import eligible_ladder
+from exp.runtime.gateway.routing import (
+    REASONING_CONTINUATION_FAILOVER_ROUTE_REASON,
+    GatewayRoute,
+)
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.capability_policy import STRICT_TOOLS_DISCLOSURE
 from exp.runtime.models.providers.dialect_dispatch import dialect_stream_payload
-from exp.runtime.models.providers.errors import ProviderCapabilityError
+from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.protocol import NativeWireClient
+from exp.runtime.models.providers.streaming_requests import route_generation_parameter_requests
 from exp.runtime.openai_protocol.requests import decode_chat, decode_responses
 
 _SCHEMA: JsonObject = {
@@ -163,10 +171,13 @@ def _admit(
 
 
 def test_structured_output_routes_past_a_lead_that_cannot_carry_it() -> None:
-    """The lead kept the caller's temperature exactly, so preference ranking chose it
+    """Prefer a deployment that honors structured output.
+
+    The lead kept the caller's temperature exactly, so preference ranking chose it
     and the capability check then refused a schema the second rung serves (7,210
     qwen3.8-27b refusals in three days, 2026-10-17). The schema rung now serves,
-    dropping the temperature it does not take, and both changes are disclosed."""
+    dropping the temperature it does not take, and both changes are disclosed.
+    """
     route, wires = _qwen_route()
     narrowed, public, provider, recorded = _admit(route, wires, _structured_chat(temperature=0.2))
     assert tuple(item.deployment_id for item in narrowed.deployments) == ("cerebras",)
@@ -223,13 +234,29 @@ def test_no_rung_with_structured_output_still_fails_closed() -> None:
         _admit(route, ((wire, client), (wire, client)), _structured_chat())
 
 
-def test_a_live_reasoning_pin_never_moves() -> None:
-    """A continuation pinned to its issuing rung keeps it first; a stale pin does not."""
+def test_a_live_reasoning_pin_holds_while_its_issuer_carries_the_feature() -> None:
+    """Retain the reasoning issuer when it supports the request.
+
+    A continuation whose issuing rung carries the schema keeps it first, unmoved;
+    one whose issuer cannot carry it narrows past it, and so does a stale pin.
+    """
     route, wires = _qwen_route()
-    pinned = route.model_copy(update={"reasoning_pinned_deployment_id": "novita"})
-    kept, _wires, disclosures = narrow_to_capable_rungs(pinned, wires, _structured_chat())
+    pinned = route.model_copy(update={"reasoning_pinned_deployment_id": "cerebras"})
+    pinned = pinned.model_copy(
+        update={
+            "snapshot": pinned.snapshot.model_copy(update={"deployment_ids": ("cerebras",)}),
+            "deployment": route.deployments[1],
+            "fallback_deployments": (),
+        }
+    )
+    kept, _wires, disclosures = narrow_to_capable_rungs(pinned, wires[1:], _structured_chat())
     assert kept is pinned
     assert disclosures == ()
+    issuer_lacks = route.model_copy(update={"reasoning_pinned_deployment_id": "novita"})
+    moved, _wires, disclosures = narrow_to_capable_rungs(issuer_lacks, wires, _structured_chat())
+    assert tuple(item.deployment_id for item in moved.deployments) == ("cerebras",)
+    assert moved.requires_reasoning_strip(moved.deployments[0])
+    assert disclosures == ("response_format->routed(structured_output_rung)",)
     stale = route.model_copy(update={"reasoning_pinned_deployment_id": "issuer"})
     moved, _wires, disclosures = narrow_to_capable_rungs(stale, wires, _structured_chat())
     assert tuple(item.deployment_id for item in moved.deployments) == ("cerebras",)
@@ -237,8 +264,11 @@ def test_a_live_reasoning_pin_never_moves() -> None:
 
 
 def test_a_locked_temperature_route_clamps_instead_of_refusing() -> None:
-    """claude-haiku-5.5 accepts only temperature 1.0; a caller's 0.1 now serves at 1.0
-    with ``temperature->1.0(route_minimum)`` instead of a 400 (41 refusals a day)."""
+    """Clamp temperature to the available range.
+
+    claude-haiku-5.5 accepts only temperature 1.0; a caller's 0.1 now serves at 1.0
+    with ``temperature->1.0(route_minimum)`` instead of a 400 (41 refusals a day).
+    """
     client = cast(NativeWireClient, object())
     deployment = _deployment("claude", structured=True)
     route = _route((deployment,), GatewayApiSurface.MESSAGES)
@@ -299,10 +329,13 @@ def _ids(route: GatewayRoute) -> tuple[str, ...]:
 
 
 def test_thinking_off_serves_on_a_route_with_no_reasoning_rung() -> None:
-    """claude-sonnet-5 for an unpaid organization is novita and bedrock, neither
+    """Accept disabled thinking on non-reasoning deployments.
+
+    claude-sonnet-5 for an unpaid organization is novita and bedrock, neither
     of which reasons; Claude Code's side calls send ``thinking: disabled`` and
     were refused as "thinking is not supported" (17 requests, 2026-10-18). The
-    off switch is already honored, so the config drops with disclosure."""
+    off switch is already honored, so the config drops with disclosure.
+    """
     route = _route(
         (_deployment("novita", structured=True), _deployment("bedrock", structured=True)),
         GatewayApiSurface.MESSAGES,
@@ -318,8 +351,11 @@ def test_thinking_off_serves_on_a_route_with_no_reasoning_rung() -> None:
 
 
 def test_thinking_off_routes_past_a_lead_that_cannot_stop_reasoning() -> None:
-    """A reasoning lead with no ``none`` tier cannot honor the off switch while a
-    later rung that never reasons can: the request moves to that rung, disclosed."""
+    """Prefer a deployment that can disable thinking.
+
+    A reasoning lead with no ``none`` tier cannot honor the off switch while a
+    later rung that never reasons can: the request moves to that rung, disclosed.
+    """
     route = _route(
         (_deployment("glm", structured=True), _deployment("plain", structured=True)),
         GatewayApiSurface.MESSAGES,
@@ -337,9 +373,12 @@ def test_thinking_off_routes_past_a_lead_that_cannot_stop_reasoning() -> None:
 
 
 def test_thinking_off_on_an_always_reasoning_route_serves_at_the_lowest_tier() -> None:
-    """glm-5.3-flash-uncensored reasons on every rung and offers no ``none``: the
+    """Choose minimum effort when reasoning is mandatory.
+
+    glm-5.3-flash-uncensored reasons on every rung and offers no ``none``: the
     off switch serves at the lowest tier exactly as an explicit ``none`` effort does,
-    instead of the 32 refusals of 2026-10-18."""
+    instead of the 32 refusals of 2026-10-18.
+    """
     profile = _wire(
         "https://glm.test",
         supported_reasoning_efforts=("low", "high", "max"),
@@ -357,8 +396,11 @@ def test_thinking_off_on_an_always_reasoning_route_serves_at_the_lowest_tier() -
 
 
 def test_explicit_thinking_routes_past_a_lead_that_cannot_reason() -> None:
-    """Explicit thinking narrows to the reasoning rungs in route order and says
-    the lead was passed over."""
+    """Skip deployments without explicit thinking support.
+
+    Explicit thinking narrows to the reasoning rungs in route order and says
+    the lead was passed over.
+    """
     route = _route(
         (_deployment("novita", structured=True), _deployment("reasoner", structured=True)),
         GatewayApiSurface.MESSAGES,
@@ -374,11 +416,14 @@ def test_explicit_thinking_routes_past_a_lead_that_cannot_reason() -> None:
 
 
 def test_level_less_enable_skips_a_rung_with_no_declared_ladder() -> None:
-    """deepseek-v4-flash: Azure and OpenRouter declare effort ladders, Huawei
+    """Require declared effort levels to translate an unspecified budget.
+
+    deepseek-v4-flash: Azure and OpenRouter declare effort ladders, Huawei
     reasons but declares none, so the three shared no tier and every
     ``enable_thinking`` request was refused as "no rung on its route offers a
     reasoning mode" (59 requests, 2026-10-18). The enable now pins its tier on the
-    rungs that declare one."""
+    rungs that declare one.
+    """
     route = _route(
         tuple(_deployment(name, structured=True) for name in ("azure", "huawei", "openrouter"))
     )
@@ -430,9 +475,12 @@ def test_thinking_narrowing_never_moves_a_live_reasoning_pin() -> None:
 
 
 def test_deepseek_origin_relaxes_a_forced_tool_choice_while_thinking() -> None:
-    """deepseek-v4.1-flash-1017 has one rung, DeepSeek's own API, which refuses a
+    """Relax forced tool selection for DeepSeek reasoning.
+
+    deepseek-v4.1-flash-1017 has one rung, DeepSeek's own API, which refuses a
     forced tool choice in thinking mode: the request serves with ``auto``,
-    disclosed, instead of the provider's 400."""
+    disclosed, instead of the provider's 400.
+    """
     deployment = _deployment("deepseek", structured=True).model_copy(
         update={
             "gateway": GatewayDeploymentMetadata(
@@ -516,8 +564,11 @@ def _astra_profile(url: str, *, sampling: bool) -> tuple[GatewayWireProfile, Nat
 def _astra_route(
     order: tuple[str, ...],
 ) -> tuple[GatewayRoute, tuple[tuple[GatewayWireProfile, NativeWireClient], ...]]:
-    """Mirror gpt-6-astra (2026-10-20): only the openai rung declares tools, and only
-    the novita rung takes the caller's sampling controls."""
+    """Build a route with disjoint tool and sampling support.
+
+    Mirror gpt-6-astra (2026-10-20): only the openai rung declares tools, and only
+    the novita rung takes the caller's sampling controls.
+    """
     rungs = {
         "openai": (_astra_rung("openai", tools=True), False),
         "azure_openai": (_astra_rung("azure_openai", tools=False), False),
@@ -562,11 +613,13 @@ def _copilot_chat(*, tools: bool = True) -> GatewayRequest:
     [("novita", "openai", "azure_openai"), ("openai", "azure_openai", "novita")],
 )
 def test_function_tools_route_past_the_sampling_exact_rung(order: tuple[str, ...]) -> None:
-    """Copilot 0.69 on gpt-6-astra sent tools with temperature and top_p. Only the
-    novita rung takes those sampling controls, so the exact-sampling ranking chose
-    it and the capability check then refused ``tools`` that the openai rung serves
-    (production 2026-10-20). Tools now narrow first; openai serves and drops the
-    sampling it does not take, disclosed."""
+    """Copilot 0.69 on gpt-6-astra sent tools with temperature and top_p.
+
+    Only the novita rung takes those sampling controls, so the exact-sampling ranking chose it and
+    the capability check then refused ``tools`` that the openai rung serves (production
+    2026-10-20). Tools now narrow first; openai serves and drops the sampling it does not take,
+    disclosed.
+    """
     route, wires = _astra_route(order)
     narrowed, public, provider, _recorded = _admit(route, wires, _copilot_chat())
     assert _ids(narrowed) == ("openai",)
@@ -596,8 +649,11 @@ def test_no_rung_with_tools_still_refuses_on_tools() -> None:
 
 
 def test_tools_with_a_schema_no_tool_rung_enforces_refuses_on_the_schema() -> None:
-    """No rung carries both: the tool rung is kept and the refusal names the schema it
-    cannot enforce, the conflict the caller can act on, instead of ``tools``."""
+    """Attribute unsupported tool schemas to the schema parameter.
+
+    No rung carries both: the tool rung is kept and the refusal names the schema it
+    cannot enforce, the conflict the caller can act on, instead of ``tools``.
+    """
     route, wires = _astra_route(("novita", "openai"))
     tool_rung = route.deployments[1]
     assert tool_rung.capabilities is not None
@@ -697,8 +753,10 @@ def _luna_route(
     order: tuple[str, ...],
 ) -> tuple[GatewayRoute, tuple[tuple[GatewayWireProfile, NativeWireClient], ...]]:
     """Mirror gpt-5.6-luna: only the house OpenAI Responses rung writes 12-hour caches.
-    Azure serves it over Chat, OpenRouter's relay takes no lifetime, and a ChatGPT
-    plan rung inherits the lane's capabilities but its wire cannot carry one."""
+
+    Azure serves it over Chat, OpenRouter's relay takes no lifetime, and a ChatGPT plan rung
+    inherits the lane's capabilities but its wire cannot carry one.
+    """
     rungs = {
         "openai": (True, "openai_responses", True),
         "azure_openai": (False, "openai_compatible", False),
@@ -745,8 +803,11 @@ def _twelve_hour_responses(ttl: str = "12h") -> GatewayRequest:
     ],
 )
 def test_twelve_hour_caching_routes_only_to_rungs_that_honour_it(order: tuple[str, ...]) -> None:
-    """A lane that would write at the default lifetime is never asked, so no 12-hour
-    write is ever billed at the 30-minute rate; a moved lead is disclosed."""
+    """Require declared support for twelve-hour caching.
+
+    A lane that would write at the default lifetime is never asked, so no 12-hour
+    write is ever billed at the 30-minute rate; a moved lead is disclosed.
+    """
     route, wires = _luna_route(order)
     narrowed, public, provider, _recorded = _admit(route, wires, _twelve_hour_responses())
     assert _ids(narrowed) == ("openai",)
@@ -800,3 +861,402 @@ def test_a_twelve_hour_request_rides_only_a_wire_that_carries_it(
     with pytest.raises(ProviderCapabilityError) as caught:
         dialect_stream_payload(profile, _twelve_hour_responses())
     assert caught.value.capability == "prompt_cache_ttl_12h"
+
+
+def _claude_code_messages(**extra: object) -> GatewayRequest:
+    """Decode a Claude Code Messages turn: system, one tool, streaming."""
+    body: JsonObject = {
+        "model": "public-model",
+        "max_tokens": 32_000,
+        "stream": True,
+        "system": [{"type": "text", "text": "You are a coding agent."}],
+        "messages": [{"role": "user", "content": "read it"}],
+        "tools": [
+            {
+                "name": "Read",
+                "description": "Read a file.",
+                "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}},
+            }
+        ],
+    }
+    body.update(cast(JsonObject, extra))
+    if body["tools"] == []:
+        del body["tools"]
+    return decode_messages(body).request
+
+
+def _responses_tools() -> GatewayRequest:
+    """Decode one Responses tool turn with sampling only the novita rung takes."""
+    return decode_responses(
+        {
+            "model": "public-model",
+            "input": "read it",
+            "stream": True,
+            "temperature": 0.1,
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "read_file",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ],
+        }
+    ).request
+
+
+_TOOL_REQUESTS = {
+    "chat": _copilot_chat,
+    "responses": _responses_tools,
+    "messages": _claude_code_messages,
+    "messages_thinking": lambda: _claude_code_messages(thinking={"type": "adaptive"}),
+}
+
+
+@pytest.mark.parametrize("surface", sorted(_TOOL_REQUESTS))
+def test_a_tool_less_lead_never_refuses_tools_another_rung_serves(surface: str) -> None:
+    """Skip an incapable lead when another deployment supports tools.
+
+    gpt-6-astra with its tool-less Novita rung leading: every surface admits a tool
+    turn on the openai rung, keeps the remaining order, and discloses the move.
+    """
+    route, wires = _astra_route(("novita", "openai", "azure_openai"))
+    narrowed, public, provider, _recorded = _admit(route, wires, _TOOL_REQUESTS[surface]())
+    assert _ids(narrowed) == ("openai",)
+    assert provider.tools
+    assert "tools->routed(tools_rung)" in public.ignored_parameters
+
+
+@pytest.mark.parametrize("surface", sorted(_TOOL_REQUESTS))
+def test_a_route_with_no_tool_rung_still_refuses_on_tools(surface: str) -> None:
+    """Only tool-less rungs: the typed refusal is unchanged on every surface."""
+    route, wires = _astra_route(("novita", "azure_openai"))
+    with pytest.raises(ProviderCapabilityError) as caught:
+        _admit(route, wires, _TOOL_REQUESTS[surface]())
+    assert caught.value.capability == "function_tools"
+
+
+@pytest.mark.parametrize("surface", sorted(_TOOL_REQUESTS))
+def test_a_reasoning_pin_on_a_tool_less_issuer_serves_tools_without_its_reasoning(
+    surface: str,
+) -> None:
+    """Preserve tool calls when dropping an incompatible reasoning carrier.
+
+    A continuation pinned to the tool-less Novita rung still goes through the tools
+    narrowing, so the turn is never refused on ``tools`` while openai serves them.
+    The route narrows past the issuer: its sealed reasoning is stripped exactly as
+    on a failover past it, and the ledger records the continuation failover.
+    """
+    route, wires = _astra_route(("novita", "openai", "azure_openai"))
+    pinned = route.model_copy(update={"reasoning_pinned_deployment_id": "novita"})
+    narrowed, public, provider, _recorded = _admit(pinned, wires, _TOOL_REQUESTS[surface]())
+    assert _ids(narrowed) == ("openai",)
+    assert provider.tools
+    assert "tools->routed(tools_rung)" in public.ignored_parameters
+    assert narrowed.requires_reasoning_strip(narrowed.deployments[0])
+    assert narrowed.attempt_route_reason(narrowed.deployments[0]) == (
+        REASONING_CONTINUATION_FAILOVER_ROUTE_REASON
+    )
+
+
+def test_a_reasoning_pin_on_a_tool_issuer_stays_first() -> None:
+    """The issuer serves tools, so the pin holds and leads the route."""
+    route, wires = _astra_route(("openai", "novita", "azure_openai"))
+    pinned = route.model_copy(update={"reasoning_pinned_deployment_id": "openai"})
+    narrowed, public, _provider, _recorded = _admit(pinned, wires, _copilot_chat())
+    assert _ids(narrowed) == ("openai",)
+    assert not narrowed.requires_reasoning_strip(narrowed.deployments[0])
+    assert not any(item.startswith("tools->") for item in public.ignored_parameters)
+
+
+def _failover_only(deployment: ExactModelDeployment) -> ExactModelDeployment:
+    """The same rung reserved for a refusal failover (``failover_only_on``)."""
+    capabilities = deployment.gateway.capabilities.model_copy(
+        update={"failover_only_on": ("refusal",)}
+    )
+    return deployment.model_copy(
+        update={"gateway": deployment.gateway.model_copy(update={"capabilities": capabilities})}
+    )
+
+
+def test_a_failover_only_tool_rung_never_takes_the_first_dial() -> None:
+    """Keep fallback-only tool deployments out of the first attempt.
+
+    The only tool rung is failover-only: the request is refused on ``tools`` with the
+    typed 400, never handed to the failover rung nor failed as an internal error.
+    """
+    route, wires = _astra_route(("novita", "openai"))
+    route = _route((route.deployments[0], _failover_only(route.deployments[1])))
+    with pytest.raises(ProviderCapabilityError) as caught:
+        _admit(route, wires, _copilot_chat())
+    assert caught.value.capability == "function_tools"
+
+
+def test_an_unrestricted_tool_rung_dials_first_ahead_of_a_failover_only_one() -> None:
+    """Prefer unrestricted tool deployments.
+
+    Narrowing keeps the failover-only tool rung as a successor, but the first dial
+    goes to the unrestricted tool rung behind it.
+    """
+    base, _wires = _astra_route(("novita", "openai"))
+    second = base.deployments[1].model_copy(update={"deployment_id": "openai-two"})
+    route = _route((base.deployments[0], _failover_only(base.deployments[1]), second))
+    wires = (
+        _astra_profile("https://novita.test", sampling=True),
+        _astra_profile("https://openai.test", sampling=False),
+        _astra_profile("https://openai-two.test", sampling=False),
+    )
+    narrowed, _public, _provider, _recorded = _admit(route, wires, _copilot_chat())
+    assert _ids(narrowed) == ("openai", "openai-two")
+    assert eligible_ladder(narrowed, None) == (1,)
+
+
+def _sampling_only_requests() -> dict[str, GatewayRequest]:
+    """One tool-free turn per surface carrying a ``temperature`` only Novita takes."""
+    return {
+        "chat": _copilot_chat(tools=False),
+        "responses": decode_responses(
+            {"model": "public-model", "input": "go on", "stream": True, "temperature": 0.1}
+        ).request,
+        "messages": _claude_code_messages(temperature=0.1, tools=[]),
+    }
+
+
+@pytest.mark.parametrize("surface", ["chat", "responses", "messages"])
+def test_a_reasoning_pin_keeps_its_issuer_over_a_sampling_exact_rung(surface: str) -> None:
+    """Honor reasoning continuity over exact sampling.
+
+    A continuation pinned to the openai rung that sealed its reasoning sent a
+    ``temperature`` only the Novita rung takes. The sampling ranking never keeps
+    Novita alone at the cost of the issuer and the conversation's reasoning: the
+    issuer leads, and the temperature it cannot take is dropped, disclosed, as on
+    any rung that cannot honor it.
+    """
+    route, wires = _astra_route(("openai", "novita", "azure_openai"))
+    pinned = route.model_copy(update={"reasoning_pinned_deployment_id": "openai"})
+    narrowed, public, provider, _recorded = _admit(
+        pinned, wires, _sampling_only_requests()[surface]
+    )
+    assert _ids(narrowed)[0] == "openai"
+    assert not narrowed.requires_reasoning_strip(narrowed.deployments[0])
+    assert provider.temperature is None
+    assert "temperature->dropped(unsupported_by_provider)" in public.ignored_parameters
+
+
+def test_without_a_pin_the_sampling_exact_rung_still_wins() -> None:
+    """Unpinned, the same turn keeps the rung that honors the temperature exactly."""
+    route, wires = _astra_route(("openai", "novita", "azure_openai"))
+    narrowed, _public, provider, _recorded = _admit(route, wires, _sampling_only_requests()["chat"])
+    assert _ids(narrowed) == ("novita",)
+    assert provider.temperature == 0.1
+
+
+@pytest.mark.parametrize("surface", ["chat", "responses", "messages"])
+def test_a_failover_only_sampling_rung_never_takes_the_first_dial(surface: str) -> None:
+    """Reserve fallback-only sampling deployments for retries.
+
+    Only a failover-only rung honors the caller's ``temperature``: the ranking keeps
+    the unrestricted rung that must take the first dial, which drops the temperature,
+    disclosed, and the sampling-exact rung stays behind it as a failover successor.
+    """
+    base, _wires = _astra_route(("openai", "novita"))
+    route = _route((base.deployments[0], _failover_only(base.deployments[1])))
+    wires = (
+        _astra_profile("https://openai.test", sampling=False),
+        _astra_profile("https://novita.test", sampling=True),
+    )
+    narrowed, public, provider, _recorded = _admit(route, wires, _sampling_only_requests()[surface])
+    assert _ids(narrowed) == ("openai", "novita")
+    assert eligible_ladder(narrowed, None) == (0,)
+    assert provider.temperature is None
+    assert "temperature->dropped(unsupported_by_provider)" in public.ignored_parameters
+
+
+def test_no_dialable_rung_for_the_generation_parameters_raises_its_own_rejection() -> None:
+    """Identify unsupported generation controls when no route remains.
+
+    Only a failover-only rung serves the caller's ``reasoning_effort``: the ranking
+    raises the unrestricted rung's own rejection (so admission tries the disclosed
+    coercion or names the field) instead of a failover-only route nothing may dial.
+    """
+    base, _wires = _astra_route(("openai", "novita"))
+    route = _route((base.deployments[0], _failover_only(base.deployments[1])))
+    wires = (
+        (GatewayWireProfile(dialect="openai_compatible", url="https://p.test"), _CLIENT),
+        _astra_profile("https://novita.test", sampling=True),
+    )
+    request = decode_chat(
+        {
+            "model": "public-model",
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "high",
+        }
+    ).request
+    with pytest.raises(ProviderParameterError):
+        generation_parameter_indexes(route, wires, request)
+
+
+def test_a_failover_only_rung_never_vetoes_the_effort_snap_the_first_dial_needs() -> None:
+    """Choose the first attempt's effort using eligible deployments.
+
+    Only the failover-only rung offers ``xhigh``: the disclosed effort snap is searched
+    over the rungs that may take the first dial, so the unrestricted rung serves at its
+    nearest effort instead of the request being refused.
+    """
+    base, _wires = _astra_route(("openai", "novita"))
+    route = _route((base.deployments[0], _failover_only(base.deployments[1])))
+    lead, _client = _astra_profile("https://openai.test", sampling=False)
+    failover, _client = _astra_profile("https://novita.test", sampling=False)
+    wires = (
+        (replace(lead, supported_reasoning_efforts=("low", "medium", "high")), _CLIENT),
+        (failover, _CLIENT),
+    )
+    request = decode_chat(
+        {
+            "model": "public-model",
+            "messages": [{"role": "user", "content": "go on"}],
+            "stream": True,
+            "reasoning_effort": "xhigh",
+        }
+    ).request
+    narrowed, public, provider, _recorded = _admit(route, wires, request)
+    assert _ids(narrowed)[0] == "openai"
+    assert eligible_ladder(narrowed, None)[0] == 0
+    assert provider.reasoning_effort == "high"
+    assert any(item.startswith("reasoning_effort->") for item in public.ignored_parameters)
+
+
+def test_the_coercion_probe_counts_the_parallel_tool_calls_last_resort() -> None:
+    """Include parallel tool call relaxation in the admission probe.
+
+    Only a failover-only rung honors ``parallel_tool_calls`` natively; admission then
+    emulates the control on the unrestricted rung, and the coercion probe agrees that the
+    candidate serves instead of skipping it for a weaker repair.
+    """
+    lead = _astra_rung("openai", tools=True)
+    capabilities = lead.gateway.capabilities.model_copy(
+        update={"supports_parallel_tool_calls": False}
+    )
+    lead = lead.model_copy(
+        update={"gateway": lead.gateway.model_copy(update={"capabilities": capabilities})}
+    )
+    second = _failover_only(_astra_rung("openai", tools=True)).model_copy(
+        update={"deployment_id": "openai-two"}
+    )
+    route = _route((lead, second))
+    wires = (
+        _astra_profile("https://openai.test", sampling=True),
+        _astra_profile("https://openai-two.test", sampling=True),
+    )
+    request = _copilot_chat().model_copy(update={"parallel_tool_calls": False})
+    assert _candidate_serves(route, wires, request)
+    narrowed, _public, _provider, _recorded = _admit(route, wires, request)
+    assert eligible_ladder(narrowed, None)[0] == 0
+    assert _ids(narrowed)[0] == "openai"
+
+
+def _with_gateway_capabilities(
+    deployment: ExactModelDeployment, **updates: bool
+) -> ExactModelDeployment:
+    """The same rung with some gateway capability flags replaced."""
+    capabilities = deployment.gateway.capabilities.model_copy(update=updates)
+    return deployment.model_copy(
+        update={"gateway": deployment.gateway.model_copy(update={"capabilities": capabilities})}
+    )
+
+
+def test_a_failover_only_strict_tool_rung_never_blocks_the_strict_tools_coercion() -> None:
+    """Ignore fallback-only strict tool support during initial coercion.
+
+    Only a failover-only rung takes strict tools: the unrestricted rung still serves
+    after the permitted ``tools.strict->false`` disclosure instead of a refusal.
+    """
+    lead = _with_gateway_capabilities(
+        _astra_rung("openai", tools=True), supports_strict_tools=False
+    )
+    second = _failover_only(
+        _with_gateway_capabilities(_astra_rung("openai", tools=True), supports_strict_tools=True)
+    ).model_copy(update={"deployment_id": "openai-two"})
+    route = _route((lead, second))
+    wires = (
+        _astra_profile("https://openai.test", sampling=True),
+        _astra_profile("https://openai-two.test", sampling=True),
+    )
+    request = decode_chat(
+        {
+            "model": "public-model",
+            "messages": [{"role": "user", "content": "read it"}],
+            "stream": True,
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "strict": True,
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"path": {"type": "string"}},
+                            "required": ["path"],
+                            "additionalProperties": False,
+                        },
+                    },
+                }
+            ],
+        }
+    ).request
+    assert _candidate_serves(route, wires, request)
+    narrowed, public, provider, _recorded = _admit(route, wires, request)
+    assert _ids(narrowed)[0] == "openai"
+    assert eligible_ladder(narrowed, None)[0] == 0
+    assert not any(tool.strict for tool in provider.tools)
+    assert STRICT_TOOLS_DISCLOSURE in public.ignored_parameters
+
+
+def test_the_first_dial_is_the_best_ranked_unrestricted_rung() -> None:
+    """Start at the best-ranked eligible deployment.
+
+    A failover-only Responses rung wins the custom-grammar preference; among the
+    unrestricted rungs the one that keeps ``temperature`` takes the first dial and leads
+    the shared request's shaping, so the temperature is kept, not dropped for the first
+    serviceable rung or shaped for a rung that never dials first.
+    """
+    plain, _client = _astra_profile("https://plain.test", sampling=False)
+    faithful, _client = _astra_profile("https://faithful.test", sampling=True)
+    responses = GatewayWireProfile(
+        dialect="openai_responses", url="https://responses.test/v1", model_id="gpt-6-astra"
+    )
+    base, _wires = _astra_route(("openai", "novita", "azure_openai"))
+    route = _route(
+        (
+            base.deployments[0],
+            _failover_only(base.deployments[1]),
+            base.deployments[2],
+        )
+    )
+    wires = ((plain, _CLIENT), (responses, _CLIENT), (faithful, _CLIENT))
+    request = decode_chat(
+        {
+            "model": "public-model",
+            "messages": [{"role": "user", "content": "run it"}],
+            "temperature": 0.2,
+            "tools": [
+                {
+                    "type": "custom",
+                    "custom": {
+                        "name": "code_exec",
+                        "format": {
+                            "type": "grammar",
+                            "grammar": {"syntax": "lark", "definition": "start: x"},
+                        },
+                    },
+                }
+            ],
+        }
+    ).request
+    indexes = generation_parameter_indexes(route, wires, request)
+    # The failover-only Responses rung ranked ahead of the first dial is left
+    # out, so the selected unrestricted rung also leads route-wide shaping.
+    assert indexes == (2,)
+    _public, provider = route_generation_parameter_requests(
+        tuple(wires[index][0] for index in indexes), request
+    )
+    assert provider.temperature == 0.2

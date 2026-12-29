@@ -65,6 +65,13 @@ class ReasoningDetail(BaseModel):
     other opaque provider-authored shapes on this wire (``caller``,
     hosted-tool items). ``type`` is required and must be a documented
     reasoning block kind.
+
+    Attributes:
+        type: Wire discriminator selecting the payload variant. Minimum length 1, maximum length
+            64.
+        text: Text carried by this part.
+        summary: Provider summary of this reasoning step.
+        data: Provider-specific payload for replay.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -98,6 +105,7 @@ class FoldedReasoning:
         source_field: ReasoningSourceField,
         disclosures: tuple[str, ...],
     ) -> None:
+        """Keep replayable text, its source field and the resulting disclosures together."""
         self.plaintext = plaintext
         self.source_field = source_field
         self.disclosures = disclosures

@@ -130,6 +130,7 @@ def _random_text(rng: random.Random, pieces: int) -> str:
 
 
 def test_buffer_count_equals_encode_ordinary_including_specials_and_surrogates() -> None:
+    """Match ordinary tokenization on special strings and surrogate input."""
     encoder = reservation_encoder()
     rng = random.Random(11)
     texts = [_random_text(rng, rng.randint(0, 400)) for _ in range(200)]
@@ -139,7 +140,7 @@ def test_buffer_count_equals_encode_ordinary_including_specials_and_surrogates()
 
 
 def test_newline_letter_boundaries_split_the_count_exactly() -> None:
-    """The reset the bounded count relies on: no pre-token spans "\n" + letter."""
+    r"""The reset the bounded count relies on: no pre-token spans "\n" + letter."""
     encoder = reservation_encoder()
     rng = random.Random(23)
     for _ in range(300):
@@ -155,6 +156,7 @@ def test_newline_letter_boundaries_split_the_count_exactly() -> None:
 
 
 def test_bound_is_exact_within_the_window_and_never_below_the_count() -> None:
+    """Keep the bound exact for small prompts and conservative for large ones."""
     encoder = reservation_encoder()
     rng = random.Random(5)
     for _ in range(200):
@@ -166,6 +168,7 @@ def test_bound_is_exact_within_the_window_and_never_below_the_count() -> None:
 
 
 def test_bound_counts_the_prefix_and_bounds_the_rest_by_utf8_length() -> None:
+    """Combine a tokenized prefix with a byte bound on the suffix."""
     prefix = "def handler(event):\n    return event\n"
     suffix = "Reply in prose. " * 50
     text = prefix + suffix

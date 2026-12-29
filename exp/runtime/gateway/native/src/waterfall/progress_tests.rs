@@ -629,3 +629,58 @@ fn unrouted_reasoning_waits_for_output_then_leads_the_prefix_coalesced() {
         ));
     });
 }
+
+#[test]
+fn settlement_reports_what_held_the_first_visible_byte() {
+    block_on(async {
+        // Hidden reasoning first: the first token is private, so the commit waits for the text.
+        let mut frames = vec![REASONING; 4];
+        frames.extend([TEXT, DONE]);
+        let primary = paced_rung(frames).await;
+        let harness = Harness::new();
+        let (won, mut guard) = harness
+            .run(&[private_wire(&primary)], None, Duration::from_secs(3))
+            .await;
+        let Won::Committed(mut committed) = won else {
+            panic!("the reasoning rung must commit")
+        };
+        collect_committed(
+            &mut committed,
+            Instant::now() + Duration::from_secs(2),
+            Duration::from_millis(150),
+            guard.started,
+        )
+        .await
+        .unwrap();
+        guard
+            .settle("completed", committed.usage.as_ref(), &[], None, true)
+            .await;
+        let story = harness.story().await;
+        let settle = &story["settles"][0];
+        assert_eq!(settle["commit_reason"], "private_reasoning");
+        assert!(settle["first_visible_at"].is_string());
+        assert!(settle["first_token_at"].is_string());
+        // Four paced reasoning frames (30 ms apart) came before the visible text.
+        assert!(settle["commit_hold_ms"].as_u64().unwrap() >= 60, "{settle}");
+
+        // A rung whose first event is visible text commits at once.
+        let plain = spawn_rung(vec![Answer::Stream(SECONDARY)]).await;
+        let harness = Harness::new();
+        let (won, mut guard) = harness
+            .run(
+                &[wire("plain", &plain.url, 0)],
+                None,
+                Duration::from_secs(3),
+            )
+            .await;
+        let Won::Committed(committed) = won else {
+            panic!("the plain rung must commit")
+        };
+        guard
+            .settle("completed", committed.usage.as_ref(), &[], None, true)
+            .await;
+        let story = harness.story().await;
+        assert_eq!(story["settles"][0]["commit_reason"], "immediate");
+        assert!(story["settles"][0]["commit_hold_ms"].as_u64().unwrap() < 60);
+    });
+}

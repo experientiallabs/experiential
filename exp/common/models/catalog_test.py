@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from exp.common.core.artifacts import ArtifactInput, sha256_json
+from exp.common.core.artifacts import sha256_json
 from exp.common.models import (
     BillingSource,
     ConnectionConfig,
@@ -19,9 +19,7 @@ from exp.common.models import (
     ModelCatalogError,
     ModelRecord,
     ModelRoles,
-    ModelSnapshot,
     ReasoningEffort,
-    SFTModelProvenance,
     load_model_catalog,
     normalize_gateway_catalog,
     write_model_catalog,
@@ -30,6 +28,7 @@ from exp.common.models.catalog import SANE_MAX_MODEL_CATALOG_SCHEMA_VERSION
 
 
 def _catalog() -> ModelCatalog:
+    """Build the catalog used for pricing and identity checks."""
     return ModelCatalog(
         connections={
             "openrouter": ConnectionConfig(
@@ -202,99 +201,15 @@ def test_authored_schema_version_window_and_shape_are_pinned() -> None:
     ]
 
 
-def test_legacy_catalog_recursively_migrates_sft_base_model_billing(tmp_path: Path) -> None:
-    """A schema-v1 SFT record conservatively migrates both registered and base models."""
-    handle = "tinker://sampling-handle"
-    provenance = SFTModelProvenance(
-        source_dataset=ArtifactInput(artifact_id="dataset", sha256="a" * 64),
-        optimization_config=ArtifactInput(artifact_id="config", sha256="b" * 64),
-        training_spec_sha256="c" * 64,
-        run_id="run",
-        model_id="model",
-        model_sha256="d" * 64,
-        result_id="result",
-        result_sha256="e" * 64,
-        base_model=ModelSnapshot(
-            provider="tinker",
-            model_id="base-model",
-            billing_source=BillingSource.HOST_MANAGED,
-            capabilities_sha256="f" * 64,
-            connection_sha256="0" * 64,
-        ),
-        connection_config_sha256="1" * 64,
-        sampling_handle_sha256=sha256_json({"sampling_handle": handle}),
+def test_catalog_rejects_unsupported_model_workflow_metadata() -> None:
+    """Unsupported training evidence cannot become a routable deployment."""
+    record = ModelRecord(
+        connection="provider", model="alias", billing_source=BillingSource.CUSTOMER_MANAGED
     )
-    catalog = ModelCatalog(
-        connections={"tinker": ConnectionConfig(provider="tinker")},
-        models={
-            "fine-tuned": ModelRecord(
-                connection="tinker",
-                model=handle,
-                billing_source=BillingSource.HOST_MANAGED,
-                sft_provenance=provenance,
-            )
-        },
-    )
-    path = tmp_path / "legacy-sft.toml"
-    write_model_catalog(path, catalog)
-    current_text = path.read_text(encoding="utf-8")
-    legacy_text = "\n".join(
-        line for line in current_text.splitlines() if not line.startswith("billing_source =")
-    ).replace("schema_version = 3", "schema_version = 1")
-    path.write_text(legacy_text, encoding="utf-8")
-
-    migrated = load_model_catalog(path)
-
-    record = migrated.models["fine-tuned"]
-    assert record.billing_source == BillingSource.CUSTOMER_MANAGED
-    assert record.sft_provenance is not None
-    assert record.sft_provenance.base_model.billing_source == BillingSource.CUSTOMER_MANAGED
-
-
-def test_legacy_catalog_rejects_nested_sft_billing_source_injection(tmp_path: Path) -> None:
-    """A schema-v1 nested SFT base-model label cannot assert host-paid attribution."""
-    handle = "tinker://nested-injection"
-    provenance = SFTModelProvenance(
-        source_dataset=ArtifactInput(artifact_id="dataset", sha256="a" * 64),
-        optimization_config=ArtifactInput(artifact_id="config", sha256="b" * 64),
-        training_spec_sha256="c" * 64,
-        run_id="run",
-        model_id="model",
-        model_sha256="d" * 64,
-        result_id="result",
-        result_sha256="e" * 64,
-        base_model=ModelSnapshot(
-            provider="tinker",
-            model_id="base-model",
-            billing_source=BillingSource.HOST_MANAGED,
-            capabilities_sha256="f" * 64,
-            connection_sha256="0" * 64,
-        ),
-        connection_config_sha256="1" * 64,
-        sampling_handle_sha256=sha256_json({"sampling_handle": handle}),
-    )
-    path = tmp_path / "nested-injection.toml"
-    write_model_catalog(
-        path,
-        ModelCatalog(
-            connections={"tinker": ConnectionConfig(provider="tinker")},
-            models={
-                "fine-tuned": ModelRecord(
-                    connection="tinker",
-                    model=handle,
-                    billing_source=BillingSource.HOST_MANAGED,
-                    sft_provenance=provenance,
-                )
-            },
-        ),
-    )
-    current_text = path.read_text(encoding="utf-8")
-    legacy_text = current_text.replace("schema_version = 3", "schema_version = 1")
-    legacy_text = legacy_text.replace('billing_source = "host_managed"\n', "", 1)
-    path.write_text(legacy_text, encoding="utf-8")
-
-    with pytest.raises(ModelCatalogError, match="schema-v1 SFT base model"):
-        load_model_catalog(path)
+    with pytest.raises(ValueError, match="sft_provenance"):
+        ModelRecord.model_validate({**record.model_dump(), "sft_provenance": {}})
+    with pytest.raises(ValueError, match="judge"):
+        ModelCatalog.model_validate({"roles": {"judge": "alias"}})
 
 
 def test_connections_only_catalog_round_trips_without_optimizer_roles(tmp_path: Path) -> None:
@@ -834,8 +749,11 @@ def test_astra_responses_capability_slots_default_off() -> None:
 
 
 def test_minimum_output_tokens_is_a_defaulted_positive_lane_fact() -> None:
-    """The provider output floor defaults off (identity-invisible, no schema
-    bump), is declared per deployment, and must be a positive count."""
+    """Preserve the identity of deployments with no output floor.
+
+    The provider output floor defaults off (identity-invisible, no schema
+    bump), is declared per deployment, and must be a positive count.
+    """
     caps = GatewayDeploymentCapabilities()
     assert caps.minimum_output_tokens is None
     assert caps.model_dump(mode="json", by_alias=True, exclude_defaults=True) == {}
@@ -845,8 +763,11 @@ def test_minimum_output_tokens_is_a_defaulted_positive_lane_fact() -> None:
 
 
 def test_for_service_tier_reprices_whole_request_for_flex_and_priority() -> None:
-    """A requested flex/priority card replaces the base schedule whole-request;
-    other tiers (and no card) leave the base schedule unchanged."""
+    """Select the complete price schedule for the requested service tier.
+
+    A requested flex/priority card replaces the base schedule whole-request;
+    other tiers (and no card) leave the base schedule unchanged.
+    """
     from exp.common.models.catalog import GatewayServiceTierPrices, GatewayTokenPrices
 
     prices = GatewayTokenPrices(
@@ -884,11 +805,14 @@ def test_for_service_tier_reprices_whole_request_for_flex_and_priority() -> None
 
 
 def test_price_rates_are_bounded_so_a_nano_usd_attempt_always_fits_int8() -> None:
-    """Every rate is integer nano-USD per million tokens, bounded at
+    """Keep the largest permitted attempt cost representable in SQLite.
+
+    Every rate is integer nano-USD per million tokens, bounded at
     ``MAXIMUM_RATE_NANO_USD_PER_MILLION_TOKENS`` ($1,000 per million tokens,
     above every published price) on the base schedule, every service-tier
     card, and every long-context tier, so no authored catalog can produce an
-    attempt cost the int8 ledger column cannot hold."""
+    attempt cost the int8 ledger column cannot hold.
+    """
     import pytest
     from pydantic import ValidationError
 
@@ -930,8 +854,11 @@ def test_price_rates_are_bounded_so_a_nano_usd_attempt_always_fits_int8() -> Non
 
 
 def test_schema_2_toml_catalog_upgrades_its_micro_usd_prices_on_load(tmp_path: Path) -> None:
-    """A ``models.toml`` authored by the micro-USD build loads with every price
-    renamed and x1000, restamped schema 3, and is written back as schema 3."""
+    """Load micro-USD catalog prices at nano-USD precision.
+
+    A ``models.toml`` authored by the micro-USD build loads with every price
+    renamed and x1000, restamped schema 3, and is written back as schema 3.
+    """
     path = tmp_path / "models.toml"
     path.write_text(
         """

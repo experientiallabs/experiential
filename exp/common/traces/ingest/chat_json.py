@@ -8,10 +8,15 @@ message array, or JSONL with one conversation or message array per line.
 Message mapping follows the roles the conversation already declares:
 
 - the first ``user`` or ``human`` message supplies the trace request text,
+- a final unanswered user message retains its observed history in a request span,
 - an ``assistant`` message with ``tool_calls`` becomes one model call per requested tool,
 - an ordinary ``assistant`` message becomes a model call carrying its completion text,
 - a ``tool`` message becomes the tool result paired with the earlier call,
 - ``system`` and ``developer`` messages are retained as initial instructions.
+
+A model call's input is every message before it. The conversation's messages are declared once,
+on the first observation, and stored once on the trace; each model span names how many of them
+form its input. Import size and time therefore grow linearly with transcript length.
 
 Chat JSON carries no source timing. When a message declares no timestamp, EXP assigns ordinal
 timestamps that preserve message order only, and every resulting span records
@@ -22,7 +27,9 @@ latency. Provider and model identity is retained only when the conversation decl
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from pydantic import JsonValue
@@ -47,7 +54,8 @@ from exp.common.traces.ingest.vendor_trace import approved_extensions
 
 VENDOR = "chat-json"
 
-_TRACE_ID_KEYS = ("trace_id", "conversation_id", "session_id", "thread_id", "id")
+_CONVERSATION_KEYS = ("conversation_id", "session_id", "thread_id")
+CHAT_TRACE_ID_KEYS = ("trace_id", "id", *_CONVERSATION_KEYS)
 _MODEL_KEYS = ("model", "model_id")
 _PROVIDER_KEYS = ("provider", "system")
 _TIMESTAMP_KEYS = ("timestamp", "created_at", "created", "time")
@@ -112,6 +120,8 @@ def _conversation_observations(
         raise VendorTraceFormatError("chat JSON messages must be objects")
     source_trace_id = _source_trace_id(conversation)
     extensions = _extensions(conversation)
+    if session := first_text(conversation, _CONVERSATION_KEYS):
+        extensions.setdefault("exp.conversation.id", session)
     if "tools" in conversation:
         extensions["exp.request.tools"] = conversation["tools"]
     initial_messages: list[JsonValue] = []
@@ -127,22 +137,12 @@ def _conversation_observations(
         if not isinstance(context, dict):
             raise VendorTraceFormatError("initial context must be an object")
         extensions["exp.request.context"] = {**context, "instruction_messages": initial_messages}
-    names_by_id: dict[str, str] = {}
-    for message in messages:
-        if message_role(message) == "assistant":
-            for call in declared_tool_calls(message):
-                if call.call_id is not None:
-                    names_by_id[call.call_id] = call.name
-        elif message_role(message) == "tool" and not message.get("name"):
-            call_id = first_text(message, ("tool_call_id", "call_id", "id"))
-            if call_id in names_by_id:
-                message["name"] = names_by_id[call_id]
     model = _model_identity(conversation)
     request_text = _first_user_message(messages)
     if request_text is None:
         raise VendorTraceFormatError("chat JSON conversation has no user message")
     observations: list[VendorObservation] = []
-    input_messages: list[JsonValue] = []
+    names_by_id: dict[str, str] = {}
     for index, message in enumerate(messages):
         role = message_role(message)
         timestamp, synthetic = _message_timestamp(message, index)
@@ -155,15 +155,42 @@ def _conversation_observations(
             synthetic=synthetic,
             source_trace_id=source_trace_id,
             request_text=request_text if not observations else None,
-            input_messages=tuple(input_messages),
             model=model,
             extensions=extensions,
+            names_by_id=names_by_id,
         )
+        for item in emitted:
+            for call in item.tool_calls:
+                if call.call_id is not None:
+                    names_by_id[call.call_id] = call.name
         observations.extend(emitted)
-        input_messages.append(message)
+    # A recorded user turn can be the last observation. Keep its position
+    # even when no model was ever called, including in prompt-only exports.
+    for index in reversed(range(len(messages))):
+        role = message_role(messages[index])
+        if role in ("assistant", "tool"):
+            break
+        if role in _USER_ROLES:
+            timestamp, synthetic = _message_timestamp(messages[index], index)
+            observations.append(
+                VendorObservation(
+                    source_trace_id=source_trace_id,
+                    source_span_id=f"message-{index}",
+                    ordinal=ordinal + len(observations),
+                    started_at=timestamp,
+                    ended_at=timestamp,
+                    kind="agent",
+                    request_text=request_text if not observations else None,
+                    input_history_prefix=index + 1,
+                    declared_attributes={"gen_ai.prompt": _exact_message_text(messages[index])},
+                    extensions=extensions,
+                    synthetic_time=synthetic,
+                )
+            )
+            break
     if not observations:
-        raise VendorTraceFormatError("chat JSON conversation has no assistant or tool message")
-    return tuple(observations)
+        raise VendorTraceFormatError("chat JSON conversation has no recorded observations")
+    return (replace(observations[0], message_history=tuple(messages)), *observations[1:])
 
 
 def _message_observations(
@@ -176,9 +203,9 @@ def _message_observations(
     synthetic: bool,
     source_trace_id: str,
     request_text: str | None,
-    input_messages: tuple[JsonValue, ...],
     model: VendorModelIdentity | None,
     extensions: JsonObject,
+    names_by_id: dict[str, str],
 ) -> tuple[VendorObservation, ...]:
     """Convert one chat message into zero or more declared observations.
 
@@ -191,9 +218,9 @@ def _message_observations(
         synthetic: Whether the timestamp is EXP-assigned.
         source_trace_id: Vendor conversation key.
         request_text: Trace request text, supplied only on the first emitted observation.
-        input_messages: Messages preceding this one, retained as canonical input evidence.
         model: Declared conversation model identity.
         extensions: Approved EXP extension attributes for the conversation.
+        names_by_id: Earlier action names for resolving results without rewriting messages.
 
     Returns:
         Declared observations for this message.
@@ -202,6 +229,7 @@ def _message_observations(
         VendorTraceFormatError: A tool message declares no resolvable tool name.
     """
     if role == "tool":
+        call_id = first_text(message, ("tool_call_id", "call_id", "id"))
         return (
             VendorObservation(
                 source_trace_id=source_trace_id,
@@ -212,11 +240,11 @@ def _message_observations(
                 kind="tool_result",
                 request_text=request_text,
                 tool_name=required_text(
-                    message.get("name", message.get("tool_name")),
+                    first_text(message, ("name", "tool_name")) or names_by_id.get(call_id or ""),
                     "chat JSON tool message name",
                 ),
                 tool_message=_exact_message_text(message),
-                tool_call_id=first_text(message, ("tool_call_id", "call_id", "id")),
+                tool_call_id=call_id,
                 declared_attributes={
                     "gen_ai.output.messages": [message],
                     "gen_ai.tool.is_error": message.get("tool_is_error", False),
@@ -237,7 +265,7 @@ def _message_observations(
             ended_at=timestamp,
             kind="model",
             request_text=request_text,
-            input_messages=list(input_messages),
+            input_history_prefix=index,
             completion_text=completion or None,
             tool_calls=declared_tool_calls(message),
             model=model,
@@ -297,7 +325,7 @@ def _source_trace_id(conversation: JsonObject) -> str:
     Returns:
         Declared conversation key, or a content digest when the export declares none.
     """
-    declared = first_text(conversation, _TRACE_ID_KEYS)
+    declared = first_text(conversation, CHAT_TRACE_ID_KEYS)
     if declared is not None:
         return declared
     digest = hashlib.sha256(canonical_json_bytes(conversation)).hexdigest()
@@ -345,6 +373,79 @@ def _model_identity(conversation: JsonObject) -> VendorModelIdentity | None:
         model_id=model_id,
         revision=first_text(conversation, ("model_revision", "revision")),
     )
+
+
+def attach_request_context(
+    payload: bytes, key: str, entries: Mapping[str, JsonValue]
+) -> tuple[bytes, frozenset[str]]:
+    """A copy of a chat JSON export with one request-context entry added per conversation.
+
+    Conversations are matched by their declared key (``trace_id``, ``conversation_id``,
+    ``session_id``, ``thread_id`` or ``id``, the first one present), the same key import uses
+    to group a conversation into one trace. Every other byte of meaning is kept: the export
+    keeps its shape (one document, or JSONL with one record per line, malformed lines
+    verbatim), and only the matched conversations' ``exp.request.context`` gains the entry.
+
+    Args:
+        payload: The chat JSON or JSONL export.
+        key: Request-context entry to add, such as ``instance_facts``.
+        entries: Declared conversation key mapped to the entry's value.
+
+    Returns:
+        The re-serialized export and the conversation keys it matched.
+
+    Raises:
+        VendorTraceFormatError: The export is not UTF-8 chat JSON, a conversation key is
+            declared twice, a matched request context is not an object, or it already has
+            the entry.
+    """
+    try:
+        text = payload.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise VendorTraceFormatError("chat JSON export is not UTF-8") from exc
+    matched: set[str] = set()
+
+    def annotate(document: JsonValue) -> None:
+        """Add the entry to every matched conversation of one decoded document."""
+        for conversation in _conversations(document):
+            declared = first_text(conversation, CHAT_TRACE_ID_KEYS)
+            if declared is None or declared not in entries:
+                continue
+            if declared in matched:
+                raise VendorTraceFormatError(
+                    f"chat JSON conversation key {declared!r} is declared twice"
+                )
+            context = conversation.get("exp.request.context", {})
+            if not isinstance(context, dict):
+                raise VendorTraceFormatError(
+                    f"chat JSON conversation {declared!r} has a request context that is not "
+                    "an object"
+                )
+            if key in context:
+                raise VendorTraceFormatError(
+                    f"chat JSON conversation {declared!r} already declares {key!r}; remove it "
+                    "or leave this conversation out"
+                )
+            conversation["exp.request.context"] = {**context, key: entries[declared]}
+            matched.add(declared)
+
+    try:
+        document: JsonValue = json.loads(text)
+    except json.JSONDecodeError:
+        lines: list[str] = []
+        for line in text.split("\n"):
+            try:
+                record: JsonValue = json.loads(line) if line.strip() else None
+            except json.JSONDecodeError:
+                record = None
+            if record is None:
+                lines.append(line)
+                continue
+            annotate(record)
+            lines.append(json.dumps(record, ensure_ascii=False))
+        return "\n".join(lines).encode("utf-8"), frozenset(matched)
+    annotate(document)
+    return json.dumps(document, ensure_ascii=False).encode("utf-8"), frozenset(matched)
 
 
 CHAT_JSON_SOURCE: VendorSource[JsonObject] = VendorSource(

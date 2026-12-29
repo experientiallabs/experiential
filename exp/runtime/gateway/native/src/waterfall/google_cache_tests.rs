@@ -50,7 +50,7 @@ impl Host {
 
 pub(super) fn wire(url: &str) -> DeploymentWire {
     serde_json::from_value(json!({
-        "provider": "google", "deployment_id": "deployment", "dialect": "gemini_generate_content",
+        "provider": "google", "upstream": "google", "deployment_id": "deployment", "dialect": "gemini_generate_content",
         "url": url, "headers": {"x-goog-api-key": "test-secret", "Idempotency-Key": "generation-only"},
         "timeout_seconds": 1.0, "idempotency_key": "generation-op", "explicit_cache": true,
         "upstream_payload": {"contents": [{"role": "user", "parts": [{"text": "prefix and suffix"}]}]},
@@ -178,7 +178,7 @@ async fn default_off_and_ineligible_paths_make_no_callback_or_http() {
         .unwrap()
         .is_none());
     let minimal: DeploymentWire = serde_json::from_value(json!({
-        "provider":"google", "deployment_id":"deployment", "dialect":"gemini_generate_content",
+        "provider":"google", "upstream": "google", "deployment_id":"deployment", "dialect":"gemini_generate_content",
         "url":"invalid", "headers":{}, "timeout_seconds":1.0, "idempotency_key":"op",
         "automatic_cache_written_tokens": 999
     }))
@@ -255,8 +255,13 @@ async fn reused_payload_is_a_private_overlay_and_repair_sees_it() {
     assert_eq!(overlaid.url, original.url);
     assert_eq!(overlaid.timeout_seconds, original.timeout_seconds);
     let mut repaired = None;
-    let repair =
-        crate::replay_repair::AttemptRepair::begin(&overlaid, None, &mut repaired, "request");
+    let repair = crate::replay_repair::AttemptRepair::begin(
+        &overlaid,
+        &original,
+        None,
+        &mut repaired,
+        "request",
+    );
     assert_eq!(repair.payload()["cachedContent"], "cachedContents/reused");
     assert_eq!(host.calls().len(), 1);
 

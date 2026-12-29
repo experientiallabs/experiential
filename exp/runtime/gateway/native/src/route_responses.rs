@@ -20,6 +20,7 @@ use crate::admission::{
     acquire_permit, apply_output_guardrail, new_guard, served_headers, wire_drift_response,
     Admission,
 };
+use crate::admission_reply::{parse_admission, ParsedAdmission};
 use crate::capture::reasoning::{checkpoint_winner, observe_winner};
 use crate::encode::{compact_json, reasoning_carrier_candidate};
 use crate::encode_responses::ResponsesSseEncoder;
@@ -32,8 +33,8 @@ use crate::replay::{CachedResponse, Claim, OwnerLease, ReplayKey};
 use crate::respond::{
     bearer_key, cached_response, capture_frame, client_ip, complete_visible_refusal,
     emit_responses_failure, error_response, escalation_error, finish_stream_terminal,
-    json_response, latin1_header, outward_event, read_body, settle_stream_end, sse_body_response,
-    stream_delivery::Delivery, with_app_identity,
+    json_response, latin1_header, outward_event, price_stream_end, read_body, settle_stream_end,
+    sse_body_response, stream_delivery::Delivery, with_app_identity,
 };
 use crate::responses_retention::{remember_argument, remember_continuation, ResponsesRetention};
 use crate::route_chat::{seal_reasoning_candidate, seal_reasoning_events};
@@ -43,7 +44,11 @@ use crate::tool_search::{
     adopt_outcome, completed_responses_body_for, configure_responses_encoder,
     disclose_after_collection, encode_responses_sse,
 };
-use crate::waterfall::{CommittedAttempt, SettledAttempt, WaterfallContext, Won};
+use crate::waterfall::{CommittedAttempt, WaterfallContext, Won};
+
+#[path = "route_responses_settled.rs"]
+mod settled;
+use settled::settled_responses_response;
 
 pub(crate) async fn responses(
     State(state): State<AppState>,
@@ -53,6 +58,10 @@ pub(crate) async fn responses(
     let started = Instant::now();
     let deadline = started + state.request_timeout;
     let (parts, raw_body) = request.into_parts();
+    let websocket = parts
+        .extensions
+        .get::<crate::route_responses_ws::WebSocketRequest>()
+        .is_some();
     let headers = parts.headers;
     let body = match read_body(raw_body).await {
         Ok(body) => body,
@@ -68,7 +77,7 @@ pub(crate) async fn responses(
         return error_response(&error);
     }
 
-    let body_text = match String::from_utf8(body.to_vec()) {
+    let body_text = match std::str::from_utf8(&body) {
         Ok(text) => text,
         Err(_) => return error_response(&PublicError::invalid_json()),
     };
@@ -127,7 +136,6 @@ pub(crate) async fn responses(
 
     let mut admit_value = json!({
         "raw_key": raw_key,
-        "body": body_text,
         "surface": "responses",
         "idempotency_key": idempotency_key,
         "client_request_id": client_request_id,
@@ -139,7 +147,7 @@ pub(crate) async fn responses(
     }
     with_app_identity(&mut admit_value, &headers);
     let admit_argument = compact_json(&admit_value);
-    let admission_text = match state.bridge.call("admit", admit_argument).await {
+    let admission_reply = match state.bridge.admit(admit_argument, body.clone()).await {
         Ok(text) => text,
         Err(error) => {
             // A failed keyed admission abandons ownership so waiting
@@ -150,22 +158,19 @@ pub(crate) async fn responses(
             return error_response(&error);
         }
     };
-    let admission_value: Value = match serde_json::from_str(&admission_text) {
-        Ok(value) => value,
-        Err(_) => return error_response(&PublicError::internal()),
-    };
-    if let Some(reason) = admission_value.get("escalate") {
-        METRICS.record_escalation(classify_escalation(reason.as_str().unwrap_or_default()));
-        // No ledger row exists; startup validation guarantees native
-        // servability, so an escalation disposition fails closed here.
-        if let Some(mut owner) = lease.take() {
-            owner.abandon().await;
+    let mut admission: Admission = match parse_admission(&admission_reply.text) {
+        ParsedAdmission::Admitted(admission) => *admission,
+        ParsedAdmission::Malformed => return error_response(&PublicError::internal()),
+        ParsedAdmission::Escalated(reason) => {
+            METRICS.record_escalation(classify_escalation(&reason));
+            // No ledger row exists; startup validation guarantees native
+            // servability, so an escalation disposition fails closed here.
+            if let Some(mut owner) = lease.take() {
+                owner.abandon().await;
+            }
+            return error_response(&escalation_error(&reason));
         }
-        return error_response(&escalation_error(reason.as_str().unwrap_or_default()));
-    }
-    let mut admission: Admission = match serde_json::from_value(admission_value.clone()) {
-        Ok(admission) => admission,
-        Err(_) => {
+        ParsedAdmission::Drift(admission_value) => {
             if let Some(mut owner) = lease.take() {
                 owner.abandon().await;
             }
@@ -173,6 +178,7 @@ pub(crate) async fn responses(
         }
     };
     let mut guard = new_guard(&state, admission.request_id.clone(), started);
+    guard.input_latch = admission_reply.input;
     guard.record_web_search(admission.web_search_meter());
     // The replay key was authorized independently of admission; a revision
     // swap between the two fails closed exactly like the chat surface.
@@ -218,14 +224,14 @@ pub(crate) async fn responses(
         route: &admission.route,
         policy: admission.policy(),
         deadline,
-        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, &body_text),
+        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, body_text),
         time_to_first_byte: state.time_to_first_byte,
         time_to_first_byte_slope_seconds_per_million_input_tokens: state
             .time_to_first_byte_slope_seconds_per_million_input_tokens,
         time_to_first_token: state.time_to_first_token,
         // Bytes over four, base64 media left out: a timeout heuristic only,
         // never a billing quantity (shared with the budget floor).
-        approximate_input_tokens: crate::waterfall::approximate_input_tokens(&body_text),
+        approximate_input_tokens: crate::waterfall::approximate_input_tokens(body_text),
         chat_logprobs: false,
         // A guardrail may rewrite the output the probabilities describe; it is
         // checked first so a guarded request never reserves a sidecar.
@@ -251,10 +257,19 @@ pub(crate) async fn responses(
                 responses: true,
             },
         ),
+        buffered: &admission.buffered_depths(),
     };
     let mut won =
         acquire_guarded_attempt(&context, &mut guard, admission.guardrail_input_pending).await;
     adopt_outcome(&mut admission, &mut won);
+    if websocket {
+        if let Some(capture) = state.capture.as_ref() {
+            // WebSocket frames never pass through the outer HTTP capture relay.
+            // Keep the native response tap and settlement policy, but do not wait
+            // for HTTP metadata that this transport cannot supply.
+            capture.without_relay(&admission.request_id);
+        }
+    }
     won = checkpoint_winner(
         state.capture.as_ref(),
         &admission,
@@ -332,84 +347,6 @@ pub(crate) async fn responses(
     crate::capture::response::capture_response(capture, &capture_request_id, response)
 }
 
-/// Answer one Responses attempt that the waterfall already settled: a
-/// terminal without semantics or an exhausted ladder flushing inspected refusals.
-async fn settled_responses_response(
-    admission: &Admission,
-    settled: SettledAttempt,
-    created_at: i64,
-    mut lease: Option<OwnerLease>,
-    client_request_id: Option<String>,
-) -> Response {
-    let served = settled.served();
-    let mut events = settled.events;
-    let refusal_completed = complete_visible_refusal(&mut events);
-    let failed = refusal_completed.is_none() && matches!(events.last(), Some(Event::Failed(_)));
-    if failed && !admission.stream {
-        if let Some(mut owner) = lease.take() {
-            owner.abandon().await;
-        }
-        if let Some(Event::Failed(failure)) = events.last() {
-            return error_response(&collection_public_error(&failure.clone().boundary()));
-        }
-    }
-    let headers = served_headers(admission, client_request_id.as_deref(), served.clone());
-    if admission.stream {
-        let body = match encode_responses_sse(admission, served.depth, created_at, &events, None) {
-            Ok(body) => body,
-            Err(error) => return error_response(&error),
-        };
-        if failed {
-            // A failed flush is not a replayable success.
-            if let Some(mut owner) = lease.take() {
-                owner.abandon().await;
-            }
-            return sse_body_response(&headers, body);
-        }
-        if let Some(mut owner) = lease.take() {
-            let mut sorted = headers.clone();
-            sorted.sort();
-            let cached = CachedResponse {
-                status_code: 200,
-                media_type: "text/event-stream; charset=utf-8".to_string(),
-                headers: sorted,
-                body: body.clone(),
-            };
-            return match owner.complete(cached.clone()).await {
-                Ok(()) => cached_response(&cached),
-                Err(error) => error_response(&error),
-            };
-        }
-        return sse_body_response(&headers, body);
-    }
-    let aggregated =
-        match completed_responses_body_for(admission, served.depth, created_at, &events, None) {
-            Ok(aggregated) => aggregated,
-            Err(error) => return error_response(&error),
-        };
-    if let Some(failure) = &aggregated.failure {
-        if let Some(mut owner) = lease.take() {
-            owner.abandon().await;
-        }
-        return error_response(&failure.clone().boundary().public_error());
-    }
-    if let Some(mut owner) = lease.take() {
-        let mut sorted = headers.clone();
-        sorted.sort();
-        let cached = CachedResponse {
-            status_code: 200,
-            media_type: "application/json".to_string(),
-            headers: sorted,
-            body: compact_json(&aggregated.body).into_bytes(),
-        };
-        return match owner.complete(cached.clone()).await {
-            Ok(()) => cached_response(&cached),
-            Err(error) => error_response(&error),
-        };
-    }
-    json_response(StatusCode::OK, &aggregated.body, &headers)
-}
-
 /// Aggregate one committed Responses attempt and answer it, retaining the
 /// continuation and settling exactly once.
 #[allow(clippy::too_many_arguments)]
@@ -442,7 +379,7 @@ async fn respond_from_responses_events(
                 return error_response(&failure.public_error());
             }
         };
-    let aggregated = match completed_responses_body_for(
+    let mut aggregated = match completed_responses_body_for(
         &admission,
         depth,
         created_at,
@@ -474,7 +411,27 @@ async fn respond_from_responses_events(
     };
     if let Some(failure) = &aggregated.failure {
         let failure = failure.clone().boundary();
-        let error = failure.public_error();
+        let mut error = failure.public_error();
+        if failure.failure_class == FailureClass::Refusal {
+            let retained = state
+                .bridge
+                .call(
+                    "remember",
+                    crate::responses_retention::remember_input_denial_argument(
+                        &admission.request_id,
+                    ),
+                )
+                .await
+                .ok()
+                .and_then(|reply| serde_json::from_str::<Value>(&reply).ok())
+                .is_some_and(|reply| reply.get("retained") != Some(&Value::Bool(false)));
+            if retained {
+                error = error.with_response_id(crate::encode::stable_public_id(
+                    "resp",
+                    &admission.request_id,
+                ));
+            }
+        }
         guard
             .settle(
                 "failed",
@@ -542,11 +499,15 @@ async fn respond_from_responses_events(
         if let Some(mut owner) = lease.take() {
             owner.abandon().await;
         }
-        return error_response(&PublicError::internal());
+        return error_response(&guard.settlement_error());
     }
-    let headers = served_headers(&admission, client_request_id.as_deref(), served);
+    let mut headers = served_headers(&admission, client_request_id.as_deref(), served);
+    if let Some(extensions) = guard.response_extensions() {
+        extensions.extend_body(&mut aggregated.body);
+        extensions.extend_headers(&mut headers);
+    }
     if stream_body {
-        let body = match encode_responses_sse(
+        let mut body = match encode_responses_sse(
             &admission,
             depth,
             created_at,
@@ -556,6 +517,9 @@ async fn respond_from_responses_events(
             Ok(body) => body,
             Err(error) => return error_response(&error),
         };
+        if let Some(extensions) = guard.response_extensions() {
+            extensions.extend_sse_body(&mut body);
+        }
         if let Some(mut owner) = lease.take() {
             let mut sorted = headers.clone();
             sorted.sort();
@@ -760,7 +724,7 @@ async fn stream_responses(
         let mut reasoning_content_carrier: Option<String> = None;
         // Withhold undecided deterministic redaction segments.
         let mut output_guardrails = StreamGuardrails::new(&request_id, incremental_guardrail);
-        let terminal_frames: Vec<String>;
+        let mut terminal_frames: Vec<String>;
 
         macro_rules! fail_stream {
             ($failure:expr) => {{
@@ -942,7 +906,8 @@ async fn stream_responses(
         // Retention runs before the terminal frames flush; a bounded
         // retention failure truncates the stream before its terminal, the
         // same observable behavior as the python service.
-        let retained = matches!(terminal, Some(Event::Failed(_)))
+        let retained = matches!(terminal.as_ref(), Some(Event::Failed(failure))
+            if failure.failure_class != FailureClass::Refusal)
             || remember_continuation(
                 &state,
                 &admission.request_id,
@@ -951,22 +916,22 @@ async fn stream_responses(
             )
             .await
             .is_ok();
-        // Settle every terminal once, including a failed continuation write.
-        let settled = settle_stream_end(
-            &mut guard,
-            terminal.as_ref(),
-            usage.as_ref(),
-            &tool_names,
-            false,
-        )
-        .await;
+        // Price each terminal once (even a failed continuation write); failed quotes settle here.
+        let settled = match terminal.as_ref() {
+            Some(event) => price_stream_end(&mut guard, event, usage.as_ref(), &tool_names).await,
+            None => true,
+        };
         if !retained || !settled {
+            guard.settle_priced().await;
             return;
         }
         if matches!(terminal, Some(Event::Failed(_))) {
             if let Some(mut owner) = lease.take() {
                 owner.abandon().await;
             }
+        }
+        if let Some(extensions) = guard.response_extensions() {
+            extensions.extend_frames(&mut terminal_frames);
         }
         finish_stream_terminal(
             &sender,
@@ -978,6 +943,10 @@ async fn stream_responses(
             terminal_frames.into_iter().map(Bytes::from).collect(),
         )
         .await;
+        // Close the body before the durable write; the caller holds its terminal frames till then.
+        drop(delivery);
+        drop(sender);
+        guard.settle_priced().await;
     });
 
     let body = Body::from_stream(ReceiverStream::new(receiver));

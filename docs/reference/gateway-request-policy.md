@@ -42,7 +42,10 @@ response = client.chat.completions.create(
   outer SDK operation with hidden redials.
 - These are ceilings. Health circuits, failure eligibility, spending limits,
   authorization, context limits, and request deadlines can stop earlier. A larger
-  retry ceiling cannot override any of them.
+  retry ceiling cannot override any of them. The one exception: when a request's
+  only dial failed and no other rung can serve, its redial is admitted through
+  that rung's open circuit, as a fresh request's first dial would be; any later
+  redial stays behind it.
 - Every model HTTP dispatch has its own durable reservation and settlement,
   including a reasoning-repair successor. A refused dial's observed usage belongs
   to its own attempt. Unknown usage stays unknown. Provider-side hosted tools are
@@ -93,6 +96,23 @@ puts the requested route first, and may retain other eligible routes as fallback
 An unavailable, foreign, conditional-fallback-only, or incompatible selected route
 is refused, never silently replaced during admission. Reasoning-pinned
 continuations cannot be redirected to an incompatible route.
+
+A selected route's first dial never forces an open health circuit. When that
+circuit was opened by the route's provider account (a rejected credential, a
+missing deployment, or exhausted quota or billing), the refusal carries that
+account failure's class and message, the same answer a dispatched attempt on the
+route receives, instead of a generic outage. That account failure takes
+precedence over an older throttle window on the same rung. Allowing fallbacks
+does not change a selected first dial; select another route to keep serving
+while the account is unavailable.
+
+When the one rung a selected first dial may claim, or every rung a no-fallback
+or `provider.only`/`provider.ignore` request kept, is inside a provider throttle
+window, the throttled refusal keeps its class, wait and `Retry-After` but names
+the caller's own controls and the remedy (remove them to let the gateway use the
+model's other routes). Only controls that actually removed a rung are named;
+when nothing the caller sent excluded a rung that could serve, the refusal keeps
+the generic throttled wording.
 
 The host carries the requested handle in
 `AuthorizationSnapshot.requested_route_id` and attests its resolution with

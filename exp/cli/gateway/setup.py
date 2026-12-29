@@ -15,7 +15,7 @@ from rich.prompt import Confirm
 from rich.table import Table
 from rich.text import Text
 
-from exp.cli.gateway.capability_authority import retained_streaming_tool_arguments
+from exp.cli.gateway.capability_authority import retained_gateway_capabilities
 from exp.cli.gateway.guardrail_setup import (
     GUARDRAILS_OFF,
     GuardrailSetupPlan,
@@ -66,7 +66,14 @@ from exp.runtime.models.providers import HttpProviderModelLister, ProviderModelL
 
 @dataclass(frozen=True)
 class InteractiveSetupResult:
-    """Explicit resources created or reconfigured by one accepted setup summary."""
+    """Explicit resources created or reconfigured by one accepted setup summary.
+
+    Attributes:
+        identity_id: Identity granted access to the gateway.
+        alias: Public name used to select the configured model.
+        raw_key: One-time key material to deliver to the authorized caller.
+        guardrails: Guardrail selection for the configured gateway.
+    """
 
     identity_id: str
     alias: str
@@ -115,7 +122,15 @@ def _command_budget_compensation(root: Path, maximum_cost_usd: float) -> Iterato
 
 @dataclass(frozen=True)
 class _GatewaySetupValues:
-    """Values shown on the first-run gateway defaults screen."""
+    """Values shown on the first-run gateway defaults screen.
+
+    Attributes:
+        alias: Public name used to select the configured model.
+        identity_id: Identity granted access to the gateway.
+        maximum_cost_usd: Maximum authorized spend in USD when a limit is set.
+        guardrail_plan: Pending guardrail changes to commit during setup.
+        guardrails: Guardrail selection for the configured gateway.
+    """
 
     alias: str
     identity_id: str
@@ -211,6 +226,16 @@ def interactive_gateway_setup(
     for endpoint in session.endpoints:
         selected_connections[endpoint.connection.name] = endpoint.connection.catalog_config()
     selected_provider = selected_connections[selected.connection].provider
+    retained = (
+        retained_gateway_capabilities(
+            manager,
+            alias_id=values.alias,
+            connection_id=selected.connection,
+            connection=selected_connections[selected.connection],
+        )
+        if reconfigure
+        else None
+    )
     supports_streaming_tool_arguments = provider_has_certified_capability(
         selected_provider,
         ProviderCapability.TOOL_ARGUMENT_STREAM,
@@ -218,20 +243,10 @@ def interactive_gateway_setup(
     if selected.connection == HOSTED_SETUP_PICKER:
         supports_streaming_tool_arguments = True
     elif selected_provider == "openai-compatible" and capabilities.supports_tools is not False:
-        existing_declaration = (
-            retained_streaming_tool_arguments(
-                manager,
-                alias_id=values.alias,
-                connection_id=selected.connection,
-                connection=selected_connections[selected.connection],
-            )
-            if reconfigure
-            else None
-        )
         try:
             supports_streaming_tool_arguments = Confirm.ask(
                 "Does this custom endpoint stream tool-call arguments?",
-                default=existing_declaration or False,
+                default=retained.supports_streaming_tool_arguments if retained else False,
                 console=console,
             )
         except (EOFError, KeyboardInterrupt) as exc:
@@ -281,6 +296,9 @@ def interactive_gateway_setup(
                         gateway_capabilities=GatewayDeploymentCapabilities(
                             supports_streaming=True,
                             supports_streaming_tool_arguments=supports_streaming_tool_arguments,
+                            supports_vllm_sampling=(
+                                retained.supports_vllm_sampling if retained else False
+                            ),
                         ),
                         prices=None,
                         pricing_source=None,

@@ -783,7 +783,9 @@ class ResponsesSseEncoder:
                 if status != "failed"
                 else {
                     "code": "server_error",
-                    "message": failure.safe_message
+                    # The caller wording the HTTP error carries, never the
+                    # durable operator sentence.
+                    "message": public_failure_error(failure).detail.message
                     if failure is not None
                     else "Gateway stream failed.",
                 }
@@ -820,6 +822,9 @@ class ResponsesSseEncoder:
                 else None
             ),
         }
+        if self.request.max_tool_calls is not None:
+            # Reflected only when sent, so budget-free bodies keep their goldens.
+            payload["max_tool_calls"] = self.request.max_tool_calls
         if self.request.ignored_parameters:
             payload["x-experiential-ignored-parameters"] = list(self.request.ignored_parameters)
         return payload

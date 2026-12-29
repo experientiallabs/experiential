@@ -73,6 +73,7 @@ def test_instructions_followed_by_conversation_are_untouched() -> None:
 
 
 def test_an_instruction_only_conversation_is_left_alone() -> None:
+    """Leave an instruction-only conversation unchanged."""
     messages = (GatewayMessage(role="system", content="You are precise."),)
     assert fold_trailing_instruction_turns(messages) == messages
 
@@ -155,6 +156,7 @@ def test_leading_only_fold_keeps_a_leading_developer_turn_as_developer() -> None
 
 
 def test_leading_only_fold_returns_the_input_when_nothing_moves() -> None:
+    """Reuse the input when instruction placement already conforms."""
     messages = (
         GatewayMessage(role="system", content="You are precise."),
         GatewayMessage(role="user", content="hi"),
@@ -202,6 +204,7 @@ def test_leading_only_fold_leaves_an_instruction_with_ordered_anthropic_blocks_i
 
 
 def test_leading_only_fold_applies_to_model_messages() -> None:
+    """Apply leading-instruction rules to provider-neutral messages."""
     folded = fold_instruction_turns_after_the_first(
         (
             ModelMessage(role="system", content="You are precise."),
@@ -244,6 +247,7 @@ def test_leading_run_fold_keeps_the_whole_leading_run_and_folds_the_rest() -> No
 
 
 def test_leading_run_fold_returns_the_input_when_only_leading_instructions_exist() -> None:
+    """Preserve an existing contiguous prefix of instructions."""
     messages = (
         GatewayMessage(role="system", content="a"),
         GatewayMessage(role="system", content="b"),

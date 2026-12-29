@@ -50,7 +50,7 @@ pytest.importorskip("exp_gateway_native")
 _PIXEL = base64.b64encode(b"\x89PNG\r\n\x1a\nazure-pixels").decode()
 _MAI_RATE = 40_000_000  # ~$0.04 per MAI-Image-2.6 image.
 _FLUX_RATE = 30_000_000
-_ALIASES = ["azure-gpt-image", "coding", "flux2", "mai", "mai-uncarded"]
+_ALIASES = ["azure-gpt-image", "azure-renamed-image", "coding", "flux2", "mai", "mai-uncarded"]
 
 
 class _AzureUpstream(BaseHTTPRequestHandler):
@@ -60,6 +60,7 @@ class _AzureUpstream(BaseHTTPRequestHandler):
     lock = threading.Lock()
 
     def _answer(self, status: int, body: JsonObject) -> None:
+        """Write an Azure fixture response with the requested status."""
         encoded = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("content-type", "application/json")
@@ -116,6 +117,7 @@ def _add_alias(
     exact_model_id: str,
     prices: GatewayTokenPrices,
 ) -> None:
+    """Publish an image alias backed by the fixture deployment."""
     normalized, snapshot, _changed = upsert_singleton_deployment(
         root,
         deployment_alias=alias,
@@ -141,6 +143,7 @@ def _add_alias(
 
 
 def _per_image(rate: int) -> GatewayTokenPrices:
+    """Build a price card for requests billed per generated image."""
     return GatewayTokenPrices(units=GatewayUnitPrices(kind=BilledUnitKind.IMAGE, rates={"": rate}))
 
 
@@ -164,6 +167,17 @@ def _engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_ServingEngine
         manager,
         alias="azure-gpt-image",
         provider_model="gpt-image-deploy",
+        exact_model_id="gpt-image-1.5",
+        prices=GatewayTokenPrices(
+            input_nano_usd_per_million_tokens=5_000_000,
+            output_nano_usd_per_million_tokens=40_000_000,
+        ),
+    )
+    _add_alias(
+        root,
+        manager,
+        alias="azure-renamed-image",
+        provider_model="prod-images",
         exact_model_id="gpt-image-1.5",
         prices=GatewayTokenPrices(
             input_nano_usd_per_million_tokens=5_000_000,
@@ -216,6 +230,7 @@ def _engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_ServingEngine
         announced_ports: list[int] = []
 
         def _collect_announcements() -> None:
+            """Drain gateway output and retain the startup announcements."""
             assert process.stdout is not None
             for line in process.stdout:
                 announced_ports.append(int(json.loads(line)["port"]))
@@ -255,6 +270,7 @@ def _engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_ServingEngine
 
 
 def _post(engine: _ServingEngine, body: JsonObject) -> httpx.Response:
+    """Send an image generation request through the test gateway."""
     return httpx.post(
         f"{engine.base}/v1/images/generations",
         headers={"authorization": f"Bearer {engine.raw_key}"},
@@ -264,16 +280,19 @@ def _post(engine: _ServingEngine, body: JsonObject) -> httpx.Response:
 
 
 def _last_upstream() -> tuple[str, dict[str, str], JsonObject]:
+    """Read the latest recorded Azure request under the server lock."""
     with _AzureUpstream.lock:
         return _AzureUpstream.requests[-1]
 
 
 def _upstream_count() -> int:
+    """Count requests received by the upstream fixture."""
     with _AzureUpstream.lock:
         return len(_AzureUpstream.requests)
 
 
 def _last_attempt(engine: _ServingEngine) -> tuple[object, ...]:
+    """Read the latest persisted attempt and its billing data."""
     with sqlite3.connect(engine.root / "gateway" / "gateway.db") as connection:
         row = connection.execute(
             """
@@ -288,6 +307,7 @@ def _last_attempt(engine: _ServingEngine) -> tuple[object, ...]:
 def test_gpt_image_uses_the_deployments_image_api_and_bills_tokens(
     engine: _ServingEngine,
 ) -> None:
+    """Check Azure deployment routing and token billing for GPT Image."""
     response = _post(engine, {"model": "azure-gpt-image", "prompt": "a red fox", "n": 2})
     assert response.status_code == 200, response.text
     assert [item["b64_json"] for item in response.json()["data"]] == [_PIXEL, _PIXEL]
@@ -303,6 +323,7 @@ def test_gpt_image_uses_the_deployments_image_api_and_bills_tokens(
 
 
 def test_mai_dispatches_width_and_height_and_bills_one_image(engine: _ServingEngine) -> None:
+    """Check MAI dimension conversion and per-image billing."""
     response = _post(engine, {"model": "mai", "prompt": "a red fox", "size": "1536x1024"})
     assert response.status_code == 200, response.text
     assert response.json()["data"] == [{"b64_json": _PIXEL}]
@@ -322,6 +343,7 @@ def test_mai_dispatches_width_and_height_and_bills_one_image(engine: _ServingEng
 def test_flux2_dispatches_the_bfl_provider_route_with_a_bearer_key(
     engine: _ServingEngine,
 ) -> None:
+    """Use the BFL route and bearer authentication for FLUX.2."""
     response = _post(
         engine,
         {"model": "flux2", "prompt": "a red fox", "size": "1024x1024", "output_format": "jpeg"},
@@ -353,6 +375,7 @@ def test_flux2_dispatches_the_bfl_provider_route_with_a_bearer_key(
 def test_unrepresentable_requests_are_refused_before_dispatch(
     engine: _ServingEngine, body: JsonObject, param: str
 ) -> None:
+    """Reject unsupported image settings before contacting the backend."""
     before = _upstream_count()
     response = _post(engine, body)
     assert response.status_code == 400, response.text
@@ -361,8 +384,35 @@ def test_unrepresentable_requests_are_refused_before_dispatch(
 
 
 def test_a_usage_free_wire_without_a_per_image_card_is_refused(engine: _ServingEngine) -> None:
+    """Require a per-image rate for deployments that omit token usage."""
     before = _upstream_count()
     response = _post(engine, {"model": "mai-uncarded", "prompt": "a red fox"})
     assert response.status_code == 400, response.text
     assert "per-image price" in response.json()["error"]["message"]
+    assert _upstream_count() == before
+
+
+def test_a_gpt_image_deployment_under_any_name_never_receives_response_format(
+    engine: _ServingEngine,
+) -> None:
+    """The lane's exact model id, not the free deployment name, marks a GPT image model."""
+    response = _post(
+        engine,
+        {"model": "azure-renamed-image", "prompt": "a red fox", "response_format": "b64_json"},
+    )
+    assert response.status_code == 200, response.text
+    _path, _headers, payload = _last_upstream()
+    assert payload == {"model": "prod-images", "prompt": "a red fox", "n": 1}
+
+
+def test_a_url_request_to_a_renamed_gpt_image_deployment_is_refused_before_dispatch(
+    engine: _ServingEngine,
+) -> None:
+    """No rung of the alias can answer ``url``: a named 400 and no upstream call."""
+    before = _upstream_count()
+    response = _post(
+        engine, {"model": "azure-renamed-image", "prompt": "a red fox", "response_format": "url"}
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["param"] == "response_format"
     assert _upstream_count() == before

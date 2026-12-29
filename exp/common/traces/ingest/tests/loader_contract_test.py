@@ -80,7 +80,19 @@ def _drop(records: list[dict[str, object]], index: int, key: str) -> list[dict[s
 
 @dataclass(frozen=True)
 class _PairingCase:
-    """One vendor's happy-path export and the paired-span evidence it must yield."""
+    """One vendor's happy-path export and the paired-span evidence it must yield.
+
+    Attributes:
+        vendor: Name of the trace export format.
+        document: Factory for a fresh vendor export.
+        task: Expected task identity.
+        model: Expected model identity for the exported conversation.
+        call_attributes: Expected attributes of the call span.
+        result_attributes: Expected attributes of the result span.
+        span_names: Expected span names in source order.
+        usage: Expected input and output token counts.
+        conversation_id: Conversation identifier expected after normalization.
+    """
 
     vendor: str
     document: Callable[[], object]
@@ -95,7 +107,14 @@ class _PairingCase:
 
 @dataclass(frozen=True)
 class _ModelEvidenceCase:
-    """One vendor export naming a model without a provider and the retained evidence."""
+    """One vendor export naming a model without a provider and the retained evidence.
+
+    Attributes:
+        vendor: Name of the trace export format.
+        document: Factory for a fresh vendor export.
+        model_name: Provider model name expected in the trace.
+        jsonl: Whether the input uses one JSON record per line. Defaults to False.
+    """
 
     vendor: str
     document: Callable[[], object]
@@ -105,7 +124,14 @@ class _ModelEvidenceCase:
 
 @dataclass(frozen=True)
 class _FailureCase:
-    """One vendor export with a declared error and the span that must carry it."""
+    """One vendor export with a declared error and the span that must carry it.
+
+    Attributes:
+        vendor: Name of the trace export format.
+        document: Factory for a fresh vendor export.
+        failing_span: Span expected to report a failure.
+        message: Diagnostic describing the failure.
+    """
 
     vendor: str
     document: Callable[[], object]
@@ -115,7 +141,13 @@ class _FailureCase:
 
 @dataclass(frozen=True)
 class _ExclusionCase:
-    """One invalid vendor export and the exact issues its exclusion must retain."""
+    """One invalid vendor export and the exact issues its exclusion must retain.
+
+    Attributes:
+        vendor: Name of the trace export format.
+        document: Factory for a fresh vendor export.
+        issues: Expected diagnostic messages for excluded records.
+    """
 
     vendor: str
     document: Callable[[], object]

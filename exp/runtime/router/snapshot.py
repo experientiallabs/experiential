@@ -36,14 +36,16 @@ from exp.common.project import (
 )
 from exp.common.traces import Trace, TraceDataset, TraceOutcome, TraceSource, TraceSpan
 from exp.runtime.router.journal import (
+    RuntimeInteractionJournal,
+    RuntimeJournalError,
+    acceptance_pins,
+    validate_events,
+)
+from exp.runtime.router.journal_events import (
     RuntimeAcceptedEvent,
     RuntimeAttemptFailedEvent,
     RuntimeCompletedEvent,
-    RuntimeInteractionJournal,
-    RuntimeJournalError,
     RuntimeJournalEvent,
-    acceptance_pins,
-    validate_events,
 )
 
 _SNAPSHOT_ARTIFACT_TYPE = "runtime-trace-snapshot"
@@ -65,7 +67,13 @@ class RuntimeTraceSnapshotError(ValueError):
 
 
 class RuntimeTraceAttempt(ContractModel):
-    """One accepted routed attempt and every terminal event that names it."""
+    """One accepted routed attempt and every terminal event that names it.
+
+    Attributes:
+        disposition: State of the attempt when the snapshot was taken.
+        accepted: Accepted attempt associated with this claim.
+        terminal_events: Terminal records in journal order. Empty by default.
+    """
 
     disposition: Literal[
         "open",
@@ -128,7 +136,13 @@ class RuntimeTraceAttempt(ContractModel):
 
 
 class RuntimeTraceInteraction(ContractModel):
-    """One logical routed interaction with complete retry and terminal provenance."""
+    """One logical routed interaction with complete retry and terminal provenance.
+
+    Attributes:
+        interaction_id: Content identity of the logical interaction.
+        attempts: Recorded attempts in execution order. Minimum length 1.
+        completed_attempt_ordinal: Attempt that produced the completed response. Above 0.
+    """
 
     interaction_id: ArtifactId
     attempts: tuple[RuntimeTraceAttempt, ...] = Field(min_length=1)
@@ -179,7 +193,20 @@ _INTERACTION_ADAPTER = TypeAdapter(RuntimeTraceInteraction)
 
 
 class RuntimeTraceSnapshot(ArtifactEnvelope):
-    """One immutable, content-addressed prefix of a routed-interaction journal."""
+    """One immutable, content-addressed prefix of a routed-interaction journal.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 1.
+        snapshot_id: Identifier of the immutable runtime snapshot.
+        project_id: Project owning the stored state.
+        last_ordinal: Last journal position covered by the snapshot. Above 0.
+        prefix_sha256: Digest of the covered journal prefix.
+        interactions_path: Relative path to the serialized interactions.
+        interactions_sha256: Digest of the saved interaction records.
+        interaction_ids: Ordered logical interaction identifiers.
+        completed_target_count: Number of successfully completed targets. At least 0.
+        failed_attempt_count: Number of provider attempts ending in failure. At least 0.
+    """
 
     schema_version: Literal[1] = 1
     snapshot_id: ArtifactId
@@ -250,7 +277,13 @@ class RuntimeTraceSnapshot(ArtifactEnvelope):
 
 @dataclass(frozen=True)
 class LoadedRuntimeTraceSnapshot:
-    """One verified runtime snapshot and its ordered logical interactions."""
+    """One verified runtime snapshot and its ordered logical interactions.
+
+    Attributes:
+        snapshot: Immutable snapshot of the runtime journal.
+        manifest: Manifest verifying the saved collection.
+        interactions: Interactions recovered from the verified snapshot.
+    """
 
     snapshot: RuntimeTraceSnapshot
     manifest: ArtifactManifest
@@ -259,7 +292,16 @@ class LoadedRuntimeTraceSnapshot:
 
 @dataclass(frozen=True)
 class PersistedRuntimeTraceExport:
-    """One runtime snapshot and the canonical trace dataset derived from its targets."""
+    """One runtime snapshot and the canonical trace dataset derived from its targets.
+
+    Attributes:
+        snapshot: Immutable snapshot of the runtime journal.
+        snapshot_manifest: Manifest for the pinned runtime snapshot.
+        interactions: Interactions recovered from the verified snapshot.
+        dataset: Metadata for the trace collection.
+        dataset_manifest: Manifest for the exported trace dataset.
+        traces: Canonical traces in source order.
+    """
 
     snapshot: RuntimeTraceSnapshot
     snapshot_manifest: ArtifactManifest

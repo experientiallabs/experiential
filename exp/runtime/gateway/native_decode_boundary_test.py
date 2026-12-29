@@ -32,6 +32,7 @@ def test_decode_mixin_logs_and_sanitizes_an_unexpected_failure(
     """A decoder bug answers the bridge's 500, now with its type and frame in the log."""
 
     def broken(*_args: object, **_kwargs: object) -> None:
+        """Raise an unexpected decoder failure."""
         message = "decoder bug"
         raise RuntimeError(message)
 

@@ -576,9 +576,9 @@ def test_provider_failure_survives_later_input_denial_and_settlement_recovery(
     class Control(NativeControlPlane):
         """Retain observed boundary evidence while preserving real admission and settlement."""
 
-        def admit(self, argument: str) -> str:
+        def admit(self, argument: str, body: bytes | None = None) -> str:
             """Keep the admitted ownership snapshot for health and recovery assertions."""
-            result = super().admit(argument)
+            result = super().admit(argument, body)
             entry = self._accounting.entry(str(json.loads(result)["request_id"]))
             assert entry is not None
             entries.append(entry)

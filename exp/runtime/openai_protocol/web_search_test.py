@@ -14,12 +14,14 @@ from exp.runtime.openai_protocol.web_search import (
 
 
 def test_online_suffix_is_split_only_when_it_is_a_suffix() -> None:
+    """Strip the online marker only at the end of a model name."""
     assert split_online_suffix("gpt-5.6-luna:online") == ("gpt-5.6-luna", True)
     assert split_online_suffix("gpt-5.6-luna") == ("gpt-5.6-luna", False)
     assert split_online_suffix(":online") == (":online", False)
 
 
 def test_plugin_wins_over_options_and_carries_its_detail() -> None:
+    """Prefer explicit plugin settings and preserve search detail."""
     search = chat_web_search(
         options=WebSearchOptions(search_context_size="low"),
         plugins=[ChatPlugin(id="web", max_results=7, exclude_domains=("spam.example",))],
@@ -37,6 +39,7 @@ def test_plugin_wins_over_options_and_carries_its_detail() -> None:
 
 
 def test_unknown_plugins_are_rejected_by_position() -> None:
+    """Identify unsupported plugins by array index."""
     with pytest.raises(OpenAIProtocolError) as captured:
         chat_web_search(
             options=None, plugins=[ChatPlugin(id="response-healing")], online_suffix=False
@@ -45,6 +48,7 @@ def test_unknown_plugins_are_rejected_by_position() -> None:
 
 
 def test_responses_tool_shapes_normalize() -> None:
+    """Normalize supported Responses search declarations."""
     tools = (
         GatewayProviderNativeTool(index=0, tool={"type": "custom", "name": "apply_patch"}),
         GatewayProviderNativeTool(

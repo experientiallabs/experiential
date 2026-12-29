@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.sqlite.connection import close_idle_connections
@@ -22,17 +22,25 @@ from exp.runtime.gateway.discovery import (
     public_model_object,
     require_granted_authority,
 )
-from exp.runtime.gateway.ledger import SQLiteAttemptLedger
+from exp.runtime.gateway.lane_share import LaneShareCounter
 from exp.runtime.gateway.native_accounting import (
     NativeAttemptAccounting,
+    NativeBridgeError,
 )
 from exp.runtime.gateway.native_accounting import (
     authority_error as _authority_error,
 )
 from exp.runtime.gateway.native_accounting_recovery import recovery_drained
-from exp.runtime.gateway.native_components import NativeGatewayComponents
+from exp.runtime.gateway.native_components import LedgerCallbackCleanup, NativeGatewayComponents
 from exp.runtime.gateway.native_metrics_text import render_metrics_text
-from exp.runtime.gateway.usage import GatewayUsageReport, read_usage_report, usage_html
+from exp.runtime.gateway.reservation_segment_memo import SEGMENT_MEMO
+from exp.runtime.gateway.usage import (
+    GatewayUsageReport,
+    UsageSnapshotSource,
+    read_usage_report,
+    usage_html,
+)
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 if TYPE_CHECKING:
     from exp_gateway_native import CaptureCollector
@@ -109,7 +117,7 @@ class NativeObservabilityMixin:
             The schema-versioned usage report as one JSON object.
 
         Raises:
-            NativeBridgeError: The presented key is invalid, expired, or revoked.
+            NativeBridgeError: The key is invalid or native usage reporting is disabled.
         """
         if self._usage_reporter is not None:
             return json.dumps(self._usage_reporter(), separators=(",", ":"))
@@ -127,7 +135,7 @@ class NativeObservabilityMixin:
             JSON object with one ``html`` field holding the rendered page.
 
         Raises:
-            NativeBridgeError: The presented key is invalid, expired, or revoked.
+            NativeBridgeError: The key is invalid or native usage reporting is disabled.
         """
         report = self._usage_report(argument)
         return json.dumps({"html": usage_html(report)}, separators=(",", ":"))
@@ -143,7 +151,7 @@ class NativeObservabilityMixin:
             presented key's identity.
 
         Raises:
-            NativeBridgeError: The presented key is invalid, expired, or revoked.
+            NativeBridgeError: The key is invalid or native usage reporting is disabled.
         """
         data = json.loads(argument)
         raw_key = data.get("raw_key")
@@ -153,13 +161,34 @@ class NativeObservabilityMixin:
                 _, identity_id = self._components.store.authenticated_identity(raw_key=str(raw_key))
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
                 raise _authority_error(exc) from exc
-        # Only the local composition (SQLite ledger) serves native usage;
-        # hosted compositions disable it and own their own usage surface.
+        ledger = self._components.ledger
+        if not isinstance(ledger, UsageSnapshotSource):
+            raise NativeBridgeError(
+                OpenAIProtocolError(
+                    status_code=404,
+                    code="not_found",
+                    message="Usage reports are not enabled on this gateway.",
+                )
+            )
         return read_usage_report(
-            cast("SQLiteAttemptLedger", self._components.ledger),
+            ledger,
             organization_id=self._components.organization_id,
             identity_id=identity_id,
         )
+
+    def lane_share_counters(self, *, per_rung: bool = False) -> list[LaneShareCounter]:
+        """Return strict lane share counts per (rung, organization), or per rung.
+
+        Args:
+            per_rung: Return each rung's aggregate (``organization_id=None``)
+                instead of the per-organization entries (at most
+                ``lane_share.SHARE_COUNTER_ORGANIZATIONS_PER_RUNG`` per rung).
+
+        Returns:
+            Monotonic counters for this worker since start; empty while strict
+            lane share is off.
+        """
+        return self._accounting.loads.share_counters(per_rung=per_rung)
 
     def metrics_snapshot(self) -> JsonObject:
         """Compose the one content-free observability snapshot.
@@ -180,6 +209,8 @@ class NativeObservabilityMixin:
         throttles_surfaced, throttles_failed_over, throttle_backoffs, throttle_backoffs_forced = (
             self._accounting.throttle_cache_counters()
         )
+        share_rungs = self._accounting.loads.share_counters(per_rung=True)
+        memo_hits, memo_misses = SEGMENT_MEMO.counters()
         control_plane: JsonObject = {
             "sweep_retained_settlements_replayed": retained_replayed,
             "sweep_abandoned_attempts_cancelled": abandoned_cancelled,
@@ -189,6 +220,17 @@ class NativeObservabilityMixin:
             "rung_admission_sheds": rung_sheds,
             "rung_saturated_overflows": rung_overflows,
             "rung_saturation_refusals": rung_refusals,
+            # Strict lane share (lane_share): worker totals render as text; the
+            # per-rung split stays JSON-only, like the learned ceilings.
+            "rung_share_refusals": sum(counter.share_refusals for counter in share_rungs),
+            "rung_share_borrows": sum(counter.share_borrows for counter in share_rungs),
+            "rung_share_counters": {
+                f"{counter.deployment_id}:{counter.connection[:8]}": {
+                    "share_refusals": counter.share_refusals,
+                    "share_borrows": counter.share_borrows,
+                }
+                for counter in share_rungs
+            },
             "rung_rate_limit_sheds": rate_limit_sheds,
             "rung_fresh_session_spills": fresh_session_spills,
             # Cache-stakes throttle dispositions on pools authoring a
@@ -203,6 +245,9 @@ class NativeObservabilityMixin:
             # facts shed and the accounting force-admitted there anyway; the
             # attempt row stays throttle_backoff, so this is its only trace.
             "throttle_backoff_forced_admissions": throttle_backoffs_forced,
+            # Reservation segment memo (process-wide; zero while its switch is off).
+            "reservation_segment_memo_hits": memo_hits,
+            "reservation_segment_memo_misses": memo_misses,
             "sticky_spill_bindings": self._accounting.sticky.size(),
             # Live learned request ceilings keyed by rung (JSON snapshot only;
             # the Prometheus rendering stays worker-global counters so no
@@ -212,6 +257,7 @@ class NativeObservabilityMixin:
             "reconciled_expired_requests": self._components.reconciled_expired_requests,
             "reconciled_unknown_attempts": self._components.reconciled_unknown_attempts,
             "accounting_healthy": self._accounting.accounting_healthy,
+            "accounting_fenced_organizations": len(self._accounting.fenced_organizations()),
             "observation_recording_dropped": (
                 0 if self._guardrails is None else self._guardrails.observation_recording_dropped
             ),
@@ -233,14 +279,16 @@ class NativeObservabilityMixin:
         return json.dumps({"text": text}, separators=(",", ":"))
 
     def readiness(self, argument: str) -> str:
-        """Return whether bridge settlement and composition accounting stay healthy.
+        """Return whether this instance's composition accounting can still land writes.
 
-        This instance's retained writes and infrastructure failures fail closed.
+        Only a process-wide failure (the composition's durable writer or store
+        cannot commit) fails readiness closed. One organization's retained terminal
+        writes fence only that organization's admission, never the worker.
         A host composing several instances owns process readiness separately.
         """
         del argument
         try:
-            if not self._components.accounting_healthy or not self._accounting.accounting_healthy:
+            if not self._components.accounting_healthy:
                 return "false"
         except Exception:  # noqa: BLE001 - readiness fails closed at the boundary.
             return "false"
@@ -298,6 +346,7 @@ class NativeObservabilityMixin:
             JSON object reporting the number of connections closed.
         """
         del argument
-        if isinstance(self._components.ledger, SQLiteAttemptLedger):
-            self._components.ledger.classification_memo.clear()
+        ledger = self._components.ledger
+        if isinstance(ledger, LedgerCallbackCleanup):
+            ledger.release_callback_resources()
         return json.dumps({"closed_connections": close_idle_connections()}, separators=(",", ":"))

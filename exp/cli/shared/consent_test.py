@@ -112,7 +112,7 @@ def _authorize(
         root=root,
         yes=yes,
         estimated_cost_usd=estimate,
-        command="exp optimize model support",
+        command="example paid command",
         non_interactive=non_interactive,
         previously_confirmed=previously_confirmed,
     )
@@ -152,7 +152,7 @@ def test_estimate_just_above_half_requires_a_clear_confirmation(
     assert _authorize(console, root, estimate=10.000001)
     assert len(answer.asked) == 1
     prompt = answer.asked[0]
-    assert "exp optimize model support" in prompt
+    assert "example paid command" in prompt
     assert "$10.01" in prompt
     assert answer.defaults == [False]
 
@@ -278,7 +278,7 @@ def test_uncapped_estimate_is_never_presented_as_an_enforced_limit(
         root=root,
         yes=False,
         estimated_cost_usd=estimate,
-        command="exp eval support",
+        command="example paid command",
         cost_is_upper_bound=False,
     )
     assert len(answer.asked) == 1
@@ -305,7 +305,7 @@ def test_uncapped_noninteractive_call_requires_explicit_authority(
             yes=yes,
             previously_confirmed=previously_confirmed,
             estimated_cost_usd=0,
-            command="exp eval support",
+            command="example paid command",
             non_interactive=True,
             cost_is_upper_bound=False,
         )

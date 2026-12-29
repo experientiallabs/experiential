@@ -547,7 +547,6 @@ def test_unknown_frozen_region_does_not_record_settled_cache_evidence(swept: boo
 
 def test_operator_us_inference_constraint_cannot_inherit_global_recovery() -> None:
     """The operator selector still applies without reusing unscoped global cache evidence."""
-
     route = _route()
     host = Host()
     profile = GatewayWireProfile(

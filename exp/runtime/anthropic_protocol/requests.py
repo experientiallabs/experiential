@@ -4,7 +4,8 @@ The decoder is strict and lossless for supported content: text, ``tool_use``,
 ``tool_result``, ``thinking``, and ``redacted_thinking`` blocks translate
 faithfully (thinking history rides the opaque provider-reasoning carrier with
 byte-exact signatures); echoed server-tool output (``server_tool_use``,
-``web_search_tool_result``, and citation-bearing ``text`` blocks) rides the
+``web_search_tool_result``, ``advisor_tool_result``, and citation-bearing
+``text`` blocks) rides the
 verbatim per-block carrier so it round-trips byte-for-byte to native
 Anthropic rungs; ``cache_control`` annotations are validated
 everywhere and carried on the surfaces the Anthropic wire caches natively
@@ -29,7 +30,7 @@ from __future__ import annotations
 import json
 from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models.content import (
@@ -37,22 +38,20 @@ from exp.common.models.content import (
     TextContentPart,
 )
 from exp.common.models.model import ToolCall
+from exp.runtime.anthropic_protocol import passthrough_fields, per_message_effort
+from exp.runtime.anthropic_protocol.count_neutral_fields import drop_count_neutral_fields
 from exp.runtime.anthropic_protocol.gateway_reasoning import (
     EMPTY_GATEWAY_BLOCK,
     gateway_reasoning_block,
     merge_exposed_reasoning,
 )
-from exp.runtime.anthropic_protocol.manifest import (
-    MESSAGES_BETA_TOKENS_FIELD_BOUND,
-    MESSAGES_BETA_TOKENS_FORWARDED,
-    MESSAGES_MANIFEST,
-)
+from exp.runtime.anthropic_protocol.history_media import degrade_history_media
+from exp.runtime.anthropic_protocol.manifest import MESSAGES_MANIFEST
 from exp.runtime.anthropic_protocol.media_blocks import (
     AnthropicWireModel,
     CacheControl,
     DocumentBlock,
     ImageBlock,
-    ToolReferenceBlock,
     cache_marker,
     document_part_from_block,
     image_part_from_block,
@@ -62,6 +61,18 @@ from exp.runtime.anthropic_protocol.media_blocks import (
     tool_result_references,
     tool_result_text,
 )
+from exp.runtime.anthropic_protocol.message_blocks import (
+    _MESSAGE_KEYS,
+    ServerToolUseBlock,
+    TaggedMessage,
+    _Message,
+    _RedactedThinkingBlock,
+    _TextBlock,
+    _ThinkingBlock,
+    _ToolUseBlock,
+    _WebSearchToolResultBlock,
+)
+from exp.runtime.anthropic_protocol.openai_tool_shapes import fold_openai_tool_shapes
 from exp.runtime.anthropic_protocol.reasoning_channels import (
     ReasoningConfig,
     resolve_reasoning_channels,
@@ -71,6 +82,7 @@ from exp.runtime.anthropic_protocol.server_tools import (
     messages_tool_search,
     messages_web_search,
     require_served_server_tool_types,
+    require_valid_advisor_declarations,
 )
 from exp.runtime.anthropic_protocol.tool_changes import (
     CustomTool,
@@ -98,130 +110,52 @@ from exp.runtime.models.providers.cache_policy import (
 )
 from exp.runtime.models.providers.errors import ProviderParameterError
 from exp.runtime.models.providers.openrouter_routing import ProviderRoutingPreferences
+from exp.runtime.openai_protocol.client_field_repairs import accept_messages_stream_options
 from exp.runtime.openai_protocol.errors import invalid_field, unsupported_field
+from exp.runtime.openai_protocol.history_documents import trim_history_documents
 from exp.runtime.openai_protocol.manifest import validate_manifest
 from exp.runtime.openai_protocol.requests import DecodedGatewayRequest
 from exp.runtime.openai_protocol.unknown_message_fields import drop_unknown_message_keys
 
+EMPTY_FINAL_ASSISTANT_DROPPED = "messages.assistant->dropped(empty_final_prefill)"
+"""Disclosure for a trailing assistant turn with no content.
 
-class _TextBlock(AnthropicWireModel):
-    """One plain text content block.
+Anthropic rejects empty content on every turn "except for the optional final
+assistant message": an empty final assistant turn is an empty prefill, which
+the provider treats as no prefill at all. The decoder drops that turn so the
+request is served exactly as Anthropic serves it."""
 
-    ``citations`` exists only as server-tool output echoed back in assistant
-    history (Claude Code resends the cited answer verbatim, and the SDK
-    accumulator materializes the key as null for uncited blocks); each
-    citation is an evolving provider shape with a provider-issued encrypted
-    index, so validation is deliberately shallow.
+
+def _is_empty_prefill(message: _Message) -> bool:
+    """Whether ``message`` is an assistant turn carrying no content at all.
+
+    An empty string, or only unmarked, uncited text blocks whose text is
+    empty. A block carrying ``cache_control`` is not dropped: the caller asked
+    for a breakpoint there, so it keeps the typed refusal (as Anthropic
+    refuses an empty text block) instead of losing the marker silently. An
+    empty block list is not a prefill and stays refused.
     """
-
-    type: Literal["text"]
-    text: str
-    cache_control: CacheControl | None = None
-    citations: tuple[JsonObject, ...] | None = None
-
-
-class _ThinkingBlock(AnthropicWireModel):
-    """Extended-thinking assistant history block, carried verbatim."""
-
-    type: Literal["thinking"]
-    thinking: str = ""
-    signature: str | None = None
-
-
-class _RedactedThinkingBlock(AnthropicWireModel):
-    """Redacted-thinking assistant history block, carried verbatim."""
-
-    type: Literal["redacted_thinking"]
-    data: str = ""
-
-
-class _ToolUseBlock(AnthropicWireModel):
-    """One assistant tool invocation retained in request history."""
-
-    type: Literal["tool_use"]
-    id: str = Field(min_length=1, max_length=256)
-    name: str = Field(min_length=1, max_length=256)
-    input: JsonObject
-    cache_control: CacheControl | None = None
-
-
-class _ToolResultBlock(AnthropicWireModel):
-    """One tool result the caller returns for a prior assistant tool call.
-
-    ``is_error`` rides the canonical tool message (``GatewayMessage.tool_is_error``)
-    so Anthropic rungs round-trip it losslessly; OpenAI-family wires have no
-    tool-error flag, so there the error state travels in the result text.
-    """
-
-    type: Literal["tool_result"]
-    tool_use_id: str = Field(min_length=1, max_length=256)
-    # Image and PDF document sub-blocks are real Anthropic wire (tool
-    # screenshots and tool-returned files: Claude Code's Read tool emits both
-    # routinely), and so are tool_reference sub-blocks (Claude Code's
-    # client-side ToolSearch loads deferred tools with them); rejecting any of
-    # them wedges the caller's session because the block is baked into history.
-    content: (
-        str | tuple[_TextBlock | ImageBlock | DocumentBlock | ToolReferenceBlock, ...] | None
-    ) = None
-    is_error: bool = False
-    cache_control: CacheControl | None = None
-
-
-class ServerToolUseBlock(BaseModel):
-    """One server-tool invocation echoed in history, carried shallowly.
-
-    Server-tool block shapes are an evolving provider surface; a closed model
-    here would recreate the reject-what-real-clients-send incident class, so only
-    the discriminator is validated and the raw block forwards byte-for-byte.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    type: Literal["server_tool_use"]
-
-
-class _WebSearchToolResultBlock(BaseModel):
-    """One server-tool result echoed in history, carried shallowly."""
-
-    model_config = ConfigDict(extra="allow")
-
-    type: Literal["web_search_tool_result", "tool_search_tool_result", "tool_reference"]
-
-
-_ContentBlock = (
-    _TextBlock
-    | ImageBlock
-    | DocumentBlock
-    | _ThinkingBlock
-    | _RedactedThinkingBlock
-    | _ToolUseBlock
-    | _ToolResultBlock
-    | ServerToolUseBlock
-    | _WebSearchToolResultBlock
-    | ToolAdditionBlock
-    | ToolRemovalBlock
-)
-
-
-class _Message(AnthropicWireModel):
-    """One Anthropic conversation turn.
-
-    ``system`` is a first-class mid-conversation role on the live API (the
-    provider itself enforces its placement rules); Claude Code appends one
-    system turn by default.
-    """
-
-    role: Literal["user", "assistant", "system"]
-    content: str | tuple[_ContentBlock, ...]
-    cache_control: CacheControl | None = None
-
-
-_MESSAGE_KEYS = frozenset(_Message.model_fields)
-"""Keys an Anthropic turn object may carry."""
+    if message.role != "assistant":
+        return False
+    if isinstance(message.content, str):
+        return not message.content
+    return bool(message.content) and all(
+        isinstance(block, _TextBlock)
+        and not block.text
+        and not block.citations
+        and block.cache_control is None
+        for block in message.content
+    )
 
 
 class _ToolChoice(AnthropicWireModel):
-    """Anthropic tool-choice selector."""
+    """Anthropic tool-choice selector.
+
+    Attributes:
+        type: Tool selection strategy for the next assistant turn.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        disable_parallel_tool_use: Whether the model must issue at most one tool call per turn.
+    """
 
     type: Literal["auto", "any", "tool", "none"]
     name: str | None = Field(default=None, min_length=1, max_length=256)
@@ -229,7 +163,11 @@ class _ToolChoice(AnthropicWireModel):
 
 
 class _Metadata(AnthropicWireModel):
-    """Request metadata; only ``user_id`` is defined by the public API."""
+    """Request metadata; only ``user_id`` is defined by the public API.
+
+    Attributes:
+        user_id: End-user identifier included in the request metadata. Maximum length 256.
+    """
 
     user_id: str | None = Field(default=None, max_length=256)
 
@@ -267,7 +205,38 @@ class _ThinkingConfig(AnthropicWireModel):
 
 
 class _MessagesRequest(AnthropicWireModel):
-    """Closed gateway Anthropic Messages request profile."""
+    """Closed gateway Anthropic Messages request profile.
+
+    Attributes:
+        model: Public model alias supplied by the caller, 1 to 256 characters.
+        messages: Conversation turns in request order. Minimum length 1.
+        max_tokens: Upper bound on tokens to generate. Above 0.
+        system: System instructions applied before the conversation.
+        temperature: Sampling temperature requested by the caller. At least 0, at most 2.
+        top_p: Probability mass retained for nucleus sampling. At least 0, at most 1.
+        top_k: Number of candidates retained before sampling. At least 0.
+        stop_sequences: Caller-supplied sequences that terminate generation.
+        stream: Whether to deliver incremental output. Defaults to False.
+        tools: Definitions of tools available to the assistant. Empty by default.
+        tool_choice: Constraint on the tool the model may invoke.
+        metadata: Request metadata supplied by the caller.
+        thinking: Provider-specific configuration for thinking.
+        reasoning: Reasoning data or generation controls for this request.
+        context_management: Instructions for editing the model context.
+        output_config: Requested output and reasoning controls.
+        diagnostics: Provider diagnostic settings.
+        speed: Fast-mode selector, forwarded verbatim (Claude Code sends "fast"; accepted live
+            behind its beta header, 2026-08-30). Bounded but deliberately not enumerated: the value
+            set is an evolving provider surface.
+        cache_control: Top-level automatic prompt-caching marker (accepted live without a beta,
+            2026-08-30). Validated closed, forwarded verbatim on Anthropic rungs, and dropped with
+            disclosure elsewhere: a cache hint changes cost, not semantics.
+        inference_geo: Optional region forwarded verbatim. The provider defines the valid
+            regions. A supplied selector must contain 1 to 64 characters.
+        safeguards: Requested provider safeguards.
+        provider: Caller preferences for upstream routing.
+        gateway: The gateway's cross-surface ZDR demand / OpenRouter routing preferences.
+    """
 
     model: str = Field(min_length=1, max_length=256)
     messages: tuple[_Message, ...] = Field(min_length=1)
@@ -287,24 +256,12 @@ class _MessagesRequest(AnthropicWireModel):
     output_config: JsonObject | None = None
     diagnostics: JsonObject | None = None
     speed: str | None = Field(default=None, min_length=1, max_length=64)
-    """Fast-mode selector, forwarded verbatim (Claude Code sends "fast";
-    accepted live behind its beta header, 2026-08-30). Bounded but
-    deliberately not enumerated: the value set is an evolving provider
-    surface."""
     cache_control: CacheControl | None = None
-    """Top-level automatic prompt-caching marker (accepted live without a
-    beta, 2026-08-30). Validated closed, forwarded verbatim on Anthropic
-    rungs, and dropped with disclosure elsewhere: a cache hint changes
-    cost, not semantics."""
     inference_geo: str | None = Field(default=None, min_length=1, max_length=64)
     # Claude Code auto mode: opaque objects, carried verbatim from the payload.
     safeguards: tuple[JsonObject, ...] | None = None
     provider: ProviderRoutingPreferences | None = None
     gateway: GatewayRequestPolicy | None = None
-    """The gateway's cross-surface ZDR demand / OpenRouter routing preferences."""
-    """Inference-region selector, forwarded verbatim (accepted live without
-    a beta, 2026-08-30). Bounded but deliberately not enumerated: the
-    region set is an evolving provider surface."""
 
 
 class _CountTokensRequest(_MessagesRequest):
@@ -314,9 +271,55 @@ class _CountTokensRequest(_MessagesRequest):
     ``messages``, ``system``, ``tools``, ``tool_choice``, ``thinking``) and
     no ``max_tokens``; a body that carries one is still counted, since the
     budget changes nothing about the prompt.
+
+    Attributes:
+        max_tokens: Upper bound on tokens to generate. Above 0.
     """
 
     max_tokens: int | None = Field(default=None, gt=0)
+
+
+class _TaggedMessagesRequest(_MessagesRequest):
+    """``_MessagesRequest`` validated through :class:`TaggedMessage` (the fast path).
+
+    Attributes:
+        messages: Conversation turns in request order. Minimum length 1.
+    """
+
+    messages: tuple[TaggedMessage, ...] = Field(min_length=1)
+
+
+class _TaggedCountTokensRequest(_CountTokensRequest):
+    """``_CountTokensRequest`` validated through :class:`TaggedMessage` (the fast path).
+
+    Attributes:
+        messages: Conversation turns in request order. Minimum length 1.
+    """
+
+    messages: tuple[TaggedMessage, ...] = Field(min_length=1)
+
+
+_TAGGED_WIRES: dict[type[_MessagesRequest], type[_MessagesRequest]] = {
+    _MessagesRequest: _TaggedMessagesRequest,
+    _CountTokensRequest: _TaggedCountTokensRequest,
+}
+"""The tagged fast-path model for each wire model."""
+
+
+_STREAM_FLAG = TypeAdapter(bool)
+"""Validator for the ``stream`` flag, coercing exactly as ``_MessagesRequest`` does."""
+
+
+def _asks_for_stream(payload: JsonObject) -> bool:
+    """Whether the body asks for a stream, read the way the wire model reads ``stream``.
+
+    A value the wire model would refuse counts as not streaming here; the wire
+    validation that follows refuses it by name.
+    """
+    try:
+        return _STREAM_FLAG.validate_python(payload.get("stream", False))
+    except ValidationError:
+        return False
 
 
 def decode_messages(
@@ -343,7 +346,12 @@ def decode_messages(
             The HTTP layer renders it in the Anthropic error envelope.
     """
     try:
-        return _decode(payload, _MessagesRequest, anthropic_beta=anthropic_beta)
+        return _decode(
+            payload,
+            _MessagesRequest,
+            anthropic_beta=anthropic_beta,
+            streams=_asks_for_stream(payload),
+        )
     except ProviderParameterError as error:
         raise invalid_field("messages.content.cache_control", str(error)) from error
 
@@ -356,9 +364,9 @@ def decode_messages_count_tokens(
     """Decode one Anthropic ``count_tokens`` body for prompt counting.
 
     Identical to :func:`decode_messages` except that ``max_tokens`` is
-    optional: Anthropic's count request carries only prompt-side fields, so
-    the canonical request has no output budget (``maximum_output_tokens`` is
-    ``None``) and is never dispatched, only counted.
+    optional and Chat-only generation controls are ignored with disclosure
+    (:mod:`count_neutral_fields`): the canonical request has no output budget
+    and is never dispatched, only counted.
 
     Args:
         payload: Parsed JSON request body.
@@ -372,8 +380,9 @@ def decode_messages_count_tokens(
     """
     if "gateway" in payload:
         raise unsupported_field("gateway")
+    payload, dropped = drop_count_neutral_fields(payload)
     try:
-        return _decode(payload, _CountTokensRequest, anthropic_beta=anthropic_beta)
+        return _decode(payload, _CountTokensRequest, anthropic_beta=anthropic_beta, dropped=dropped)
     except ProviderParameterError as error:
         raise invalid_field("messages.content.cache_control", str(error)) from error
 
@@ -383,19 +392,35 @@ def _decode(
     wire: type[_MessagesRequest],
     *,
     anthropic_beta: str | None,
+    streams: bool = False,
+    dropped: tuple[str, ...] = (),
 ) -> DecodedGatewayRequest:
-    """Validate ``payload`` against ``wire`` and build the canonical request."""
+    """Validate ``payload`` against ``wire`` and build the canonical request.
+
+    ``streams`` says whether the call answers with a stream; ``count_tokens``
+    never does, whatever its ``stream`` field says; ``dropped`` discloses
+    fields the caller already removed.
+    """
     # Clients stamp their own bookkeeping on the turns they replay; a key no
     # turn defines is removed with disclosure rather than failing the whole
     # conversation. Content blocks and top-level fields stay strict.
+    payload, system_turns = per_message_effort.take_system_turn_effort(payload)
     payload, unknown_disclosures = drop_unknown_message_keys(payload, _MESSAGE_KEYS)
+    # Media the gateway cannot forward fails every replay of a history that
+    # carries it, so history copies degrade to disclosed placeholders.
+    payload, media_disclosures = degrade_history_media(payload)
+    # OpenAI-style clients attach Chat's stream_options; Messages usage always streams.
+    payload, stream_disclosures = accept_messages_stream_options(payload, streams=streams)
+    # Chat clients reuse Chat's tool list (count_tokens above all): a lossless rename.
+    payload, tool_shape_disclosures = fold_openai_tool_shapes(payload)
     validate_manifest(payload, MESSAGES_MANIFEST)
-    request = validate_wire(payload, wire)
+    request = validate_wire(payload, wire, tagged=_TAGGED_WIRES[wire])
     require_served_server_tool_types(request.tools)
-    forwarded_betas, dropped_beta_disclosures = _beta_tokens(anthropic_beta)
+    require_valid_advisor_declarations(payload, request.tools)
+    forwarded_betas, dropped_beta_disclosures = passthrough_fields.beta_tokens(anthropic_beta)
     messages: list[GatewayMessage] = []
     system_text = _system_text(request.system)
-    if system_text:
+    if system_text is not None:
         messages.append(
             GatewayMessage(
                 role="system",
@@ -403,7 +428,21 @@ def _decode(
                 provider_text_blocks=_marked_text_blocks(request.system),
             )
         )
+    prefill_disclosures: tuple[str, ...] = ()
+    last_index = len(request.messages) - 1
     for index, message in enumerate(request.messages):
+        if index in system_turns.empty:
+            continue  # renders nothing; its effort is resolved over every turn
+        if (
+            index == last_index
+            and _is_empty_prefill(message)
+            and any(turn.role != "system" for turn in request.messages[:index])
+        ):
+            # Anthropic accepts an empty final assistant turn as no prefill
+            # once a conversation turn precedes it; an empty turn anywhere
+            # else, or one that would leave no turn, still fails below.
+            prefill_disclosures = (EMPTY_FINAL_ASSISTANT_DROPPED,)
+            continue
         try:
             messages.extend(_gateway_messages(message, index))
         except ValidationError as exc:
@@ -419,27 +458,25 @@ def _decode(
                 + detail["msg"].removeprefix("Value error, ")
                 + ".",
             ) from exc
+    trimmed, document_disclosures = trim_history_documents(tuple(messages))
     tools, tool_change_disclosures = tools_after_changes(
         request.tools, [message.content for message in request.messages]
     )
     parallel_tool_calls: bool | None = None
     if request.tool_choice is not None and request.tool_choice.disable_parallel_tool_use:
         parallel_tool_calls = False
+    output_config, turn_disclosures = per_message_effort.served_output_config(payload, system_turns)
     channels = resolve_reasoning_channels(
         request.reasoning,
         max_tokens=request.max_tokens,
         thinking=cast(JsonObject, payload["thinking"]) if request.thinking is not None else None,
-        output_config=(
-            cast(JsonObject, payload["output_config"])
-            if request.output_config is not None
-            else None
-        ),
+        output_config=output_config,
     )
     _require_thinking_budget_below_max_tokens(channels.thinking_config, request.max_tokens)
     try:
         canonical = GatewayRequest(
             surface=GatewayApiSurface.MESSAGES,
-            messages=tuple(messages),
+            messages=trimmed,
             tools=tools,
             # Raw payload entries, mirroring thinking: the provider receives
             # each server tool byte-for-byte on Anthropic rungs.
@@ -464,9 +501,9 @@ def _decode(
             include_usage=request.stream,
             metadata=_gateway_metadata(request.metadata),
             provider_thinking_config=channels.thinking_config,
-            context_management=_context_management(payload),
-            diagnostics=_diagnostics(payload),
-            safeguards=_safeguards(payload),
+            context_management=passthrough_fields.context_management(payload),
+            diagnostics=passthrough_fields.diagnostics(payload),
+            safeguards=passthrough_fields.safeguards(payload),
             speed=request.speed,
             # Raw payload value, mirroring thinking: the provider receives the
             # caller's cache marker byte-for-byte on Anthropic rungs.
@@ -479,6 +516,13 @@ def _decode(
             provider_beta_tokens=forwarded_betas,
             ignored_parameters=(
                 *unknown_disclosures,
+                *media_disclosures,
+                *document_disclosures,
+                *prefill_disclosures,
+                *turn_disclosures,
+                *stream_disclosures,
+                *tool_shape_disclosures,
+                *dropped,
                 *dropped_beta_disclosures,
                 *tool_change_disclosures,
                 *channels.disclosures,
@@ -495,101 +539,6 @@ def _decode(
     except ValidationError as exc:
         raise validation_error(exc.errors(include_url=False)[0]) from exc
     return DecodedGatewayRequest(alias=request.model, request=canonical)
-
-
-def _context_management(payload: JsonObject) -> JsonObject | None:
-    """Validate the caller's context-editing config as an object, verbatim.
-
-    The nested shape is an evolving Anthropic beta the gateway forwards
-    byte-for-byte (with the required beta header), so validation is
-    deliberately shallow: a closed model here would recreate the
-    reject-what-real-clients-send incident class.
-
-    Raises:
-        OpenAIProtocolError: The field is present but not a JSON object.
-    """
-    value = payload.get("context_management")
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise invalid_field("context_management", "context_management must be a JSON object.")
-    return cast(JsonObject, value)
-
-
-def _diagnostics(payload: JsonObject) -> JsonObject | None:
-    """Validate the caller's diagnostics correlation as an object, verbatim.
-
-    Like ``context_management``, the nested shape is an evolving Anthropic
-    beta the gateway forwards byte-for-byte (with the required beta
-    header), so validation is deliberately shallow.
-
-    Raises:
-        OpenAIProtocolError: The field is present but not a JSON object.
-    """
-    value = payload.get("diagnostics")
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise invalid_field("diagnostics", "diagnostics must be a JSON object.")
-    return cast(JsonObject, value)
-
-
-def _safeguards(payload: JsonObject) -> tuple[JsonObject, ...] | None:
-    """Validate Claude Code's auto-mode safeguards as an array of objects.
-
-    Each entry is an evolving provider object forwarded byte-for-byte on
-    Anthropic rungs, so validation stays shallow.
-
-    Raises:
-        OpenAIProtocolError: The field is present but not an array of objects.
-    """
-    value = payload.get("safeguards")
-    if value is None:
-        return None
-    if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
-        raise invalid_field("safeguards", "safeguards must be an array of JSON objects.")
-    return tuple(cast(JsonObject, entry) for entry in value)
-
-
-def _beta_tokens(header: str | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Partition a caller ``anthropic-beta`` header into forward and drop sets.
-
-    Forwarding is an exact allowlist (:data:`MESSAGES_BETA_TOKENS_FORWARDED`):
-    a caller header is operator-trust surface and is never blind-forwarded.
-    Dropped tokens are disclosed per token, never rejected, because the
-    provider itself tolerates unknown beta tokens. Field-bound tokens
-    (:data:`MESSAGES_BETA_TOKENS_FIELD_BOUND`) land in neither set: the
-    gateway injects them itself beside their field.
-
-    Args:
-        header: Raw comma-separated header value, or ``None``.
-
-    Returns:
-        ``(forwarded_tokens, dropped_disclosures)`` in caller order, deduped.
-
-    Raises:
-        OpenAIProtocolError: The header carries a non-display-safe value.
-    """
-    if header is None:
-        return (), ()
-    if len(header) > 4_096 or any(ord(char) < 32 for char in header):
-        raise invalid_field("anthropic-beta", "anthropic-beta must be a display-safe header value.")
-    forwarded: list[str] = []
-    dropped: list[str] = []
-    for raw_token in header.split(","):
-        token = raw_token.strip()
-        if not token:
-            continue
-        if token in MESSAGES_BETA_TOKENS_FIELD_BOUND:
-            continue
-        if token in MESSAGES_BETA_TOKENS_FORWARDED:
-            if token not in forwarded:
-                forwarded.append(token)
-        else:
-            disclosure = f"anthropic-beta.{token}"
-            if disclosure not in dropped:
-                dropped.append(disclosure)
-    return tuple(forwarded), tuple(dropped)
 
 
 def _system_text(system: str | tuple[_TextBlock, ...] | None) -> str | None:
@@ -843,9 +792,8 @@ def _gateway_messages(message: _Message, index: int) -> list[GatewayMessage]:
                     )
                 )
                 continue
-            # An empty citations array (the SDK accumulator's uncited shape)
-            # carries no information and drops; a cache marker on the block
-            # survives through the marked-run carrier.
+            # An empty citations array (the SDK accumulator's uncited shape) carries no
+            # information and drops; a cache marker survives via the marked-run carrier.
             text_parts.append(block)
             # Keep empty checkpoints until the complete media order is known;
             # flush relocates the marker before dropping the unsupported text.
@@ -924,6 +872,9 @@ def _gateway_messages(message: _Message, index: int) -> list[GatewayMessage]:
                         block.cache_control.model_dump(mode="json", exclude_none=True)
                         if block.cache_control is not None
                         else None
+                    ),
+                    provider_anthropic_caller=(
+                        block.caller.model_dump(mode="json") if block.caller is not None else None
                     ),
                 )
             )

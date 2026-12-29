@@ -18,6 +18,10 @@ class LoadedTaskSet:
     Args:
         task_set: Immutable task-set envelope that names the selected task IDs and data files.
         tasks: Exact ordered canonical task cases from the digest-verified task JSONL.
+
+    Attributes:
+        task_set: Verified task collection metadata.
+        tasks: Tasks loaded in manifest order.
     """
 
     task_set: TaskSet

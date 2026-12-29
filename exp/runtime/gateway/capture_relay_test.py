@@ -3,6 +3,7 @@
 import asyncio
 import json
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from typing import cast
 
@@ -187,13 +188,16 @@ def test_concurrent_requests_share_one_wire_budget() -> None:
         """Admit every request and record what it handed off."""
 
         def claim_relay(self, request_id: str) -> bool:
+            """Accept the request's capture claim."""
             return True
 
         def finish_relay(self, request_id: str, metadata_json: str, payload: bytes) -> bool:
+            """Record the request ID, metadata and bytes supplied on completion."""
             collectors.append((request_id, json.loads(metadata_json), payload))
             return True
 
     async def run() -> CaptureRelay:
+        """Exercise relay submission and collection under concurrent requests."""
         relay: CaptureRelay
 
         async def app(
@@ -223,10 +227,14 @@ def test_concurrent_requests_share_one_wire_budget() -> None:
         )
 
         async def one(index: int) -> None:
+            """Send one numbered request through the relay."""
+
             async def receive() -> object:
+                """Return the complete request body to the application."""
                 return {"type": "http.request", "body": body}
 
             async def send(_event: object) -> None:
+                """Discard the response event after the relay has processed it."""
                 return None
 
             scope: dict[str, object] = {
@@ -256,3 +264,24 @@ def test_concurrent_requests_share_one_wire_budget() -> None:
     assert len(kept) == 2 and len(truncated) == 2
     # Every retained byte returns to the budget once the requests finish.
     assert relay.wire_budget is not None and relay.wire_budget.held == 0
+
+
+def test_delivery_timestamps_are_what_datetime_now_returns() -> None:
+    """The per-chunk clock readings format to ``datetime.now(UTC).isoformat()`` exactly."""
+    from datetime import UTC, datetime
+
+    from exp.runtime.gateway import capture_relay
+
+    for ns in (0, 1, 999, 1_000, 1_734_000_000_123_456_789, 1_734_000_000_999_999_999):
+        expected = datetime.fromtimestamp(ns // 10**9, UTC).replace(
+            microsecond=(ns % 10**9) // 1000
+        )
+        assert capture_relay._wall_iso(ns) == expected.isoformat()
+    # And against the real clock: a reading taken between two now() calls formats
+    # between them, to the microsecond.
+    before = datetime.now(UTC)
+    reading = capture_relay._wall_iso(time.time_ns())
+    after = datetime.now(UTC)
+    assert reading is not None
+    assert before <= datetime.fromisoformat(reading) <= after
+    assert capture_relay._wall_iso(None) is None

@@ -21,7 +21,7 @@ next most stable thing an agent loop repeats.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from exp.common.core.artifacts import canonical_json_bytes
 from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
@@ -34,7 +34,7 @@ _STEM_ROLES = frozenset({"system", "developer"})
 
 
 def provider_prompt_cache_key(
-    request: GatewayRequest, *, organization_id: str, identity_id: str
+    request: GatewayRequest, *, organization_id: str, identity_id: str, input_only: bool = False
 ) -> str | None:
     """Return the cache-affinity key to dispatch for one tenant's request.
 
@@ -42,6 +42,7 @@ def provider_prompt_cache_key(
         request: Canonical request after admission coercions.
         organization_id: Frozen organization authority for the request.
         identity_id: Frozen identity authority for the request.
+        input_only: Skip top-level Responses instructions that follow cacheable input.
 
     Returns:
         A stable ``xpl-`` prefixed digest, or ``None`` when the caller sent no
@@ -51,7 +52,10 @@ def provider_prompt_cache_key(
     if request.prompt_cache_key is not None:
         material = ("caller", request.prompt_cache_key)
     else:
-        stem = conversation_stem(request.messages)
+        messages: Iterable[GatewayMessage] = request.messages
+        if input_only:
+            messages = (item for item in request.messages if not item.responses_instructions)
+        stem = conversation_stem(messages)
         if stem is None:
             return None
         material = ("stem", stem)
@@ -61,7 +65,7 @@ def provider_prompt_cache_key(
     return f"{_KEY_PREFIX}{digest[:_DIGEST_HEX_LENGTH]}"
 
 
-def conversation_stem(messages: Sequence[GatewayMessage]) -> str | None:
+def conversation_stem(messages: Iterable[GatewayMessage]) -> str | None:
     """Return the cache-stable stem of a conversation, or ``None`` without one.
 
     The stem is every leading system/developer message, joined with their

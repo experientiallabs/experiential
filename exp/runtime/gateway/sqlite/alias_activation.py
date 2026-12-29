@@ -14,6 +14,7 @@ from exp.runtime.gateway.sqlite.provider_authority import (
     ProviderConnectionBinding,
     bind_alias_provider_connections,
 )
+from exp.runtime.gateway.store_errors import GatewayStoreError
 
 ConnectionFactory = Callable[[], AbstractContextManager[sqlite3.Connection]]
 
@@ -261,7 +262,6 @@ def register_catalog_snapshot_in_transaction(
     snapshot_ref: str,
     catalog_sha256: Sha256,
     now: str,
-    store_error: type[ValueError],
     maximum_bytes: int,
 ) -> None:
     """Register one catalog snapshot idempotently inside a caller-owned transaction.
@@ -272,11 +272,10 @@ def register_catalog_snapshot_in_transaction(
         snapshot_ref: Content-addressed external snapshot reference.
         catalog_sha256: Normalized secret-free catalog digest.
         now: Canonical transaction timestamp.
-        store_error: Gateway-specific error type for authority conflicts.
         maximum_bytes: Frozen per-file serving classification bound.
 
     Raises:
-        ValueError: The snapshot reference or digest was previously assigned differently.
+        GatewayStoreError: The snapshot reference or digest was previously assigned differently.
     """
     refuse_sqlite_chain_snapshot(connection, snapshot_ref, maximum_bytes=maximum_bytes)
     by_ref = connection.execute(
@@ -291,7 +290,7 @@ def register_catalog_snapshot_in_transaction(
             str(by_ref["organization_id"]) != organization_id
             or str(by_ref["catalog_sha256"]) != catalog_sha256
         ):
-            raise store_error("catalog snapshot reference was reused with another digest")
+            raise GatewayStoreError("catalog snapshot reference was reused with another digest")
         return
     by_digest = connection.execute(
         """
@@ -301,7 +300,7 @@ def register_catalog_snapshot_in_transaction(
         (organization_id, catalog_sha256),
     ).fetchone()
     if by_digest is not None:
-        raise store_error("catalog digest is already registered under another snapshot")
+        raise GatewayStoreError("catalog digest is already registered under another snapshot")
     connection.execute(
         """
         INSERT INTO catalog_snapshot_refs (
@@ -325,7 +324,6 @@ def activate_alias_revision_in_transaction(
     provider_connections: tuple[ProviderConnectionBinding, ...],
     refusal_failover: bool,
     now: str,
-    store_error: type[ValueError],
     maximum_bytes: int,
 ) -> None:
     """Create and activate one immutable alias revision in an open transaction.
@@ -342,11 +340,10 @@ def activate_alias_revision_in_transaction(
         provider_connections: Exact active connection revisions for the snapshot.
         refusal_failover: Whether typed precommit refusals may advance.
         now: Canonical transaction timestamp.
-        store_error: Gateway-specific error type for authority conflicts.
         maximum_bytes: Frozen per-file serving classification bound.
 
     Raises:
-        ValueError: The snapshot or alias invariants conflict.
+        GatewayStoreError: The snapshot or alias invariants conflict.
     """
     refuse_sqlite_chain_snapshot(connection, snapshot_ref, maximum_bytes=maximum_bytes)
     snapshot = connection.execute(
@@ -357,7 +354,7 @@ def activate_alias_revision_in_transaction(
         (organization_id, snapshot_ref, catalog_sha256),
     ).fetchone()
     if snapshot is None:
-        raise store_error("catalog snapshot reference is not registered")
+        raise GatewayStoreError("catalog snapshot reference is not registered")
     alias_row = connection.execute(
         """
         SELECT alias_name FROM gateway_aliases
@@ -377,7 +374,7 @@ def activate_alias_revision_in_transaction(
         revision_number = 1
     else:
         if str(alias_row["alias_name"]) != alias_name:
-            raise store_error("alias ID cannot be renamed")
+            raise GatewayStoreError("alias ID cannot be renamed")
         revision_number = int(
             connection.execute(
                 """

@@ -14,6 +14,7 @@ from exp.runtime.gateway.tool_search.search import (
 
 
 def _tool(name: str, description: str, **properties: str) -> GatewayToolDefinition:
+    """Create a searchable declaration with a controlled description."""
     return GatewayToolDefinition(
         name=name,
         description=description,
@@ -35,6 +36,7 @@ _TOOLS = (
 
 
 def test_tokenizer_splits_identifiers() -> None:
+    """Split compound identifiers into searchable terms."""
     assert tokenize("getForecast send_email create-calendar.Event") == [
         "get",
         "forecast",
@@ -48,6 +50,7 @@ def test_tokenizer_splits_identifiers() -> None:
 
 
 def test_bm25_ranks_the_weather_tools_first_and_bounds_results() -> None:
+    """Rank relevant weather functions and honor the result bound."""
     ranked = bm25_search("what is the weather", _TOOLS, limit=5)
     assert [tool.name for tool in ranked][:2] == ["get_weather", "getForecast"]
     assert "send_email" not in {tool.name for tool in ranked}
@@ -57,6 +60,7 @@ def test_bm25_ranks_the_weather_tools_first_and_bounds_results() -> None:
 
 
 def test_regex_matches_names_and_descriptions_case_insensitively() -> None:
+    """Match regexes against tool names and descriptions regardless of case."""
     assert [tool.name for tool in regex_search(r"^get", _TOOLS, limit=5)] == [
         "get_weather",
         "getForecast",
@@ -77,6 +81,7 @@ def test_regex_matches_names_and_descriptions_case_insensitively() -> None:
 
 
 def test_limit_is_clamped() -> None:
+    """Clamp the requested result count to the supported range."""
     assert clamp_limit(None) == 5
     assert clamp_limit(True) == 5
     assert clamp_limit(0) == 1

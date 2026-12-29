@@ -15,10 +15,13 @@ from exp.common.observability.telemetry import capture, capture_completion_once
 
 
 class _FakePosthog:
+    """Local telemetry client that records attempts and injected delivery errors."""
+
     instances: list[_FakePosthog] = []
     raise_on_capture = False
 
     def __init__(self, project_api_key: str, **kwargs: object) -> None:
+        """Save the client settings for inspection."""
         self.project_api_key = project_api_key
         self.kwargs = kwargs
         self.calls: list[tuple[str, dict[str, object]]] = []
@@ -26,16 +29,19 @@ class _FakePosthog:
         self.instances.append(self)
 
     def capture(self, event: str, **kwargs: object) -> str:
+        """Record the event and optionally inject a delivery failure."""
         self.calls.append((event, kwargs))
         if self.raise_on_capture:
             raise RuntimeError("simulated PostHog outage")
         return "message-id"
 
     def shutdown(self) -> None:
+        """Record that the telemetry client was shut down."""
         self.shutdown_called = True
 
 
 def _install_fake_posthog(monkeypatch: pytest.MonkeyPatch) -> list[_FakePosthog]:
+    """Install a fresh recording client for this test."""
     _FakePosthog.instances = []
     _FakePosthog.raise_on_capture = False
     telemetry._CLIENTS.clear()
@@ -46,16 +52,17 @@ def _install_fake_posthog(monkeypatch: pytest.MonkeyPatch) -> list[_FakePosthog]
 def test_capture_posts_anonymous_metadata_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Send only approved anonymous metadata."""
     clients = _install_fake_posthog(monkeypatch)
 
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
 
     assert capture(
-        "exp simulation completed",
+        "exp build completed",
         {
             "success": True,
-            "rollout_count": 1,
+            "input_trace_count": 1,
             "duration_seconds": 0.25,
             "input_tokens": 4,
             "output_tokens": 2,
@@ -72,16 +79,16 @@ def test_capture_posts_anonymous_metadata_event(
     assert len(client.calls) == 1
     event, kwargs = client.calls[0]
     properties = cast(dict[str, object], kwargs["properties"])
-    assert event == "exp simulation completed"
+    assert event == "exp build completed"
     assert isinstance(kwargs["distinct_id"], str)
     assert properties["$process_person_profile"] is False
-    assert properties["rollout_count"] == 1
+    assert properties["input_trace_count"] == 1
     assert set(properties) == {
         "$process_person_profile",
         "exp_version",
         "python_version",
         "success",
-        "rollout_count",
+        "input_trace_count",
         "duration_seconds",
         "input_tokens",
         "output_tokens",
@@ -92,14 +99,15 @@ def test_capture_posts_anonymous_metadata_event(
 def test_capture_honors_explicit_posthog_host_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Honor the explicitly configured telemetry origin."""
     clients = _install_fake_posthog(monkeypatch)
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_override")
     monkeypatch.setenv("EXP_POSTHOG_HOST", "https://eu.i.posthog.com/")
 
     assert capture(
-        "exp router completed",
-        {"success": True, "fit_cell_count": 1},
+        "exp build completed",
+        {"success": True, "input_trace_count": 1},
         root=tmp_path / ".exp",
     )
 
@@ -108,6 +116,7 @@ def test_capture_honors_explicit_posthog_host_override(
 
 
 def test_capture_respects_project_opt_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Suppress telemetry after the project opts out."""
     clients = _install_fake_posthog(monkeypatch)
 
     root = tmp_path / ".exp"
@@ -123,9 +132,11 @@ def test_capture_respects_project_opt_out(monkeypatch: pytest.MonkeyPatch, tmp_p
 def test_capture_skips_when_settings_file_cannot_be_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Skip event delivery when settings cannot be read."""
     clients = _install_fake_posthog(monkeypatch)
 
     def unreadable_settings(root: str | Path) -> object:
+        """Simulate a project whose settings cannot be opened."""
         raise PermissionError
 
     monkeypatch.setattr(telemetry, "load_settings", unreadable_settings)
@@ -138,6 +149,7 @@ def test_capture_skips_when_settings_file_cannot_be_read(
 
 
 def test_do_not_track_wins_over_env_enable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Apply the global opt-out even when telemetry is explicitly enabled."""
     clients = _install_fake_posthog(monkeypatch)
 
     monkeypatch.setenv("EXP_TELEMETRY", "1")
@@ -150,9 +162,11 @@ def test_do_not_track_wins_over_env_enable(monkeypatch: pytest.MonkeyPatch, tmp_
 def test_capture_uses_unknown_version_when_distribution_metadata_is_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Mark an unavailable distribution version as unknown."""
     clients = _install_fake_posthog(monkeypatch)
 
     def missing_version(distribution_name: str) -> str:
+        """Simulate an installation with missing distribution metadata."""
         raise telemetry.PackageNotFoundError(distribution_name)
 
     monkeypatch.setattr(telemetry, "version", missing_version)
@@ -170,6 +184,7 @@ def test_capture_uses_unknown_version_when_distribution_metadata_is_missing(
 def test_capture_rejects_unapproved_events_and_unsafe_properties(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Refuse unknown events and content-bearing properties."""
     clients = _install_fake_posthog(monkeypatch)
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
@@ -204,9 +219,6 @@ def test_capture_rejects_unapproved_events_and_unsafe_properties(
     ("event", "properties"),
     [
         ("exp build completed", {"success": True, "input_trace_count": 2}),
-        ("exp router completed", {"success": True, "candidate_count": 2}),
-        ("exp simulation completed", {"success": True, "rollout_count": 2}),
-        ("exp sft completed", {"success": True, "training_step_count": 2}),
     ],
 )
 def test_only_final_product_event_schemas_accept_metadata(
@@ -219,6 +231,7 @@ def test_only_final_product_event_schemas_accept_metadata(
 def test_capture_isolates_posthog_delivery_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Isolate application execution from delivery errors."""
     clients = _install_fake_posthog(monkeypatch)
     _FakePosthog.raise_on_capture = True
     monkeypatch.setenv("EXP_TELEMETRY", "1")
@@ -226,8 +239,8 @@ def test_capture_isolates_posthog_delivery_failures(
 
     assert (
         capture(
-            "exp simulation completed",
-            {"success": False, "rollout_count": 0},
+            "exp build completed",
+            {"success": False, "input_trace_count": 0},
             root=tmp_path / ".exp",
         )
         is False
@@ -244,24 +257,24 @@ def test_completion_capture_persists_receipt_before_exactly_one_delivery(
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
     root = tmp_path / ".exp"
-    properties = {"success": True, "rollout_count": 2, "cost_usd": 0.25}
+    properties = {"success": True, "input_trace_count": 2, "cost_usd": 0.25}
 
     assert capture_completion_once(
-        "exp simulation completed",
-        "router-report-abc123",
+        "exp build completed",
+        "build-result-abc123",
         properties,
         root=root,
     )
     assert not capture_completion_once(
-        "exp simulation completed",
-        "router-report-abc123",
+        "exp build completed",
+        "build-result-abc123",
         properties,
         root=root,
     )
 
     receipts = tuple((root / "telemetry-receipts").glob("*.json"))
     assert len(receipts) == 1
-    assert b"router-report-abc123" in receipts[0].read_bytes()
+    assert b"build-result-abc123" in receipts[0].read_bytes()
     assert len(clients) == 1
     assert len(clients[0].calls) == 1
     _event, kwargs = clients[0].calls[0]
@@ -277,18 +290,18 @@ def test_completion_receipt_closes_delivery_crash_window(
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
     root = tmp_path / ".exp"
-    properties = {"success": True, "training_step_count": 2}
+    properties = {"success": True, "input_trace_count": 2}
 
     assert not capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-abc123",
+        "exp build completed",
+        "build-result-abc123",
         properties,
         root=root,
     )
     _FakePosthog.raise_on_capture = False
     assert capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-abc123",
+        "exp build completed",
+        "build-result-abc123",
         properties,
         root=root,
     )
@@ -310,10 +323,11 @@ def test_concurrent_completion_capture_delivers_one_deterministic_event(
     root = tmp_path / ".exp"
 
     def send() -> bool:
+        """Submit the same completion event through the deduplicating sender."""
         return capture_completion_once(
-            "exp router completed",
-            "router-report-concurrent123",
-            {"success": True, "candidate_count": 2},
+            "exp build completed",
+            "build-result-concurrent123",
+            {"success": True, "input_trace_count": 2},
             root=root,
         )
 
@@ -334,11 +348,11 @@ def test_synchronous_completion_keeps_pending_state_on_refused_http_then_retries
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
     monkeypatch.setenv("EXP_POSTHOG_HOST", "http://127.0.0.1:1")
     root = tmp_path / ".exp"
-    properties = {"success": True, "training_step_count": 2}
+    properties = {"success": True, "input_trace_count": 2}
 
     assert not capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-refused123",
+        "exp build completed",
+        "build-result-refused123",
         properties,
         root=root,
     )
@@ -347,8 +361,8 @@ def test_synchronous_completion_keeps_pending_state_on_refused_http_then_retries
 
     clients = _install_fake_posthog(monkeypatch)
     assert capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-refused123",
+        "exp build completed",
+        "build-result-refused123",
         properties,
         root=root,
     )
@@ -366,9 +380,9 @@ def test_completion_capture_honors_opt_out_without_persisting_a_receipt(
     root = tmp_path / ".exp"
 
     assert not capture_completion_once(
-        "exp router completed",
-        "router-report-abc123",
-        {"success": True, "candidate_count": 1},
+        "exp build completed",
+        "build-result-abc123",
+        {"success": True, "input_trace_count": 1},
         root=root,
     )
 
@@ -386,16 +400,16 @@ def test_tampered_completion_receipt_fails_closed_without_delivery(
     root = tmp_path / ".exp"
     receipt = telemetry._completion_receipt_path(
         root,
-        "exp sft completed",
-        "tinker-sft-result-abc123",
+        "exp build completed",
+        "build-result-abc123",
     )
     receipt.parent.mkdir(parents=True)
     receipt.write_text('{"email":"customer@example.com"}\n', encoding="utf-8")
 
     assert not capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-abc123",
-        {"success": True, "training_step_count": 2},
+        "exp build completed",
+        "build-result-abc123",
+        {"success": True, "input_trace_count": 2},
         root=root,
     )
 

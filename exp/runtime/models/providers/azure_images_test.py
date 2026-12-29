@@ -26,6 +26,7 @@ def _dispatch(
     deployment: str = "my-deploy",
     url: str = _DEPLOYMENTS_URL,
 ) -> AzureImagesDispatch:
+    """Build an Azure image dispatch for the chosen URL and request."""
     return azure_images_dispatch(
         images_url=url,
         headers=_HEADERS,
@@ -49,10 +50,12 @@ def _dispatch(
     ],
 )
 def test_wire_follows_the_model_family(ids: tuple[str, str], wire: str) -> None:
+    """Select the image protocol by deployment family."""
     assert azure_images_wire(*ids) == wire
 
 
 def test_openai_image_api_keeps_the_deployments_url_and_body() -> None:
+    """Preserve the OpenAI image body and deployment endpoint."""
     dispatch = _dispatch(ImagesRequest(prompt="a fox", n=2, quality="high"), exact="gpt-image-1.5")
     assert dispatch.url == _DEPLOYMENTS_URL
     assert dispatch.headers == _HEADERS
@@ -60,6 +63,7 @@ def test_openai_image_api_keeps_the_deployments_url_and_body() -> None:
 
 
 def test_model_inference_surface_is_moved_to_the_deployments_images_path() -> None:
+    """Convert the model inference URL into a deployment image endpoint."""
     dispatch = _dispatch(
         ImagesRequest(prompt="a fox"),
         exact="flux-1.1-pro",
@@ -72,6 +76,7 @@ def test_model_inference_surface_is_moved_to_the_deployments_images_path() -> No
 
 
 def test_mai_maps_size_to_width_and_height_on_the_mai_route() -> None:
+    """Split the requested dimensions on the MAI wire."""
     dispatch = _dispatch(
         ImagesRequest(prompt="a fox", size="1536x1024"), exact="mai-image-2.6", deployment="mai-dep"
     )
@@ -82,6 +87,7 @@ def test_mai_maps_size_to_width_and_height_on_the_mai_route() -> None:
 
 
 def test_mai_omits_dimensions_for_the_default_size() -> None:
+    """Leave MAI dimensions unspecified at the default size."""
     dispatch = _dispatch(ImagesRequest(prompt="a fox", size="auto"), exact="mai-image-2.5")
     assert dispatch.body == {"model": "my-deploy", "prompt": "a fox"}
 
@@ -102,12 +108,14 @@ def test_mai_omits_dimensions_for_the_default_size() -> None:
 def test_unrepresentable_requests_are_refused_not_changed(
     request_fields: dict[str, object], exact: str, param: str
 ) -> None:
+    """Reject requests that cannot be represented faithfully."""
     with pytest.raises(AzureImagesUnsupportedError) as raised:
         _dispatch(ImagesRequest.model_validate({"prompt": "a fox", **request_fields}), exact=exact)
     assert raised.value.param == param
 
 
 def test_bfl_uses_the_provider_route_and_bearer_key() -> None:
+    """Authenticate the BFL provider endpoint with a bearer token."""
     dispatch = _dispatch(
         ImagesRequest(prompt="a fox", size="1024x1024", output_format="jpeg"),
         exact="flux.2-flex",
@@ -132,6 +140,7 @@ def test_bfl_uses_the_provider_route_and_bearer_key() -> None:
 
 
 def test_bfl_pro_path_and_default_size() -> None:
+    """Check the BFL Pro path and default dimensions."""
     dispatch = _dispatch(ImagesRequest(prompt="a fox"), exact="flux.2-pro")
     assert dispatch.url.endswith("/providers/blackforestlabs/v1/flux-2-pro?api-version=preview")
     assert dispatch.body == {"model": "my-deploy", "prompt": "a fox", "n": 1}

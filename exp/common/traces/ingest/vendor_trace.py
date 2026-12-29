@@ -32,7 +32,13 @@ from exp.common.core.artifacts import (
 )
 from exp.common.core.text import normalize_durable_text
 from exp.common.models import BillingSource, ModelSnapshot, Usage
-from exp.common.traces import Trace, TraceSource, TraceSpan
+from exp.common.traces import (
+    INPUT_HISTORY_PREFIX_KEY,
+    INPUT_MESSAGES_KEY,
+    Trace,
+    TraceSource,
+    TraceSpan,
+)
 from exp.common.traces.ingest.model_identity import (
     CAPABILITIES_DIGEST_ATTRIBUTE,
     CONNECTION_DIGEST_ATTRIBUTE,
@@ -70,6 +76,7 @@ from exp.common.traces.ingest.vendor_records import (
 
 VENDOR_ATTRIBUTE = "exp.source.vendor"
 SOURCE_TRACE_ATTRIBUTE = "exp.source.trace.id"
+DECLARED_TRACE_ATTRIBUTE = "exp.source.trace.declared_id"
 SOURCE_SPAN_ATTRIBUTE = "exp.source.span.id"
 SOURCE_STARTED_ATTRIBUTE = "exp.source.span.started_at"
 SOURCE_ENDED_ATTRIBUTE = "exp.source.span.ended_at"
@@ -100,6 +107,10 @@ class _PendingToolCall:
     Args:
         call_id: Canonical call identity stamped on the model-call span.
         span_id: Canonical span ID of the model call.
+
+    Attributes:
+        call_id: Identifier linking the invocation to its result.
+        span_id: Span identifier within the trace.
     """
 
     call_id: str
@@ -116,6 +127,13 @@ class _SpanEmission:
         source_parent_span_id: Vendor parent span key declared by the source record.
         paired_call_id: Canonical tool-call identity carried by this span, when any.
         paired_parent_span_id: Canonical model-call span paired with a tool result.
+
+    Attributes:
+        span: Canonical span emitted by the converter.
+        source_span_id: Original span identifier before normalization.
+        source_parent_span_id: Original parent span identifier, when present.
+        paired_call_id: Tool invocation matched to this result.
+        paired_parent_span_id: Parent span selected through call pairing.
     """
 
     span: TraceSpan
@@ -288,7 +306,31 @@ def _build_trace(
             identity=source,
             semantic_convention_version=semantic_convention_version,
         ),
+        message_history=_message_history(ordered),
     )
+
+
+def _message_history(observations: Sequence[VendorObservation]) -> tuple[JsonObject, ...]:
+    """Return a trace's shared message history, cut to its longest referenced prefix.
+
+    Args:
+        observations: Observations belonging to one trace.
+
+    Returns:
+        The referenced history prefix, or an empty tuple when no observation references one.
+        A reference longer than the declared history is left for trace validation to reject.
+
+    Raises:
+        VendorTraceFormatError: More than one observation of the trace declares a history.
+    """
+    declared = [item.message_history for item in observations if item.message_history]
+    if len(declared) > 1:
+        raise VendorTraceFormatError("one trace declares its message history more than once")
+    longest = max(
+        (item.input_history_prefix or 0 for item in observations),
+        default=0,
+    )
+    return declared[0][:longest] if declared else ()
 
 
 def _model_spans(
@@ -314,8 +356,10 @@ def _model_spans(
     base = _base_attributes(observation, vendor=vendor)
     base["gen_ai.operation.name"] = "chat"
     base["gen_ai.prompt"] = task
-    if observation.input_messages is not None:
-        base["gen_ai.input.messages"] = observation.input_messages
+    if observation.input_history_prefix is not None:
+        base[INPUT_HISTORY_PREFIX_KEY] = observation.input_history_prefix
+    elif observation.input_messages is not None:
+        base[INPUT_MESSAGES_KEY] = observation.input_messages
     model = _model_snapshot(observation)
     usage = _usage(observation)
     if not observation.tool_calls:
@@ -437,15 +481,19 @@ def _agent_span(
         One canonical agent-level span emission.
     """
     attributes = _base_attributes(observation, vendor=vendor)
-    attributes["gen_ai.operation.name"] = "invoke_agent"
-    attributes["gen_ai.prompt"] = task
+    observed_request = observation.input_history_prefix is not None
+    if observed_request:
+        attributes[INPUT_HISTORY_PREFIX_KEY] = observation.input_history_prefix
+    else:
+        attributes["gen_ai.prompt"] = task
+    attributes["gen_ai.operation.name"] = "user_request" if observed_request else "invoke_agent"
     if observation.completion_text:
         attributes["gen_ai.completion"] = observation.completion_text
     return _emission(
         observation,
         trace_id=trace_id,
         vendor=vendor,
-        name="agent.trace",
+        name="agent.user_request" if observed_request else "agent.trace",
         attributes=attributes,
         suffix="agent",
         model=None,

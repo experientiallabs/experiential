@@ -47,7 +47,16 @@ class BudgetScopeKind(StrEnum):
 
 
 class BudgetScope(ContractModel):
-    """One explicit team, identity, pool, or deployment allocation target."""
+    """One explicit team, identity, pool, or deployment allocation target.
+
+    Attributes:
+        kind: Resource category that determines which scope identifier is required.
+        identity_id: Identity granted access to the gateway. Minimum length 1, maximum length 256.
+        alias_id: Stable identity of the configured alias. Minimum length 1, maximum length 256.
+        pool_id: Identifier of the exact-model pool. Minimum length 1, maximum length 256.
+        deployment_id: Identifier of a concrete serving deployment. Minimum length 1, maximum
+            length 256.
+    """
 
     kind: BudgetScopeKind
     identity_id: str | None = Field(default=None, min_length=1, max_length=256)
@@ -93,7 +102,19 @@ class BudgetScope(ContractModel):
 
 
 class MonthlyBudgetLimit(ContractModel):
-    """One hard integer nano-USD allocation for an immutable UTC month bucket."""
+    """One hard integer nano-USD allocation for an immutable UTC month bucket.
+
+    Attributes:
+        budget_id: Identifier of the applicable spending limit.
+        organization_id: Organization owning the resource.
+        period: Calendar month to which the budget applies.
+        scope: Resource to which the monthly limit applies.
+        limit_nano_usd: Monthly ceiling in nano-USD. At least 0, at most MAXIMUM_NANO_USD.
+        strict_unknown_cost: Whether unpriced attempts prevent further admissions. Defaults to
+            False.
+        created_at: Creation time recorded by the producer.
+        updated_at: Time of the most recent change.
+    """
 
     budget_id: str
     organization_id: str
@@ -106,7 +127,20 @@ class MonthlyBudgetLimit(ContractModel):
 
 
 class MonthlyBudgetRemaining(ContractModel):
-    """Content-free remaining allocation for one configured monthly limit."""
+    """Content-free remaining allocation for one configured monthly limit.
+
+    Attributes:
+        budget: Configured limit for this scope and period.
+        charged_nano_usd: Amount already charged in nano-USD. At least 0.
+        reserved_nano_usd: Upper bound held for this work in nano-USD. At least 0.
+        settled_nano_usd: Amount charged at settlement in nano-USD. At least 0.
+        remaining_nano_usd: Unused allowance after charges and reservations in nano-USD. At least
+            0.
+        unknown_cost_attempts: Attempts for which the charge could not be established. At least 0.
+        unknown_cost_input_tokens: Input tokens attributed to unpriced attempts. At least 0.
+        unknown_cost_output_tokens: Output tokens attributed to unpriced attempts. At least 0.
+        exhausted: Whether the current budget prevents additional work.
+    """
 
     budget: MonthlyBudgetLimit
     charged_nano_usd: int = Field(ge=0)

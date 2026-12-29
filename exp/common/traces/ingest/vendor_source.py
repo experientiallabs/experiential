@@ -76,6 +76,11 @@ class VendorSource[RecordT]:
         vendor: Vendor label retained on every canonical span and used in error messages.
         records: Reader that flattens one decoded payload into vendor records.
         convert: Converter that turns one record at a source ordinal into observations.
+
+    Attributes:
+        vendor: Name of the trace export format.
+        records: Extract records from a parsed vendor payload.
+        convert: Convert a source record to ordered observations.
     """
 
     vendor: str

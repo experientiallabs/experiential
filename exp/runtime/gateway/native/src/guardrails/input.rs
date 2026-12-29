@@ -1,9 +1,9 @@
 //! Withhold the first outward event while the shared engine checks the input.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::OnceCell;
 
@@ -19,6 +19,8 @@ pub(crate) struct InputGate {
     request_id: String,
     deadline: Instant,
     decision: OnceCell<Result<InputDecision, InputFailure>>,
+    wait_started: Arc<OnceLock<Instant>>,
+    native: Option<Arc<super::input_latch::InputLatch>>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,20 +45,20 @@ struct Decision {
 }
 
 /// Closed vocabulary of public errors authorized by the request-owned input session.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum InputFailureCode {
     CaptureUnavailable,
 }
 
 /// Only the typed public code is consumed; other session facts remain control-plane owned.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 struct InputFailureDetails {
     code: Option<InputFailureCode>,
 }
 
 /// One cached session failure with its public code and unchanged settlement facts.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct InputFailure {
     #[serde(flatten)]
     pub(crate) failure: Failure,
@@ -84,7 +86,7 @@ impl InputFailure {
     }
 }
 
-fn unavailable() -> InputFailure {
+pub(crate) fn unavailable() -> InputFailure {
     InputFailure {
         failure: Failure::new(
             FailureClass::Unavailable,
@@ -94,18 +96,40 @@ fn unavailable() -> InputFailure {
     }
 }
 
+pub(crate) fn capture_unavailable() -> InputFailure {
+    InputFailure {
+        failure: Failure::new(
+            FailureClass::Unavailable,
+            "Traffic capture is unavailable or at capacity. Restore capacity and retry.",
+        ),
+        safe_details: InputFailureDetails {
+            code: Some(InputFailureCode::CaptureUnavailable),
+        },
+    }
+}
+
 impl InputGate {
+    pub(crate) fn begin_response(&self) {
+        self.wait_started.get_or_init(Instant::now);
+        if let Some(native) = &self.native {
+            native.begin();
+        }
+    }
+
     pub(crate) async fn wait(&self, bridge: &Bridge) -> Result<InputDecision, InputFailure> {
         self.decision
             .get_or_init(|| async {
+                if let Some(native) = &self.native {
+                    return native.wait(self.deadline).await;
+                }
                 // Each callback is a nonblocking poll. No classifier can occupy
                 // all bridge workers and prevent provider dispatch/settlement.
-                let argument = compact_json(&json!({"request_id": self.request_id}));
                 let mut delay_ms = 1;
                 loop {
+                    let argument = compact_json(&json!({"request_id": self.request_id}));
                     let response = tokio::time::timeout(
                         remaining(self.deadline),
-                        bridge.call("guardrail_input_status", argument.clone()),
+                        bridge.call_input_status(argument, self.wait_started.clone()),
                     )
                     .await
                     .map_err(|_| unavailable())?
@@ -154,6 +178,8 @@ pub(crate) async fn acquire_guarded_attempt(
         request_id: ctx.request_id.to_owned(),
         deadline: ctx.deadline,
         decision: OnceCell::new(),
+        wait_started: Arc::new(OnceLock::new()),
+        native: guard.input_latch.clone(),
     });
     guard.input_gate = Some(gate.clone());
     let outcome = {
@@ -169,6 +195,7 @@ pub(crate) async fn acquire_guarded_attempt(
                 if matches!(won, Won::Failed(_)) {
                     Ok(won)
                 } else {
+                    gate.begin_response();
                     gate.wait(ctx.bridge).await.and_then(|decision| release(won, decision))
                 }
             },
@@ -177,11 +204,43 @@ pub(crate) async fn acquire_guarded_attempt(
     match outcome {
         Ok(won) => won,
         Err(failure) => {
+            // Responses input denials keep the admitted conversation under its
+            // ordinary consent-gated continuation ID before settlement releases
+            // the admission. Never persist speculative provider output.
+            let retains_input = failure.failure.failure_class == FailureClass::Guardrail
+                && ctx.output_less_retention.is_some();
+            let retained = if retains_input {
+                tokio::time::timeout(
+                    remaining(ctx.deadline),
+                    ctx.bridge.call(
+                        "remember",
+                        crate::responses_retention::remember_input_denial_argument(ctx.request_id),
+                    ),
+                )
+                .await
+                .unwrap_or_else(|_| Err(unavailable().public_error()))
+                .and_then(|reply| {
+                    serde_json::from_str::<serde_json::Value>(&reply)
+                        .map(|value| value.get("retained") != Some(&serde_json::Value::Bool(false)))
+                        .map_err(|_| unavailable().public_error())
+                })
+            } else {
+                Ok(false)
+            };
             // Dropping acquire/the committed relay closes upstream immediately.
             // The guard retains witnessed usage for our cost, while the host
             // applies the input verdict to customer settlement.
             guard.fail_before_release(&failure.failure).await;
-            Won::Failed(failure.public_error())
+            // Retention is best effort after an authoritative denial. A
+            // storage failure must not replace content_filter with a retryable
+            // availability error or advertise a receipt that was not stored.
+            let retained = retained.unwrap_or(false);
+            let mut error = failure.public_error();
+            if retained {
+                error =
+                    error.with_response_id(crate::encode::stable_public_id("resp", ctx.request_id));
+            }
+            Won::Failed(error)
         }
     }
 }
@@ -205,6 +264,8 @@ mod tests {
                 request_id: "request".into(),
                 deadline: Instant::now() + Duration::from_secs(2),
                 decision: OnceCell::new(),
+                wait_started: Arc::new(OnceLock::new()),
+                native: None,
             });
             let mut guard = AttemptGuard::new(
                 bridge.clone(),

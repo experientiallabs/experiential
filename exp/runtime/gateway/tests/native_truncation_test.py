@@ -86,6 +86,7 @@ def _sse_response() -> bytes:
     frames: list[bytes] = []
 
     def chunk(delta: dict[str, object], finish: str | None = None) -> bytes:
+        """Encode one Chat stream fragment for the truncation scenario."""
         payload = {
             "id": "chatcmpl-x",
             "object": "chat.completion.chunk",

@@ -22,22 +22,22 @@ from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.models import ChatMaxTokensField, ModelRequest, ModelResponse, ModelSnapshot
+from exp.common.models import (
+    ChatMaxTokensField,
+    ModelRequest,
+    ModelResponse,
+    ModelSnapshot,
+    ReasoningEffort,
+)
 from exp.runtime.models.providers.anthropic import (
     anthropic_messages_request,
     anthropic_messages_response,
-)
-from exp.runtime.models.providers.async_transport import (
-    AsyncJsonHttpTransport,
-    ProviderDeadlineExceeded,
-    RequestDeadline,
 )
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
     GatewayWireProfile,
     ProviderHttpClient,
-    completion_timeout_seconds,
 )
 from exp.runtime.models.providers.gemini import (
     gemini_generate_request,
@@ -47,7 +47,12 @@ from exp.runtime.models.providers.openai_compatible import (
     OpenAICompatibleClient,
     openai_compatible_request,
 )
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
+from exp.runtime.transport.contracts import (
+    ProviderDeadlineExceeded,
+    ProviderTransport,
+    RequestDeadline,
+)
+from exp.runtime.transport.retry import RetryPolicy
 
 VERTEX_TOKEN_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 """OAuth scope requested for every Vertex access token."""
@@ -253,7 +258,7 @@ class VertexClient(ProviderHttpClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         token_provider: VertexTokenProvider | None = None,
@@ -264,7 +269,7 @@ class VertexClient(ProviderHttpClient):
         supports_frequency_penalty: bool = False,
         supports_presence_penalty: bool = False,
         supports_reasoning: bool = False,
-        reasoning_effort: str | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
     ) -> None:
         """Create a client with explicit generation gates for one Vertex endpoint root.
 
@@ -285,6 +290,8 @@ class VertexClient(ProviderHttpClient):
             supports_logprobs: Whether the catalog reports logprob support.
             supports_reasoning: Whether the exact model accepts thinking configuration.
             reasoning_effort: Optional catalog-pinned reasoning effort.
+            supports_frequency_penalty: Whether token frequency penalties can be forwarded.
+            supports_presence_penalty: Whether token presence penalties can be forwarded.
         """
         _require_vertex_host(base_url)
         super().__init__(
@@ -294,6 +301,7 @@ class VertexClient(ProviderHttpClient):
             transport=transport,
             retry_policy=retry_policy,
             timeout_seconds=timeout_seconds,
+            reasoning_effort=reasoning_effort,
         )
         self._token_provider = token_provider or ServiceAccountTokenProvider(api_key)
         self._supports_temperature = supports_temperature
@@ -303,7 +311,6 @@ class VertexClient(ProviderHttpClient):
         self._supports_frequency_penalty = supports_frequency_penalty
         self._supports_presence_penalty = supports_presence_penalty
         self._supports_reasoning = supports_reasoning
-        self._reasoning_effort = reasoning_effort
 
     async def complete_async(
         self,
@@ -323,7 +330,7 @@ class VertexClient(ProviderHttpClient):
             The typed completed response with observed request economics.
         """
         request_deadline = deadline or RequestDeadline.after(
-            completion_timeout_seconds(self._timeout_seconds, request.maximum_output_tokens)
+            self._completion_deadline_seconds(request)
         )
         await _warm_vertex_bearer_token(
             self._token_provider, request_deadline, self._timeout_seconds
@@ -412,7 +419,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         token_provider: VertexTokenProvider | None = None,
@@ -423,9 +430,10 @@ class VertexOpenAIClient(OpenAICompatibleClient):
         supports_frequency_penalty: bool = False,
         supports_presence_penalty: bool = False,
         supports_reasoning: bool = False,
-        reasoning_effort: str | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
         chat_max_tokens_field: ChatMaxTokensField | None = None,
         sampling_requires_reasoning_none: bool = False,
+        supports_forced_tool_choice: bool | None = None,
     ) -> None:
         """Create one MaaS client with explicit generation gates for one Vertex endpoint root.
 
@@ -451,6 +459,8 @@ class VertexOpenAIClient(OpenAICompatibleClient):
             chat_max_tokens_field: Wire field carrying the output-token ceiling.
             sampling_requires_reasoning_none: Whether sampling controls are only accepted
                 with reasoning disabled.
+            supports_forced_tool_choice: ``False`` declares the model refuses a forced
+                ``tool_choice``, so the rung declines one before dispatch.
         """
         _require_vertex_host(base_url)
         super().__init__(
@@ -470,6 +480,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
             reasoning_effort=reasoning_effort,
             chat_max_tokens_field=chat_max_tokens_field,
             sampling_requires_reasoning_none=sampling_requires_reasoning_none,
+            supports_forced_tool_choice=supports_forced_tool_choice,
         )
         self._token_provider = token_provider or ServiceAccountTokenProvider(api_key)
         self._wire_model_id = vertex_openapi_model_id(model.model_id)
@@ -492,7 +503,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
             The typed completed response with observed request economics.
         """
         request_deadline = deadline or RequestDeadline.after(
-            completion_timeout_seconds(self._timeout_seconds, request.maximum_output_tokens)
+            self._completion_deadline_seconds(request)
         )
         await _warm_vertex_bearer_token(
             self._token_provider, request_deadline, self._timeout_seconds
@@ -609,7 +620,7 @@ class VertexAnthropicClient(ProviderHttpClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         token_provider: VertexTokenProvider | None = None,
@@ -617,7 +628,8 @@ class VertexAnthropicClient(ProviderHttpClient):
         supports_top_p: bool = True,
         supports_top_k: bool = False,
         supports_reasoning: bool = False,
-        reasoning_effort: str | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
+        supports_forced_tool_choice: bool | None = None,
     ) -> None:
         """Create a Vertex Anthropic client for one project-and-location endpoint root.
 
@@ -636,6 +648,8 @@ class VertexAnthropicClient(ProviderHttpClient):
             supports_top_k: Whether the exact model accepts top-k sampling.
             supports_reasoning: Whether the exact model accepts extended-thinking configuration.
             reasoning_effort: Optional catalog-pinned reasoning effort.
+            supports_forced_tool_choice: The catalog's declaration that the exact model accepts
+                a forced ``tool_choice``; see :func:`anthropic_messages_request`.
         """
         _require_vertex_host(base_url)
         super().__init__(
@@ -645,13 +659,14 @@ class VertexAnthropicClient(ProviderHttpClient):
             transport=transport,
             retry_policy=retry_policy,
             timeout_seconds=timeout_seconds,
+            reasoning_effort=reasoning_effort,
         )
         self._token_provider = token_provider or ServiceAccountTokenProvider(api_key)
         self._supports_temperature = supports_temperature
         self._supports_top_p = supports_top_p
         self._supports_top_k = supports_top_k
         self._supports_reasoning = supports_reasoning
-        self._reasoning_effort = reasoning_effort
+        self._supports_forced_tool_choice = supports_forced_tool_choice
 
     async def complete_async(
         self,
@@ -662,7 +677,7 @@ class VertexAnthropicClient(ProviderHttpClient):
     ) -> ModelResponse:
         """Warm the bearer token off the event loop, then run the shared completion flow."""
         request_deadline = deadline or RequestDeadline.after(
-            completion_timeout_seconds(self._timeout_seconds, request.maximum_output_tokens)
+            self._completion_deadline_seconds(request)
         )
         await _warm_vertex_bearer_token(
             self._token_provider, request_deadline, self._timeout_seconds
@@ -706,6 +721,7 @@ class VertexAnthropicClient(ProviderHttpClient):
             # budgets, and max_tokens ceilings on Vertex-Anthropic vs direct
             # Anthropic. Batch is out of scope.
             anthropic_vertex_version=VERTEX_ANTHROPIC_VERSION,
+            serves_advisor_tool=False,
         )
 
     def _completion_path(self) -> str:
@@ -735,6 +751,7 @@ class VertexAnthropicClient(ProviderHttpClient):
             supports_top_k=self._supports_top_k,
             supports_reasoning=self._supports_reasoning,
             reasoning_effort=self._reasoning_effort,
+            supports_forced_tool_choice=self._supports_forced_tool_choice,
         )
         payload.pop("model", None)
         payload["anthropic_version"] = VERTEX_ANTHROPIC_VERSION

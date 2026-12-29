@@ -6,7 +6,6 @@ import hashlib
 import io
 import math
 import zipfile
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,15 +19,18 @@ from exp.common.core.artifacts import (
     envelope_matches_manifest,
     validate_artifact_file_path,
 )
-from exp.common.evaluations import EvaluationDataset
-from exp.common.models import EmbeddingClient, ModelAlias, ModelSnapshot
+from exp.common.models import ModelAlias, ModelSnapshot
 from exp.common.project import ArtifactCorruptionError, ArtifactStore
-from exp.common.routing.features import RouterFeatureExtractor
-from exp.common.tasks import TaskCase
 
 
 class CandidateEvidenceCount(ContractModel):
-    """Exact fit-task denominators retained for one candidate bank column."""
+    """Exact fit-task denominators retained for one candidate bank column.
+
+    Attributes:
+        candidate_alias: Model alias whose results are summarized.
+        scored_task_count: Number of tasks with a recorded score. At least 0.
+        costed_task_count: Number of tasks with a recorded cost. At least 0.
+    """
 
     candidate_alias: ModelAlias
     scored_task_count: int = Field(ge=0)
@@ -36,7 +38,31 @@ class CandidateEvidenceCount(ContractModel):
 
 
 class KnnBankManifest(ArtifactEnvelope):
-    """Immutable identity, geometry, and evidence denominators for one bank sidecar."""
+    """Immutable identity, geometry, and evidence denominators for one bank sidecar.
+
+    Attributes:
+        bank_artifact_id: Identifier of the immutable routing evidence bank.
+        fit_evaluation_id: Evaluation supplying the frozen fit evidence.
+        evaluation_plan_id: Identifier of the plan that generated the evidence.
+        evaluation_plan_sha256: Digest of the pinned evaluation plan.
+        task_set_id: Identifier of the saved task collection.
+        task_set_sha256: Digest binding the task collection to its contents.
+        task_ids: Task identifiers in evidence order.
+        candidate_aliases: Candidate model aliases in evidence order.
+        evaluation_protocols_sha256: Digest of the protocols used to produce the evidence.
+        embedder_alias: Catalog alias of the routing embedder.
+        embedder: Frozen model identity used to generate vectors.
+        feature_extractor_id: Feature extraction rule used for routing.
+        feature_schema_sha256: Digest of the feature representation.
+        pricing_snapshot_id: Identifier of the pinned pricing snapshot.
+        pricing_snapshot_sha256: Digest of the exact rates used to compute costs.
+        bank_path: Relative path to the routing evidence bank. Defaults to 'bank.npz'.
+        bank_sha256: Digest of the serialized bank.
+        embedding_dimension: Number of coordinates in each feature vector. Above 0.
+        novelty_floor: Minimum similarity required to reuse neighborhood evidence. At least -1, at
+            most 1.
+        evidence_counts: Counts of observations supporting each candidate.
+    """
 
     bank_artifact_id: ArtifactId
     fit_evaluation_id: ArtifactId
@@ -62,10 +88,12 @@ class KnnBankManifest(ArtifactEnvelope):
     @field_validator("bank_path")
     @classmethod
     def _require_safe_bank_path(cls, value: str) -> str:
+        """Require a relative bank path within the saved artifact."""
         return validate_artifact_file_path(value).as_posix()
 
     @model_validator(mode="after")
     def _require_aligned_bank_scope(self) -> KnnBankManifest:
+        """Check task, candidate and observation alignment against the manifest."""
         if not self.task_ids or len(set(self.task_ids)) != len(self.task_ids):
             raise ValueError("kNN bank task IDs must be non-empty and unique")
         if not self.candidate_aliases or len(set(self.candidate_aliases)) != len(
@@ -80,7 +108,19 @@ class KnnBankManifest(ArtifactEnvelope):
 
 @dataclass(frozen=True)
 class KnnEvidenceBank:
-    """Aligned normalized embeddings plus sparse score and candidate-cost cells."""
+    """Aligned normalized embeddings plus sparse score and candidate-cost cells.
+
+    Attributes:
+        task_ids: Task identifiers in evidence order.
+        candidate_aliases: Candidate model aliases in evidence order.
+        embeddings: Task feature vectors aligned with the task IDs.
+        scores: Observed quality by task and candidate.
+        candidate_costs: Observed cost by task and candidate.
+        score_counts: Number of quality observations for each entry.
+        cost_counts: Number of priced observations for each entry.
+        workload_weights: Relative contribution of each task to the workload.
+        novelty_floor: Minimum similarity required to reuse neighborhood evidence.
+    """
 
     task_ids: tuple[str, ...]
     candidate_aliases: tuple[str, ...]
@@ -162,101 +202,6 @@ class KnnEvidenceBank:
         if np.any(np.isnan(values)):
             return None
         return float(np.average(values, weights=self.workload_weights))
-
-
-def build_knn_bank(
-    dataset: EvaluationDataset,
-    tasks: Sequence[TaskCase],
-    *,
-    embedder: EmbeddingClient,
-    feature_extractor: RouterFeatureExtractor,
-) -> KnnEvidenceBank:
-    """Build a normalized bank using eligible fit rows and request-visible task features.
-
-    Args:
-        dataset: Immutable sparse evaluation with explicit missing and failed rows.
-        tasks: Canonical task cases named by the evaluation manifest.
-        embedder: Exact fit-time embedding client named by the optimization spec.
-        feature_extractor: Frozen request-visible feature implementation.
-
-    Returns:
-        In-memory deterministic bank containing no held-out task.
-
-    Raises:
-        ValueError: Fit scope, duplicate rows, costs, or embedding geometry is invalid.
-    """
-    tasks_by_id = {task.task_id: task for task in tasks}
-    task_ids = dataset.manifest.fit_task_ids
-    fit_tasks = tuple(tasks_by_id[task_id] for task_id in task_ids)
-    if any(task.partition != "fit" for task in fit_tasks):
-        raise ValueError("kNN bank cannot contain router-held-out tasks")
-    candidate_aliases = tuple(candidate.alias for candidate in dataset.manifest.candidate_snapshots)
-    row_of = {task_id: index for index, task_id in enumerate(task_ids)}
-    column_of = {alias: index for index, alias in enumerate(candidate_aliases)}
-    shape = (len(task_ids), len(candidate_aliases))
-    score_values: list[list[list[float]]] = [
-        [[] for _candidate in candidate_aliases] for _task in task_ids
-    ]
-    cost_values: list[list[list[float]]] = [
-        [[] for _candidate in candidate_aliases] for _task in task_ids
-    ]
-    seen_cells: set[tuple[str, str, int]] = set()
-    for row in dataset.rows:
-        if row.purpose != "fit":
-            continue
-        key = (row.task_id, row.candidate_alias, row.repeat)
-        if key in seen_cells:
-            raise ValueError("evaluation repeats a fit task, candidate, and repeat cell")
-        seen_cells.add(key)
-        if row.status not in {"observed", "completed"}:
-            continue
-        target_row = row_of[row.task_id]
-        target_column = column_of[row.candidate_alias]
-        if row.score is not None:
-            score_values[target_row][target_column].append(row.score)
-        if row.candidate_cost_usd is not None:
-            if row.candidate_cost_usd.value < 0:
-                raise ValueError("candidate-only episode costs must be nonnegative")
-            cost_values[target_row][target_column].append(row.candidate_cost_usd.value)
-    scores = np.full(shape, np.nan, dtype=np.float32)
-    costs = np.full(shape, np.nan, dtype=np.float64)
-    score_counts = np.zeros(shape, dtype=np.int32)
-    cost_counts = np.zeros(shape, dtype=np.int32)
-    for row_index in range(shape[0]):
-        for column_index in range(shape[1]):
-            cell_scores = score_values[row_index][column_index]
-            cell_costs = cost_values[row_index][column_index]
-            if cell_scores:
-                scores[row_index, column_index] = sum(cell_scores) / len(cell_scores)
-                score_counts[row_index, column_index] = len(cell_scores)
-            if cell_costs:
-                costs[row_index, column_index] = sum(cell_costs) / len(cell_costs)
-                cost_counts[row_index, column_index] = len(cell_costs)
-    feature_texts = tuple(feature_extractor.from_task(task) for task in fit_tasks)
-    embedded = embedder.embed(feature_texts)
-    if len(embedded) != len(fit_tasks):
-        raise ValueError("embedding client returned the wrong number of fit vectors")
-    dimensions = {len(item.values) for item in embedded}
-    if len(dimensions) != 1:
-        raise ValueError("embedding client returned inconsistent fit vector dimensions")
-    embeddings = np.asarray([item.values for item in embedded], dtype=np.float32)
-    norms = np.linalg.norm(embeddings.astype(np.float64), axis=1, keepdims=True)
-    if np.any(norms == 0):
-        raise ValueError("embedding client returned a zero fit vector")
-    embeddings = embeddings / norms.astype(np.float32)
-    bank = KnnEvidenceBank(
-        task_ids=task_ids,
-        candidate_aliases=candidate_aliases,
-        embeddings=embeddings,
-        scores=scores,
-        candidate_costs=costs,
-        score_counts=score_counts,
-        cost_counts=cost_counts,
-        workload_weights=np.asarray([task.workload_weight for task in fit_tasks], dtype=np.float64),
-        novelty_floor=_novelty_floor(embeddings),
-    )
-    bank.validate()
-    return bank
 
 
 def bank_bytes(bank: KnnEvidenceBank) -> bytes:
@@ -343,53 +288,3 @@ def load_knn_bank(
     if bank.embeddings.shape[1] != manifest.embedding_dimension:
         raise ArtifactCorruptionError("kNN bank embedding dimension differs from its manifest")
     return manifest, bank
-
-
-def _novelty_floor(embeddings: np.ndarray) -> float:
-    """Return the fifth percentile of each distinct fit vector's nearest distinct neighbor.
-
-    Keep the first representative of each near-duplicate group in fit order.
-    Only retained representatives suppress later rows: near-duplicate similarity
-    is not transitive. Reuse one pairwise matrix for selection and neighbor
-    scores so comparisons run in NumPy rather than a Python loop over pairs.
-
-    Args:
-        embeddings: Unit-normalized embedding array of shape (N, D).
-
-    Returns:
-        The empirical cosine threshold, or 1.0 without two distinct representatives.
-    """
-    if embeddings.shape[0] < 2:
-        return 1.0
-    similarities = embeddings @ embeddings.T
-    retained = np.ones(embeddings.shape[0], dtype=bool)
-    for index in range(embeddings.shape[0]):
-        if retained[index]:
-            # Compare in float64 so the tolerance is not rounded down to float32.
-            later = similarities[index, index + 1 :].astype(np.float64)
-            retained[index + 1 :] &= later < 1.0 - 1e-5
-    if np.count_nonzero(retained) < 2:
-        return 1.0
-    similarities[:, ~retained] = -np.inf
-    np.fill_diagonal(similarities, -np.inf)
-    nearest = np.max(similarities, axis=1)[retained].astype(np.float64)
-    return float(np.quantile(nearest, 0.05))
-
-
-def evidence_counts(bank: KnnEvidenceBank) -> tuple[CandidateEvidenceCount, ...]:
-    """Return exact scored and costed fit-task denominators for persistence.
-
-    Args:
-        bank: Validated evidence bank.
-
-    Returns:
-        Counts aligned to candidate columns.
-    """
-    return tuple(
-        CandidateEvidenceCount(
-            candidate_alias=alias,
-            scored_task_count=int(np.count_nonzero(~np.isnan(bank.scores[:, column]))),
-            costed_task_count=int(np.count_nonzero(~np.isnan(bank.candidate_costs[:, column]))),
-        )
-        for column, alias in enumerate(bank.candidate_aliases)
-    )

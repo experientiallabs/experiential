@@ -52,20 +52,25 @@ class SubscriptionWindowObservation(ContractModel):
 
 
 class RateLimitObservation(ContractModel):
-    """Typed rate-limit facts harvested from one provider response's headers."""
+    """Typed rate-limit facts harvested from one provider response's headers.
+
+    Attributes:
+        retry_after_seconds: Provider-requested wait before the next attempt, floored at one
+            second.
+        limit_requests: The account's request-rate ceiling as the provider states it.
+        remaining_requests: Requests left in the provider's current window.
+        limit_tokens: The account's token-rate ceiling as the provider states it.
+        remaining_tokens: Tokens left in the provider's current window.
+        subscription_windows: Plan usage windows, in primary-then-secondary order, when the rung is
+            a plan.
+    """
 
     retry_after_seconds: int | None = None
-    """Provider-requested wait before the next attempt, floored at one second."""
     limit_requests: int | None = None
-    """The account's request-rate ceiling as the provider states it."""
     remaining_requests: int | None = None
-    """Requests left in the provider's current window."""
     limit_tokens: int | None = None
-    """The account's token-rate ceiling as the provider states it."""
     remaining_tokens: int | None = None
-    """Tokens left in the provider's current window."""
     subscription_windows: tuple[SubscriptionWindowObservation, ...] = ()
-    """Plan usage windows, in primary-then-secondary order, when the rung is a plan."""
 
     @property
     def is_empty(self) -> bool:

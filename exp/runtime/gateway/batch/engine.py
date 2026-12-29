@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 from exp.common.core.artifacts import JsonObject
@@ -40,7 +41,6 @@ from exp.runtime.gateway.batch.interfaces import (
     BatchStore,
 )
 from exp.runtime.gateway.batch.providers import (
-    PROVIDER_CLIENTS,
     AmbiguousProviderResponse,
     ProviderBatchClient,
 )
@@ -89,16 +89,20 @@ class BatchEngine:
         catalog: BatchCatalog,
         ledger: BatchLedger,
         secrets_resolver: BatchSecretResolver,
-        clients: dict[str, ProviderBatchClient] | None = None,
+        clients: Mapping[str, ProviderBatchClient],
         poll_interval_seconds: float = _DEFAULT_POLL_INTERVAL_SECONDS,
     ) -> None:
-        """Bind the host seams and the provider client registry."""
+        """Bind the host services and the clients keyed by provider name.
+
+        The supplied mapping defines every enabled provider. Keep its entries
+        available until all jobs for those providers have settled.
+        """
         self._store = store
         self._files = files
         self._catalog = catalog
         self._ledger = ledger
         self._secrets = secrets_resolver
-        self._clients = clients if clients is not None else PROVIDER_CLIENTS
+        self._clients = clients
         self._poll_interval = max(1.0, poll_interval_seconds)
 
     def is_batch_model(self, *, model: str) -> bool:
