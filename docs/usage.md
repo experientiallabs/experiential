@@ -30,7 +30,7 @@ The root surface is deliberately small:
 
 Preparation is deterministic and provider-free. Export runs locally. Preview costs with `--dry-run` and set a per-family Sample limit. Harbor trials incur separate charges.
 Analyze, Ground and Sample retry only certified unbilled rate limits, up to three attempts within the original deadline. Each attempt respects Retry-After and the spending limit.
-Resume later if admission stays blocked. Reconcile uncertain charges before retrying. If a verified reply fails content validation, the meter can keep its digest and usage without the content. A paid Ground repair consumes its allowance even if it fails. Preview a new operation with a different seed or model to try again.
+Resume later if admission stays blocked. Reconcile uncertain charges before retrying. If a verified reply fails content validation, the meter can keep its digest and usage without the content. A paid Ground repair consumes its allowance even if it fails.
 
 | Command | Purpose and saved output |
 | --- | --- |
@@ -411,7 +411,9 @@ omit contradictory examples. This judgment does not change task membership.
 
 Tool metadata and state summaries leave the machine with a remote gateway.
 The compiler omits user messages, argument values, result values and grading
-references. Truncated or invalid replies get one repair per pass. Completed passes are cached.
+references. Each pass allows at most one repair. If a paid compiler reply remains unusable,
+Ground excludes that family as `compiler_failed`, retains the charge and continues with the others.
+If none are usable, inspect `load_ground_diagnostics` and preview a new seed or model. Completed passes are cached.
 
 Inspect `outcome.compilation.model` in the grounding reader's `outcomes` for
 core and conditional components, transitions, observation rules, invariants,
@@ -430,18 +432,15 @@ patterns guide an isolated simulation. They cannot reconstruct a private
 database, guarantee actual side effects or supply missing task-specific facts.
 Supply concrete initial state and policy for authored tasks.
 
-Review defaults to `disabled` and is billed separately from compilation. With `advisory`
-or `blocking`, Ground reserves entire leakage groups before compiling behavior. It selects
-a bounded action per operation with independent support and sends batches
-twice through a priced, pinned Experiential chat alias. Expected responses
-stay local. Review checks repeatability, the failure indicator, error category
-and observed response fields and types. A missing comparison leaves coverage
-incomplete. Advisory mode keeps usable worlds with warnings. Blocking mode
-requires every operation to be covered and the replay checks to pass. If no
-family has full probe coverage, preflight blocks the stage before any Ground
-model calls. Add independent examples or choose advisory or disabled review.
-These checks measure structural fidelity, not factual correctness or generalization.
-Use `--dry-run --verbose` and `--max-usd` to inspect scope and limit spend.
+Review defaults to `disabled` and is billed separately. With `advisory` or `blocking`, Ground
+holds out entire leakage groups and replays actions twice. Expected responses stay local.
+The default DeepSeek reviewer uses low reasoning and up to 32,768 completion tokens per batch,
+including reasoning. Other aliases retain their own settings and 512 tokens per example.
+Review checks repeatability, failure indicators, error categories and observed fields and types.
+A settled but unusable reply is inconclusive. Advisory mode keeps the simulator with a warning.
+Blocking requires full coverage and passing checks. If no family has full coverage, preflight
+blocks paid Ground calls. Use `--dry-run --verbose` and `--max-usd` to inspect scope and limit spend.
+These checks measure structural fidelity. Factual correctness and generalization remain unverified.
 For strict deployment identity, supply a pinned simulator in the ground gateway
 model table. An unpinned alias with review disabled relies on the job's gateway.
 

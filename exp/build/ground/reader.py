@@ -23,6 +23,7 @@ from exp.build.ground.contracts import (
 from exp.build.ground.review import decide_family
 from exp.build.ground.session import cached_candidates, remember_candidates
 from exp.build.ground.transitions import TransitionWriter
+from exp.build.ground.world.compiler import should_compile
 from exp.common.core.artifacts import ArtifactInput, sha256_json, stable_id
 
 
@@ -104,6 +105,39 @@ def set_reference(
     )
 
 
+def compiler_exclusion(binding: GroundBinding, candidate: Candidate) -> FamilyOutcome:
+    """Record a failed generation without publishing or reviewing an uncompiled simulator."""
+    if not should_compile(binding, candidate):
+        raise ValueError("Unexpected compiler failure. Restore verified grounding.")
+    review = FidelityReview(
+        candidate=None,
+        status="compiler_failed",
+        reason="compiler_output_invalid",
+        probes=(),
+        replays=(),
+        uncovered=candidate.uncovered,
+        revision=sha256_json(
+            [
+                "compiler_failed",
+                sha256_json(candidate.family),
+                sha256_json(binding.compiler),
+                binding.gateway_sha256,
+                binding.seed,
+            ]
+        ),
+    )
+    return FamilyOutcome(
+        family_ref=candidate.family,
+        reason=review.reason,
+        status="excluded",
+        member_support=candidate.support,
+        coverage=candidate.coverage,
+        review_mode=binding.review_mode,
+        review=review,
+        environment=None,
+    )
+
+
 def verify_output(
     output: EnvironmentSet, analysis: Analysis, *, index: TransitionWriter | None = None
 ) -> tuple[Candidate, ...]:
@@ -126,10 +160,15 @@ def verify_output(
     for base, outcome in zip(
         candidates(analysis, output.binding, index=index), outcomes, strict=True
     ):
-        candidate = attach(base, outcome.compilation)
-        compiled.append(candidate)
-        if outcome != decide_family(output.binding, candidate, outcome.review.replays):
+        if outcome.review.status == "compiler_failed":
+            candidate = base
+            expected = compiler_exclusion(output.binding, base)
+        else:
+            candidate = attach(base, outcome.compilation)
+            expected = decide_family(output.binding, candidate, outcome.review.replays)
+        if outcome != expected:
             raise ValueError("Grounded world differs from recorded evidence. Restore the set.")
+        compiled.append(candidate)
     return tuple(compiled)
 
 

@@ -39,7 +39,9 @@ from exp.common.models import ReasoningEffort
 from exp.runtime.models.gateway import GatewaySettings
 
 type ReviewMode = Literal["disabled", "advisory", "blocking"]
-type ReviewStatus = Literal["skipped", "not_applicable", "pass", "fail", "inconclusive"]
+type ReviewStatus = Literal[
+    "compiler_failed", "skipped", "not_applicable", "pass", "fail", "inconclusive"
+]
 
 
 class GroundInput(ContractModel):
@@ -498,6 +500,18 @@ class Replay(ContractModel):
     observations: tuple[ReviewObservation, ...] = Field(repr=False)
 
 
+class ReplayFailure(ContractModel):
+    """A settled review batch without usable observations.
+
+    Attributes:
+        failure: Content-free cause of the failed review.
+        count: Number of held-out probes in this batch.
+    """
+
+    failure: Literal["completion_limit", "invalid_response", "response_rejected"]
+    count: int = Field(ge=1, le=6, strict=True)
+
+
 class FidelityReview(ContractModel):
     """Private diagnostics, including the difference between skipped and passed.
 
@@ -515,7 +529,7 @@ class FidelityReview(ContractModel):
     reason: str
     candidate: EnvironmentRef | None
     probes: tuple[Probe, ...] = Field(repr=False)
-    replays: tuple[Replay, ...] = Field(repr=False)
+    replays: tuple[Replay | ReplayFailure, ...] = Field(repr=False)
     uncovered: tuple[str, ...]
     revision: Sha256
 

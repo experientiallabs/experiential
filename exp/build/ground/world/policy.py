@@ -9,6 +9,8 @@ from pydantic import Field, model_validator
 from exp.common.core.artifacts import ContractModel
 from exp.runtime.models.gateway import GatewayModel
 
+LOW_REASONING_OUTPUT_TOKENS = 32768
+
 
 class CompilerPolicy(ContractModel):
     """Budget for one family, independent of the number of recorded requests.

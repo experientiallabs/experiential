@@ -7,10 +7,78 @@ import pytest
 
 from exp.build.analyze.artifacts import load_analysis
 from exp.build.analyze.contracts import Analysis
-from exp.build.analyze.tests.support import KEY_ENV, analyzed_project, settings
-from exp.build.base.contracts import DEFAULT_CHAT_MODEL
+from exp.build.analyze.service import execute_analyze, plan_analyze
+from exp.build.analyze.tests.support import (
+    KEY_ENV,
+    FixtureGateway,
+    analyzed_project,
+    fixed_input,
+    settings,
+    tool,
+)
+from exp.build.base.contracts import DEFAULT_CHAT_MODEL, BuildStage
+from exp.build.bundle import read_build_bundle, write_build_bundle
 from exp.build.ground.contracts import GroundInput, GroundPlan
 from exp.build.ground.service import GroundStage, _plan, execute_ground, load_grounding, plan_ground
+from exp.build.ground.world.compiler_test import response
+from exp.build.prepare.service_test import conversation, execute, source_file
+from exp.common.project import ProjectStore
+from exp.runtime.transport.scripted import ScriptedJsonTransport
+
+
+def test_paid_compiler_failure_preserves_other_families(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep healthy families, persist the failure and exclude it from sampling after restore."""
+    row = conversation()
+    row["tools"] = [tool()]
+    src = source_file(
+        tmp_path,
+        [
+            row,
+            {
+                "id": "chat",
+                "messages": [
+                    {"role": "user", "content": "How do I return this order?"},
+                    {"role": "assistant", "content": "Please bring it back to the store."},
+                ],
+            },
+        ],
+    )
+    store, prepared = execute(tmp_path / "root", src)
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    analyze = fixed_input()
+    upstream = execute_analyze(
+        store, prepared, analyze, plan_analyze(store, prepared, analyze), transport=FixtureGateway()
+    )
+    options = GroundInput(gateway=settings(), review_mode="advisory")
+    plan = plan_ground(store, upstream, options)
+    assert plan.families == 2
+    rejected = response()
+    rejected.body["api_key"] = "canary"
+    http = ScriptedJsonTransport([rejected, rejected])
+    ref = execute_ground(store, upstream, options, plan, transport=http)
+    assert len(http.requests) == 2
+    reader = load_grounding(store, ref)
+    assert (reader.report.usable, reader.report.excluded) == (1, 1)
+    (failed,) = (o for o in reader.outcomes if o.status == "excluded")
+    assert failed.review_status == "compiler_failed"
+    assert failed.reason == "compiler_output_invalid"
+    assert failed.environment is None and not failed.review.replays
+    assert reader.report.family_spend_usd[failed.family_ref.family_id] == pytest.approx(0.0011)
+    assert reader.report.spent_usd == pytest.approx(0.0011)
+    assert reader.report.other_spend_usd == pytest.approx(0)
+    monkeypatch.delenv(KEY_ENV)
+    assert plan_ground(store, upstream, options).checkpoint == ref
+    path = tmp_path / "ground.json"
+    write_build_bundle(store, BuildStage.GROUND, ref, path)
+    destination = ProjectStore(tmp_path / "other", "support")
+    read_build_bundle(path, BuildStage.GROUND, destination=destination, expected=ref)
+    restored = load_grounding(destination, ref)
+    assert restored.outcomes == reader.outcomes
+    (usable,) = restored.usable_environments
+    assert usable.family_id != failed.family_ref.family_id
+    assert len(restored.sampling_evidence(usable).requests) == 1
 
 
 def test_analysis_ground_checkpoint_without_credentials(

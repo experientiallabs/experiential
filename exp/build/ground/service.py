@@ -12,7 +12,7 @@ from typing import ClassVar
 from exp.build.analyze.contracts import Analysis
 from exp.build.base.checkpoints import load_checkpoint_marker
 from exp.build.base.contracts import DEFAULT_CHAT_MODEL, BuildStage, StagePlan
-from exp.build.base.parallel import ordered_map
+from exp.build.base.parallel import collect_ordered
 from exp.build.base.publication import completed_result, load_result, output_id, publish_result
 from exp.build.ground.construction import Candidate
 from exp.build.ground.contracts import (
@@ -28,6 +28,7 @@ from exp.build.ground.contracts import (
 from exp.build.ground.reader import (
     GroundingSnapshot,
     candidates,
+    compiler_exclusion,
     report_for,
     select_families,
     set_reference,
@@ -49,9 +50,15 @@ from exp.build.ground.transitions import (
     cached_index,
     stage_index,
 )
-from exp.build.ground.world.compiler import Job, PassReceipt, compile_family, plan_compilation
+from exp.build.ground.world.compiler import (
+    CompilerFailure,
+    Job,
+    PassReceipt,
+    compile_family,
+    plan_compilation,
+)
 from exp.build.ground.world.contracts import CompilerPin
-from exp.build.ground.world.policy import POLICY
+from exp.build.ground.world.policy import LOW_REASONING_OUTPUT_TOKENS, POLICY
 from exp.common.core.artifacts import ArtifactInput, canonical_json_bytes
 from exp.common.core.locks import file_write_lock
 from exp.common.project import ProjectStore
@@ -209,7 +216,9 @@ def _compiler_pin(inputs: GroundInput, gateway: GatewaySettings) -> CompilerPin 
     model = gateway.require(alias, "chat")
     effort = inputs.compiler_reasoning_effort
     if alias == DEFAULT_CHAT_MODEL and effort == "low":
-        model = model.model_copy(update={"max_output_tokens": min(32768, model.max_output_tokens)})
+        model = model.model_copy(
+            update={"max_output_tokens": min(LOW_REASONING_OUTPUT_TOKENS, model.max_output_tokens)}
+        )
     return CompilerPin(alias=alias, model=model, reasoning_effort=effort)
 
 
@@ -276,11 +285,13 @@ def _plan(
         )
         jobs.append(job)
         preview_candidate = candidate
-        if job and not job.remaining:
-            preview_candidate, _ = compile_family(candidate, job, compiler_records, key, None)
+        if job and not job.remaining and not job.exhausted:
+            cached = compile_family(candidate, job, compiler_records, key, None)
+            assert not isinstance(cached, CompilerFailure)
+            preview_candidate, _ = cached
         attempts = (
             ()
-            if skip_dispatch
+            if skip_dispatch or (job and job.exhausted)
             else plan_replays(records, binding, preview_candidate, producer, model)
         )
         items.append((candidate, attempts))
@@ -327,10 +338,6 @@ def _plan(
         or any(r.operation == key for job in jobs if job for r in job.receipts)
     ):
         raise ValueError("Missing grounding spend ledger. Restore it before resuming.")
-    if any(job and job.repair and job.repair.exhausted for job in jobs):
-        blockers = (
-            "Compiler repair exhausted. Preview a new operation with a different seed or model.",
-        )
     accounted = spend.accounted_usd if spend else 0.0
     remaining = 0.0 if blockers else math.fsum(e.bound_usd for e in estimates)
     allowance = inputs.max_usd
@@ -438,19 +445,22 @@ def _execute(
             if session.fingerprint != work.binding.gateway_sha256:
                 raise ValueError("Gateway settings changed. Review the new estimate.")
 
-        def compile_one(index: int) -> tuple[Candidate, tuple[PassReceipt, ...]]:
+        def compile_one(index: int) -> tuple[Candidate, tuple[PassReceipt, ...]] | CompilerFailure:
             """Resolve independent family worlds before any replay is issued."""
             return compile_family(
                 work.items[index][0], work.jobs[index], work.compiler_records, key, session
             )
 
-        compiled = tuple(
-            ordered_map(range(len(work.items)), compile_one, max_workers=POLICY.workers)
-        )
+        compiled = collect_ordered(range(len(work.items)), compile_one, max_workers=POLICY.workers)
         ready = []
         reused = 0
-        for index, (candidate, passes) in enumerate(compiled):
-            attempts = work.items[index][1]
+        for index, result in enumerate(compiled):
+            base, attempts = work.items[index]
+            if isinstance(result, CompilerFailure):
+                family_spend[base.family.family_id] = result.charged_usd
+                ready.append((base, ()))
+                continue
+            candidate, passes = result
             job = work.jobs[index]
             if job and job.remaining and attempts:
                 model = work.gateway.require(work.binding.simulator_model, "chat")
@@ -472,8 +482,11 @@ def _execute(
             candidate, attempt = item
             return attempt.key, replay_once(candidate, attempt, work.records, key, session)
 
-        receipts_by_key = dict(ordered_map(jobs, run_replay, max_workers=8))
-        for candidate, attempts in ready:
+        receipts_by_key = dict(collect_ordered(jobs, run_replay, max_workers=8))
+        for result, (candidate, attempts) in zip(compiled, ready, strict=True):
+            if isinstance(result, CompilerFailure):
+                results.append(compiler_exclusion(work.binding, candidate))
+                continue
             receipts = tuple(receipts_by_key[a.key] for a in attempts)
             family_spend[candidate.family.family_id] += math.fsum(
                 r.charged_usd for r in receipts if r.operation == key

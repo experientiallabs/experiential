@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from pydantic import Field
 
+from exp.build.base.contracts import DEFAULT_CHAT_MODEL
 from exp.build.base.costs import TokenForecast
 from exp.build.ground.behavior import decode, describe
 from exp.build.ground.construction import _PROMPT, Candidate
@@ -16,11 +17,12 @@ from exp.build.ground.contracts import (
     GroundBinding,
     Probe,
     Replay,
+    ReplayFailure,
     ResponseShape,
     ReviewObservation,
     ReviewStatus,
 )
-from exp.build.ground.world.policy import POLICY
+from exp.build.ground.world.policy import LOW_REASONING_OUTPUT_TOKENS, POLICY
 from exp.common.core.artifacts import (
     ArtifactId,
     ContractModel,
@@ -31,23 +33,34 @@ from exp.common.core.artifacts import (
     sha256_json,
 )
 from exp.common.project.records import ProjectRecords
+from exp.common.project.request_budget import has_duplicate_recorded_json_keys
 from exp.runtime.gateway.reservation_tokenizer import count_reservation_tokens
-from exp.runtime.models.gateway import GatewayModel, GatewayOutcomeUnknown, GatewaySession
+from exp.runtime.models.gateway import (
+    GatewayCompletionLimit,
+    GatewayInvalidCompletion,
+    GatewayModel,
+    GatewayOutcomeUnknown,
+    GatewayResponseRejected,
+    GatewaySession,
+)
+
+_ANSWER_TOKENS = 512
+_BATCH_ANSWER_TOKENS = 6 * _ANSWER_TOKENS
 
 
 class Receipt(ContractModel):
-    """One successful private replay result.
+    """One settled private replay result.
 
     Attributes:
         key: Exact context, producer, deployment and repetition identity.
         operation: Previous authorized operation which made this call.
-        result: Complete, ordered simulated observations.
-        charged_usd: Amount settled for this successful call only.
+        result: Complete, ordered observations or a content-free failure.
+        charged_usd: Amount settled for this call only.
     """
 
     key: Sha256
     operation: ArtifactId
-    result: Replay
+    result: Replay | ReplayFailure
     charged_usd: float = Field(ge=0, allow_inf_nan=False)
 
 
@@ -66,6 +79,11 @@ class Attempt:
     receipt: Receipt | None
     batch: tuple[Probe, ...]
     limit: int
+
+
+def _effort(alias: str) -> str | None:
+    """Use the default compiler's reasoning setting only on the same deployment."""
+    return "low" if alias == DEFAULT_CHAT_MODEL else None
 
 
 def _payload(batch: tuple[Probe, ...]) -> JsonObject:
@@ -90,7 +108,8 @@ def _payload(batch: tuple[Probe, ...]) -> JsonObject:
 def _batches(candidate: Candidate, model: GatewayModel) -> Iterator[tuple[tuple[Probe, ...], int]]:
     """Bound context and output independently of the family's operation count."""
     assert candidate.world
-    output = min(3072, model.max_output_tokens, model.context_tokens // 3)
+    capacity = min(model.max_output_tokens, model.context_tokens // 3)
+    output = min(_BATCH_ANSWER_TOKENS, capacity)
     fixed = (
         count_reservation_tokens(_PROMPT)
         + (POLICY.private_tokens + 32 if candidate.evidence else 0)
@@ -98,20 +117,34 @@ def _batches(candidate: Candidate, model: GatewayModel) -> Iterator[tuple[tuple[
         + 512
     )
     available = model.context_tokens - fixed - output
+    # Keep case grouping stable. Reasoning shares the completion cap with the
+    # answer, and can use only spare capacity after the batched input fits.
+    reasoning = (
+        LOW_REASONING_OUTPUT_TOKENS - _BATCH_ANSWER_TOKENS
+        if candidate.world.simulator.model == DEFAULT_CHAT_MODEL
+        else 0
+    )
+
+    def limit() -> int:
+        """Respect the deployment and context limits for this particular batch."""
+        return min(
+            len(batch) * _ANSWER_TOKENS + reasoning, capacity, model.context_tokens - fixed - cost
+        )
+
     cost = 0
     batch: list[Probe] = []
     for p in candidate.probes:
         tokens = count_reservation_tokens(canonical_json_bytes(p.action).decode()) + 8
-        if tokens > available or output < 512:
+        if tokens > available or output < _ANSWER_TOKENS:
             raise ValueError("A held-out probe exceeds capacity. Choose a larger simulator model.")
-        if batch and (cost + tokens > available or (len(batch) + 1) * 512 > output):
-            yield tuple(batch), 512 * len(batch)
+        if batch and (cost + tokens > available or (len(batch) + 1) * _ANSWER_TOKENS > output):
+            yield tuple(batch), limit()
             batch = []
             cost = 0
         batch.append(p)
         cost += tokens
     if batch:
-        yield tuple(batch), 512 * len(batch)
+        yield tuple(batch), limit()
 
 
 def expected_replay_usd(candidate: Candidate, model: GatewayModel, attempt: Attempt) -> float:
@@ -175,6 +208,7 @@ def plan_replays(
                     binding.gateway_sha256,
                     payload,
                     limit,
+                    _effort(candidate.world.simulator.model),
                     ordinal,
                 ]
             )
@@ -192,24 +226,48 @@ def plan_replays(
     return tuple(attempts)
 
 
-def _check(batch: tuple[Probe, ...], replay: Replay) -> None:
-    """Only complete, secret-free rows may be recorded or replayed."""
-    if len(replay.observations) != len(batch):
+def _size(result: Replay | ReplayFailure) -> int:
+    """Count every attempted case, including batches with no usable reply."""
+    return result.count if isinstance(result, ReplayFailure) else len(result.observations)
+
+
+def _check(batch: tuple[Probe, ...], replay: Replay | ReplayFailure) -> None:
+    """Require an exact, secret-free result or failure marker for this scope."""
+    if not batch or _size(replay) != len(batch):
         raise ValueError("Incomplete grounding probe. Check simulator settings and resume.")
     assert_secret_free(replay)
 
 
-def _combine(replays: tuple[Replay, ...]) -> tuple[Replay, ...]:
-    """Reassemble the two full passes from interleaved batch receipts."""
+def _combine(
+    probes: tuple[Probe, ...], replays: tuple[Replay | ReplayFailure, ...]
+) -> tuple[Replay, ...] | ReplayFailure:
+    """Verify every interleaved pair before returning a failure or two full passes."""
+    if len(replays) % 2:
+        raise ValueError("Incomplete replay pair. Resume review.")
+    cursor = 0
+    failure = None
+    for a, b in zip(replays[::2], replays[1::2], strict=True):
+        batch = probes[cursor : cursor + _size(a)]
+        for result in (a, b):
+            _check(batch, result)
+            if isinstance(result, ReplayFailure) and failure is None:
+                failure = result
+        cursor += len(batch)
+    if cursor != len(probes):
+        raise ValueError("Incomplete grounding review. Resume the selected operation.")
+    if failure:
+        return failure
     if not replays:
         return ()
-    if len(replays) % 2 or any(
-        not a.observations or len(a.observations) != len(b.observations)
-        for a, b in zip(replays[::2], replays[1::2], strict=True)
-    ):
-        raise ValueError("Incomplete replay pair. Resume review.")
     return tuple(
-        Replay(observations=tuple(o for batch in replays[n::2] for o in batch.observations))
+        Replay(
+            observations=tuple(
+                o
+                for batch in replays[n::2]
+                if isinstance(batch, Replay)
+                for o in batch.observations
+            )
+        )
         for n in range(2)
     )
 
@@ -235,22 +293,32 @@ def replay_once(
             _payload(attempt.batch),
             seed=sim.seed,
             max_tokens=attempt.limit,
+            reasoning_effort=_effort(sim.model),
         )
-        try:
-            replay = Replay.model_validate_json(text)
-            _check(attempt.batch, replay)
-        except ValueError:
-            raise ValueError(
-                "Invalid grounding replay. Check simulator limits and resume."
-            ) from None
     except GatewayOutcomeUnknown:
         raise
+    except GatewayCompletionLimit:
+        replay = ReplayFailure(failure="completion_limit", count=len(attempt.batch))
+    except GatewayInvalidCompletion:
+        replay = ReplayFailure(failure="invalid_response", count=len(attempt.batch))
+    except GatewayResponseRejected:
+        replay = ReplayFailure(failure="response_rejected", count=len(attempt.batch))
     except ValueError:
         records.replace(attempt.key, expected=b"pending", replacement=None)
         raise
+    else:
+        try:
+            if has_duplicate_recorded_json_keys(text):
+                raise ValueError("Ambiguous replay output.")
+            replay = Replay.model_validate_json(text)
+            _check(attempt.batch, replay)
+        except ValueError:
+            replay = ReplayFailure(failure="invalid_response", count=len(attempt.batch))
     charge = session.last_charge_usd
     if charge is None:
-        raise ValueError("Missing settled replay charge. Inspect the gateway spend ledger.")
+        raise GatewayOutcomeUnknown(
+            "Missing settled replay charge. Inspect the gateway spend ledger."
+        )
     receipt = Receipt(
         key=attempt.key,
         operation=operation,
@@ -274,7 +342,7 @@ def _matches(probe: Probe, observation: ReviewObservation) -> bool:
 
 
 def _verdict(
-    binding: GroundBinding, candidate: Candidate, replays: tuple[Replay, ...]
+    binding: GroundBinding, candidate: Candidate, replays: tuple[Replay, ...] | ReplayFailure
 ) -> tuple[ReviewStatus, str]:
     """Check exact observed behavior only within the reported review scope."""
     if not candidate.world:
@@ -285,6 +353,8 @@ def _verdict(
         return "inconclusive", "no_declared_operations"
     if not candidate.probes:
         return "inconclusive", "no_recorded_observation"
+    if isinstance(replays, ReplayFailure):
+        return "inconclusive", f"replay_{replays.failure}"
     first, second = replays
     if sha256_json(first) != sha256_json(second):
         return "fail", "repeatability_mismatch"
@@ -296,18 +366,13 @@ def _verdict(
 
 
 def decide_family(
-    binding: GroundBinding, candidate: Candidate, replays: tuple[Replay, ...]
+    binding: GroundBinding, candidate: Candidate, replays: tuple[Replay | ReplayFailure, ...]
 ) -> FamilyOutcome:
     """Preserve fidelity evidence even if the final policy excludes this world."""
     enabled = binding.review_mode != "disabled" and candidate.world and candidate.probes
-    passes = _combine(replays)
-    if len(passes) != (2 if enabled else 0):
-        raise ValueError("The grounding review is incomplete. Resume the selected operation.")
-    for replay in passes:
-        _check(candidate.probes, replay)
     candidate_ref = candidate.world.ref if candidate.world else None
     probes = candidate.probes if enabled else ()
-    status, reason = _verdict(binding, candidate, passes)
+    status, reason = _verdict(binding, candidate, _combine(probes, replays))
     review = FidelityReview(
         candidate=candidate_ref,
         status=status,

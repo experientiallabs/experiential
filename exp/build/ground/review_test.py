@@ -10,7 +10,7 @@ import pytest
 from exp.build.analyze.service import execute_analyze, plan_analyze
 from exp.build.analyze.tests.support import KEY_ENV, FixtureGateway, fixed_input, settings, tool
 from exp.build.base.contracts import DEFAULT_CHAT_MODEL
-from exp.build.ground.contracts import GroundInput
+from exp.build.ground.contracts import GroundInput, ReplayFailure
 from exp.build.ground.service import (
     execute_ground,
     load_ground_diagnostics,
@@ -80,7 +80,10 @@ def test_exact_repeated_probe_and_reuse(tmp_path: Path, monkeypatch: pytest.Monk
     assert len(http.requests) == 2
     assert "failed lookup" not in str(http.requests[0].payload)
     assert http.requests[0].payload == http.requests[1].payload
-    assert http.requests[0].payload["seed"] == 11 and http.requests[0].payload["temperature"] == 0
+    assert http.requests[0].payload["seed"] == 11
+    assert http.requests[0].payload["reasoning_effort"] == "low"
+    assert "temperature" not in http.requests[0].payload
+    assert http.requests[0].payload["max_completion_tokens"] == 8192
     reader = load_grounding(store, checkpoint)
     (world,) = reader.usable_environments
     review = reader.review(world.family_ref)
@@ -185,3 +188,79 @@ def test_resume_only_unpaid_probe_and_block_unknown(
     assert len(uncertain.requests) == 1
     with pytest.raises(ValueError, match="Reconcile"):
         plan_ground(store, ref, options)
+
+
+@pytest.mark.parametrize(
+    ("kind", "reason"),
+    [
+        ("length", "completion_limit"),
+        ("missing", "invalid_response"),
+        ("malformed", "invalid_response"),
+        ("rejected", "response_rejected"),
+    ],
+)
+def test_settled_probe_failure_is_inconclusive_and_never_repurchased(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, reason: str
+) -> None:
+    """Retain metered diagnostics, keep advisory worlds and exclude them in strict mode."""
+    store, ref = _observed_project(tmp_path)
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    options = GroundInput(compiler_model=None, review_mode="advisory", gateway=settings())
+    bad = _response()
+    if kind == "length":
+        bad.body["choices"] = [{"message": {"content": ""}, "finish_reason": "length"}]
+        bad.body["usage"] = {
+            "prompt_tokens": 400,
+            "completion_tokens": 8192,
+            "completion_tokens_details": {"reasoning_tokens": 8192},
+        }
+    elif kind == "missing":
+        bad.body["choices"] = []
+    elif kind == "malformed":
+        bad.body["choices"] = [{"message": {"content": "invalid-canary"}, "finish_reason": "stop"}]
+    else:
+        bad.body["api_key"] = "rejected-canary"
+    wire = ScriptedJsonTransport([bad, _response()])
+    plan = plan_ground(store, ref, options)
+    checkpoint = execute_ground(store, ref, options, plan, transport=wire)
+    snapshot = load_grounding(store, checkpoint)
+    (outcome,) = snapshot.outcomes
+    assert outcome.status == "usable" and outcome.review_status == "inconclusive"
+    assert outcome.reason == f"replay_{reason}"
+    (failure,) = (r for r in outcome.review.replays if isinstance(r, ReplayFailure))
+    assert failure.failure == reason and failure.count == 1
+    assert "canary" not in outcome.review.model_dump_json()
+    assert snapshot.report.spent_usd == pytest.approx(
+        (800 + 2 * (35 + (8192 if kind == "length" else 35))) / 1e6
+    )
+    assert snapshot.report.other_spend_usd == 0
+    assert len(wire.requests) == 2
+    monkeypatch.delenv(KEY_ENV)
+    blocking = options.model_copy(update={"review_mode": "blocking"})
+    reused = plan_ground(store, ref, blocking)
+    assert not reused.selection[0].calls
+    with pytest.raises(ValueError, match="No usable grounded"):
+        execute_ground(store, ref, blocking, reused)
+    report = load_ground_diagnostics(store, reused.output_id)
+    assert report.excluded == 1 and report.reused_calls == 2 and report.spent_usd == 0
+
+
+def test_custom_alias_keeps_its_sampling_and_answer_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Non-default aliases need no reasoning controls to review an observation."""
+    store, ref = _observed_project(tmp_path)
+    gateway = settings()
+    gateway.models["custom"] = gateway.models.pop(DEFAULT_CHAT_MODEL)
+    options = GroundInput(
+        compiler_model=None, simulator_model="custom", review_mode="advisory", gateway=gateway
+    )
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    reply = _response()
+    reply.body["model"] = "custom"
+    wire = ScriptedJsonTransport([reply, reply])
+    execute_ground(store, ref, options, plan_ground(store, ref, options), transport=wire)
+    for request in wire.requests:
+        assert request.payload["temperature"] == 0
+        assert "reasoning_effort" not in request.payload
+        assert request.payload["max_completion_tokens"] == 512

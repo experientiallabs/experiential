@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from pydantic import Field, ValidationError
@@ -33,9 +34,11 @@ from exp.common.core.artifacts import (
     canonical_json_bytes,
     sha256_json,
 )
+from exp.common.models.client import RequestAdmissionRefused
 from exp.common.project.records import ProjectRecords
 from exp.common.project.request_budget import has_duplicate_recorded_json_keys
 from exp.runtime.models.gateway import (
+    GatewayCallError,
     GatewayCompletionLimit,
     GatewayInvalidCompletion,
     GatewayOutcomeUnknown,
@@ -60,14 +63,25 @@ class PassReceipt(ContractModel):
     charged_usd: float = Field(ge=0, allow_inf_nan=False)
 
 
+@dataclass(frozen=True)
+class CompilerFailure:
+    """A family whose compiler settled without producing a usable result.
+
+    Attributes:
+        charged_usd: Total cost of this family's passes charged to this operation.
+    """
+
+    charged_usd: float
+
+
 class _Repair(ContractModel):
-    """A paid draft or revision whose next allowed generation is a repair.
+    """A paid draft or revision requiring repair or already exhausted.
 
     Attributes:
         key: Identity of this operation and draft or revision.
-        feedback: Compiler-generated guidance without provider content.
-        charged_usd: Settled cost of the discarded generation.
-        exhausted: A paid repair also failed and cannot be bought again.
+        feedback: Compiler-generated guidance, empty once the pass is exhausted.
+        charged_usd: Settled cost of this pass including any failed repair.
+        exhausted: No further attempt is allowed for this operation.
     """
 
     key: Sha256
@@ -102,9 +116,14 @@ class Job:
     repair: _Repair | None
 
     @property
+    def exhausted(self) -> bool:
+        """Return whether a settled failure has closed the family for this operation."""
+        return self.repair is not None and self.repair.exhausted
+
+    @property
     def remaining(self) -> int:
         """Count logical passes that still need authorization."""
-        return 2 - len(self.receipts)
+        return 0 if self.exhausted else 2 - len(self.receipts)
 
     @property
     def completion_limit(self) -> int:
@@ -119,12 +138,16 @@ class Job:
     @property
     def bound_usd(self) -> float:
         """Allow at most one format or citation repair per missing pass."""
+        if not self.remaining:
+            return 0.0
         calls = 2 * self.remaining - int(self.repair is not None)
         return calls * self.compiler.model.bound_usd(max_tokens=self.completion_limit)
 
     @property
     def expected_usd(self) -> float:
         """Estimate one successful generation per missing pass from actual evidence."""
+        if not self.remaining:
+            return 0.0
         forecast = TokenForecast()
         if not self.receipts:
             forecast.chat(
@@ -132,13 +155,11 @@ class Job:
                 payload(self.evidence, None),
                 self.target,
             )
-        if self.remaining:
-            if self.receipts:
-                data = payload(self.evidence, self.receipts[0].result)
-            else:
-                data = revision_input(self.evidence)
-                forecast.input_tokens += self.target
-            forecast.chat(instructions(revision=True, target=self.target), data, self.target)
+            data = revision_input(self.evidence)
+            forecast.input_tokens += self.target
+        else:
+            data = payload(self.evidence, self.receipts[0].result)
+        forecast.chat(instructions(revision=True, target=self.target), data, self.target)
         return min(self.bound_usd, forecast.cost_usd(self.compiler.model))
 
 
@@ -161,6 +182,11 @@ def _receipt(records: ProjectRecords, key: str, evidence: Evidence) -> PassRecei
     return receipt
 
 
+def should_compile(binding: GroundBinding, candidate: Candidate) -> bool:
+    """Identify candidates requiring a compiler result or explicit failure."""
+    return bool(binding.compiler and candidate.world and candidate.world.operations)
+
+
 def plan_compilation(
     records: ProjectRecords,
     binding: GroundBinding,
@@ -171,9 +197,9 @@ def plan_compilation(
     """Check the complete cache prefix before credentials or client construction."""
     compiler = binding.compiler
     evidence = candidate.evidence
-    if not compiler or not candidate.world or not candidate.world.operations:
+    if not should_compile(binding, candidate):
         return None
-    if evidence is None:
+    if compiler is None or evidence is None:
         raise ValueError("Missing compiler input. Rebuild the family evidence.")
     key = sha256_json(
         [
@@ -189,15 +215,15 @@ def plan_compilation(
     repair = None
     for index in range(2):
         current = key if not index else _revision_key(key, found[0].result)
+        progress_key = _repair_key(operation, current)
+        saved = records.read(progress_key)
+        repair = _Repair.model_validate_json(saved) if saved is not None else None
+        if repair and repair.key != progress_key:
+            raise ValueError("Compiler repair changed. Restore the original project.")
         receipt = _receipt(records, current, evidence if index else evidence.for_draft())
-        if receipt is None:
-            progress_key = _repair_key(operation, current)
-            saved = records.read(progress_key)
-            if saved is not None:
-                repair = _Repair.model_validate_json(saved)
-                if repair.key != progress_key:
-                    raise ValueError("Compiler repair changed. Restore the original project.")
+        if not receipt or (repair and repair.exhausted):
             break
+        repair = None
         found.append(receipt)
     return Job(key, compiler, evidence, binding.seed, tuple(found), repair)
 
@@ -281,21 +307,22 @@ def _generate(
 
 
 def _close_failed_pass(
-    records: ProjectRecords, key: str, progress_key: str, error: ValueError
-) -> None:
-    """Consume a paid failed repair atomically with clearing the dispatch claim."""
+    records: ProjectRecords, key: str, progress_key: str, charge: float | None
+) -> float:
+    """Save all discarded charges atomically with closing the dispatch claim."""
+    if charge is None:
+        raise GatewayOutcomeUnknown("Missing compiler charge. Reconcile this operation.")
     with records.transaction():
-        if isinstance(
-            error, (GatewayCompletionLimit, GatewayInvalidCompletion, GatewayResponseRejected)
-        ):
-            saved = records.read(progress_key)
-            if saved is not None:
-                repair = _Repair.model_validate_json(saved)
-                exhausted = repair.model_copy(update={"exhausted": True})
-                records.replace(
-                    progress_key, expected=saved, replacement=canonical_json_bytes(exhausted)
-                )
+        saved = records.read(progress_key)
+        if saved is not None:
+            prior = _Repair.model_validate_json(saved)
+            if prior.key != progress_key or prior.exhausted:
+                raise ValueError("Compiler repair changed. Restore the original project.")
+            charge += prior.charged_usd
+        terminal = _Repair(key=progress_key, feedback="", charged_usd=charge, exhausted=True)
+        records.write(progress_key, canonical_json_bytes(terminal))
         records.replace(key, expected=b"pending", replacement=None)
+    return charge
 
 
 def compile_family(
@@ -304,11 +331,20 @@ def compile_family(
     records: ProjectRecords,
     operation: str,
     session: GatewaySession | None,
-) -> tuple[Candidate, tuple[PassReceipt, ...]]:
-    """Compile or reuse a complete private model before planning its actual replay probes."""
+) -> tuple[Candidate, tuple[PassReceipt, ...]] | CompilerFailure:
+    """Compile or reuse the private model, isolating only settled output failures."""
     if job is None:
         return attach(candidate, None), ()
     receipts = list(job.receipts)
+
+    def failure(cost: float) -> CompilerFailure:
+        """Count prior passes only if this operation bought them."""
+        return CompilerFailure(
+            cost + math.fsum(r.charged_usd for r in receipts if r.operation == operation)
+        )
+
+    if job.repair and job.repair.exhausted:
+        return failure(job.repair.charged_usd)
     while len(receipts) < 2:
         if session is None:
             raise ValueError("Missing compiler authorization. Review a new ground preview.")
@@ -324,8 +360,10 @@ def compile_family(
             result, cost = _generate(job, draft, session, records, progress_key)
         except GatewayOutcomeUnknown:
             raise
-        except ValueError as error:
-            _close_failed_pass(records, key, progress_key, error)
+        except (GatewayCompletionLimit, GatewayInvalidCompletion, GatewayResponseRejected):
+            return failure(_close_failed_pass(records, key, progress_key, session.last_charge_usd))
+        except (GatewayCallError, RequestAdmissionRefused):
+            records.replace(key, expected=b"pending", replacement=None)
             raise
         receipt = PassReceipt(key=key, operation=operation, result=result, charged_usd=cost)
         records.replace(key, expected=b"pending", replacement=canonical_json_bytes(receipt))

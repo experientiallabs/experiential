@@ -21,10 +21,16 @@ from exp.build.bundle import read_build_bundle, write_build_bundle
 from exp.build.ground.contracts import EnvironmentSet, GroundInput
 from exp.build.ground.reader import GroundingSnapshot, set_reference
 from exp.build.ground.review_test import _observed_project, _response
-from exp.build.ground.service import execute_ground, load_grounding, plan_ground
+from exp.build.ground.service import (
+    execute_ground,
+    load_ground_diagnostics,
+    load_grounding,
+    plan_ground,
+)
 from exp.build.ground.world.context import instructions
 from exp.build.ground.world.contracts_test import proposal
 from exp.common.project import ProjectStore
+from exp.common.project.records import ProjectRecordError, ProjectRecords
 from exp.runtime.models.gateway import GatewayCallError, GatewayOutcomeUnknown
 from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
 from exp.runtime.transport.scripted import ScriptedJsonTransport
@@ -192,25 +198,41 @@ def test_compiled_context_survives_transfer_and_rejects_detached_evidence(
     assert load_grounding(destination, saved).outcomes == output.outcomes
 
 
+@pytest.mark.parametrize("revision", [False, True])
 def test_compiler_rejects_invalid_outputs_without_publishing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision: bool
 ) -> None:
-    """Two bad replies stop the stage and preserve usage rather than quietly dropping context."""
+    """Charge failed passes once and retain diagnostics if no usable family remains."""
     store, ref = analyzed_project(tmp_path)
     options = GroundInput(gateway=settings())
     monkeypatch.setenv(KEY_ENV, "test")
-    http = ScriptedJsonTransport([response(malformed=True), response(malformed=True)])
-    with pytest.raises(ValueError, match="after repair"):
-        execute_ground(store, ref, options, plan_ground(store, ref, options), transport=http)
-    assert len(http.requests) == 2 and not store.artifacts.list_ids(
-        artifact_type="build-ground-result"
-    )
+    initial = [response()] if revision else []
+    http = ScriptedJsonTransport([*initial, response(malformed=True), response(malformed=True)])
+    plan = plan_ground(store, ref, options)
+    with pytest.raises(ValueError, match="No usable grounded environments"):
+        execute_ground(store, ref, options, plan, transport=http)
+    assert len(http.requests) == 2 + int(revision)
+    assert not store.artifacts.list_ids(artifact_type="build-ground-result")
+    report = load_ground_diagnostics(store, plan.output_id)
+    assert report.excluded == 1 and report.usable == 0
+    assert report.reviews == {plan.selection[0].family_ref.family_id: "compiler_failed"}
+    expected = pytest.approx(0.00055 * len(http.requests))
+    assert report.spent_usd == expected
+    assert report.family_spend_usd[plan.selection[0].family_ref.family_id] == expected
+    assert report.other_spend_usd == pytest.approx(0.0)
+    monkeypatch.delenv(KEY_ENV)
     resume = plan_ground(store, ref, options)
-    assert resume.accounted_usd > 0 and resume.blockers
-    with pytest.raises(ValueError, match="repair exhausted"):
+    assert resume.accounted_usd == expected
+    assert resume.selection[0].calls == resume.estimated_cost_usd == 0
+    with pytest.raises(ValueError, match="No usable grounded environments"):
         execute_ground(store, ref, options, resume, transport=http)
-    assert len(http.requests) == 2
-    assert not plan_ground(store, ref, options.model_copy(update={"seed": 42})).blockers
+    assert load_ground_diagnostics(store, plan.output_id) == report
+    assert len(http.requests) == 2 + int(revision)
+    assert plan_ground(store, ref, options.model_copy(update={"seed": 42})).selection[0].calls == 2
+    ledger = store.paths.runtime_directory / "build-ground" / plan.output_id
+    ledger.rename(tmp_path / "detached")
+    with pytest.raises(ValueError, match="Missing grounding spend ledger"):
+        plan_ground(store, ref, options)
 
 
 def test_transient_revision_refusal_does_not_redraft(
@@ -308,7 +330,7 @@ def test_truncated_compilation_gets_one_metered_repair(
         update={"seed": 89, "gateway": gateway.model_copy(update={"timeout_seconds": 60.0})}
     )
     retry = ScriptedJsonTransport([cutoff, cutoff, response()])
-    with pytest.raises(GatewayCallError, match="completion limit"):
+    with pytest.raises(ValueError, match="No usable grounded environments"):
         execute_ground(store, ref, other, plan_ground(store, ref, other), transport=retry)
     assert len(retry.requests) == 2
     assert all(0 < timeout <= 60 for timeout in retry.timeouts)
@@ -353,10 +375,13 @@ def test_paid_discard_repairs_once_without_replaying_sensitive_content(
     assert b"do-not-retain" not in receipt and json.loads(receipt)["billing"] == "settled"
     later = options.model_copy(update={"seed": 42})
     twice = ScriptedJsonTransport([blocked, blocked, response()])
-    with pytest.raises(GatewayCallError, match="discarded"):
+    with pytest.raises(ValueError, match="No usable grounded environments"):
         execute_ground(store, ref, later, plan_ground(store, ref, later), transport=twice)
     assert len(twice.requests) == 2
-    assert plan_ground(store, ref, later).blockers
+    failed = plan_ground(store, ref, later)
+    assert failed.selection[0].calls == 0
+    assert failed.accounted_usd == pytest.approx(0.0011)
+    assert load_ground_diagnostics(store, failed.output_id).spent_usd == pytest.approx(0.0011)
 
 
 def test_exhausted_reasoning_budget_does_not_double_spend(
@@ -386,10 +411,32 @@ def test_exhausted_reasoning_budget_does_not_double_spend(
     )
     transport = ScriptedJsonTransport([cutoff, response()])
     monkeypatch.setenv(KEY_ENV, "test")
-    with pytest.raises(GatewayCallError, match="Reasoning exhausted"):
+    with pytest.raises(ValueError, match="No usable grounded environments"):
         execute_ground(store, ref, options, plan, transport=transport)
     assert len(transport.requests) == 1
-    assert plan_ground(store, ref, options).accounted_usd == pytest.approx(0.65546)
+    resume = plan_ground(store, ref, options)
+    assert resume.accounted_usd == pytest.approx(0.65546)
+    assert resume.selection[0].calls == 0
+
+
+def test_invalid_paid_message_excludes_one_family_without_repeating_the_purchase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject a settled completion with no usable message and skip all its planned reviews."""
+    store, ref = _observed_project(tmp_path)
+    options = GroundInput(gateway=settings(), review_mode="advisory")
+    monkeypatch.setenv(KEY_ENV, "test")
+    malformed = response()
+    malformed.body["choices"] = []
+    plan = plan_ground(store, ref, options)
+    assert plan.selection[0].calls > plan.selection[0].compiler_calls
+    transport = ScriptedJsonTransport([malformed])
+    with pytest.raises(ValueError, match="No usable grounded environments"):
+        execute_ground(store, ref, options, plan, transport=transport)
+    assert len(transport.requests) == 1
+    resume = plan_ground(store, ref, options)
+    assert resume.selection[0].calls == 0
+    assert resume.accounted_usd == pytest.approx(0.00055)
 
 
 def test_refused_repair_resumes_without_buying_another_draft(
@@ -413,3 +460,54 @@ def test_refused_repair_resumes_without_buying_another_draft(
     assert resumed.requests[0].payload == http.requests[1].payload
     assert len(resumed.requests) == 2
     assert load_grounding(store, result).report.spent_usd == pytest.approx(0.00165)
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_compiler_progress_storage_failure_preserves_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal: bool
+) -> None:
+    """Storage faults before or after a paid repair leave the pass pending for reconciliation."""
+    store, ref = analyzed_project(tmp_path)
+    options = GroundInput(gateway=settings())
+    monkeypatch.setenv(KEY_ENV, "test")
+    plan = plan_ground(store, ref, options)
+    original = ProjectRecords.write
+
+    def refuse_progress(
+        self: ProjectRecords, record_id: str, payload: bytes, *, exclusive: bool = False
+    ) -> None:
+        """Fail only at the requested progress write."""
+        if (
+            self.namespace == "ground-compiler"
+            and b'"feedback"' in payload
+            and json.loads(payload)["exhausted"] == terminal
+        ):
+            raise ProjectRecordError("Could not save progress.")
+        original(self, record_id, payload, exclusive=exclusive)
+
+    monkeypatch.setattr(ProjectRecords, "write", refuse_progress)
+    http = ScriptedJsonTransport([response(malformed=True), response(malformed=True)])
+    with pytest.raises(ProjectRecordError, match="Could not save progress"):
+        execute_ground(store, ref, options, plan, transport=http)
+    assert len(http.requests) == 1 + int(terminal)
+    with pytest.raises(ValueError, match="Reconcile"):
+        plan_ground(store, ref, options)
+
+
+def test_compiler_spend_refusal_is_resumable_without_excluding_the_family(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local budget refusal leaves both passes available under a larger allowance."""
+    store, ref = analyzed_project(tmp_path)
+    options = GroundInput(gateway=settings(), max_usd=0.000001)
+    monkeypatch.setenv(KEY_ENV, "test")
+    transport = ScriptedJsonTransport([response(), response(revised=True)])
+    with pytest.raises(GatewayCallError, match="before dispatch"):
+        execute_ground(store, ref, options, plan_ground(store, ref, options), transport=transport)
+    assert not transport.requests
+    authorized = options.model_copy(update={"max_usd": 1.0})
+    plan = plan_ground(store, ref, authorized)
+    assert plan.accounted_usd == 0 and plan.selection[0].compiler_calls == 2
+    result = execute_ground(store, ref, authorized, plan, transport=transport)
+    assert len(transport.requests) == 2
+    assert load_grounding(store, result).report.usable == 1
