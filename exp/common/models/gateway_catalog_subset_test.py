@@ -36,6 +36,7 @@ _DIGEST = "a" * 64
 
 
 def _certification(name: str) -> GatewayEquivalenceCertification:
+    """A test equivalence certification named ``name``."""
     return GatewayEquivalenceCertification(
         certification_id=name,
         provenance="test exact-model evidence",
@@ -102,6 +103,7 @@ def _authored() -> ModelCatalog:
 
 
 def _pool_of(catalog: NormalizedGatewayCatalog, model_id: str) -> str:
+    """The id of the one pool serving ``model_id``."""
     return next(pool.pool_id for pool in catalog.pools if pool.exact_model_id == model_id)
 
 
