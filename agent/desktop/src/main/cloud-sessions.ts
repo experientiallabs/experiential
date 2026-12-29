@@ -20,6 +20,8 @@ export const cardVerificationUrl = (platform: string): string => `${platform.rep
 /** How often the list is read while nothing is changing, and while something is waking or working. */
 const IDLE_POLL_MS = 30_000;
 const BUSY_POLL_MS = 2_000;
+/** How long the list is read every few seconds after Keep on (the machine reports its state about once a minute). */
+export const KEEP_ON_SETTLE_MS = 90_000;
 
 export interface CloudSessionsOptions {
   /** The signed-in gateway; throws when signed out. */
@@ -57,13 +59,14 @@ const IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const textual = (type: string) => type.startsWith("text/") || /^application\/(json|xml|javascript|x-yaml|yaml|toml)/.test(type);
 
-/** Waking, starting or working (or just kept on, so about to start): worth reading again soon. */
+/** Waking, starting or working: worth reading again soon. */
 export function transitional(agent: CloudAgent): boolean {
-  return agent.activeRunId !== null || agent.container === "starting" || agent.container === "stopping" || agent.process === "starting"
-    || (agent.keepOn === true && agent.hostOnline && agent.desired === "running" && agent.container === "stopped" && !agent.outOfCredits && !agent.stoppedForCredits);
+  return agent.activeRunId !== null || agent.container === "starting" || agent.container === "stopping" || agent.process === "starting";
 }
 
 export class CloudSessions {
+  /** After a change whose effect the machine reports late (Keep on), the list is read every few seconds until then. */
+  private settleUntil = 0;
   /** Files saved in this session: the only paths `revealSaved` shows. */
   private readonly saved = new Set<string>();
   private cached?: { key: string; origin: string; client: CloudAgentsClient };
@@ -135,7 +138,7 @@ export class CloudSessions {
   private schedulePoll(delay?: number): void {
     if (this.disposed || this.capability?.value.enabled !== true) return;
     if (this.timer) clearTimeout(this.timer);
-    const wait = delay ?? (this.agents.some(transitional) || this.streams.size > 0 ? BUSY_POLL_MS : IDLE_POLL_MS);
+    const wait = delay ?? (this.agents.some(transitional) || this.streams.size > 0 || Date.now() < this.settleUntil ? BUSY_POLL_MS : IDLE_POLL_MS);
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.list().catch((error) => { this.options.log?.(`Cloud sessions: the list could not be read: ${failureOf(error).message}`); this.schedulePoll(IDLE_POLL_MS); });
@@ -207,7 +210,12 @@ export class CloudSessions {
         }
         return { agent, runId };
       }),
-      update: (agentId, patch) => result(async () => this.changed(await (await this.client()).update(text(agentId, "agent"), patch))),
+      update: (agentId, patch) => result(async () => {
+        const agent = await (await this.client()).update(text(agentId, "agent"), patch);
+        // The machine's own report follows a Keep on by up to a minute: read again promptly until it has.
+        if ((patch as { keepOn?: unknown } | null)?.keepOn === true) this.settleUntil = Date.now() + KEEP_ON_SETTLE_MS;
+        return this.changed(agent);
+      }),
       remove: (agentId) => result(async () => {
         const id = text(agentId, "agent");
         this.streams.get(id)?.controller.abort();

@@ -74,14 +74,19 @@ test("Crew cloud chat: a scheduled run shows in the open chat without switching 
   });
 });
 
-test("Crew cloud: Keep on shows the machine waking up at once, never asleep, then kept on", async () => {
-  await withCloud({ variant: "crew" }, async ({ page }) => {
+test("Crew cloud: Keep on shows at once from the answer, and the list is read again promptly", async () => {
+  await withCloud({ variant: "crew" }, async ({ page, cloud }) => {
     await cloudBot(page);
     const header = page.getByTestId("cloud-header");
     await expect(header).toContainText("Sleeping");
     await cloudMenuItem(page, NAME, /^Keep on/, panel(page));
-    await expect(header).toContainText("Waking up", { timeout: 2_000 });
-    await expect(header).toContainText("Kept on", { timeout: 15_000 });
+    // From the PATCH answer, well before the next list read (30 s when idle) or the machine's report.
+    await expect(header).toContainText("Kept on", { timeout: 5_000 });
+    // The machine reports Keep on late: the app reads the list every few seconds meanwhile, not at the 30-second idle poll.
+    const lists = () => cloud.calls("GET", "/api/cloud-agents").length;
+    const before = lists();
+    await expect.poll(lists, { timeout: 8_000 }).toBeGreaterThanOrEqual(before + 2);
+    await expect(header).not.toContainText("Sleeping");
   });
 });
 

@@ -12,16 +12,24 @@ export type CloudState = "sleeping" | "waking" | "running" | "keptOn" | "working
  * (container starting); kept on, working (process busy) or running while the container runs; else
  * sleeping (container stopped, stopping or not reported while the agent is on).
  */
-export function cloudState(agent: CloudAgent): CloudState {
+/** Agents Keep on was just turned on for here, and when: the machine's report of it lags up to a minute. */
+const keptOnAt = new Map<string, number>();
+/** How long Keep on shows before the machine reports it (the host's list is read every few seconds meanwhile). */
+export const KEEP_ON_SETTLE_MS = 90_000;
+/** Keep on answered for this agent: show it at once instead of the stale report. */
+export function noteKeptOn(agentId: string, at = Date.now()): void { keptOnAt.set(agentId, at); }
+
+export function cloudState(agent: CloudAgent, now = Date.now()): CloudState {
   if (agent.outOfCredits || agent.stoppedForCredits) return "noCredits";
   if (agent.desired === "stopped") return "off";
-  // Kept on while stopped on a reporting machine: the platform starts it now, so it is waking, not sleeping.
-  if (agent.container === "starting" || (agent.keepOn && agent.hostOnline && agent.container === "stopped")) return "waking";
+  if (agent.container === "starting") return "waking";
   if (agent.container === "running") {
     if (agent.keepOn) return "keptOn";
     if (agent.process === "busy") return "working";
     return "running";
   }
+  // Keep on was just turned on here: the answer said so, and the machine's own report follows.
+  if (agent.keepOn && now - (keptOnAt.get(agent.agentId) ?? -Infinity) < KEEP_ON_SETTLE_MS) return "keptOn";
   return "sleeping";
 }
 export const cloudStateWord = (state: CloudState): string => t(`cloud.state.${state}`);

@@ -69,9 +69,6 @@ describe("cloud sessions host", () => {
     const agent = { activeRunId: null, container: "stopped", process: null } as never;
     expect(transitional(agent)).toBe(false);
     expect(transitional({ ...(agent as object), container: "starting" } as never)).toBe(true);
-    // Just kept on: the platform starts it within a minute, so the state is read again soon (not at the idle poll).
-    expect(transitional({ ...(agent as object), keepOn: true, hostOnline: true, desired: "running" } as never)).toBe(true);
-    expect(transitional({ ...(agent as object), keepOn: true, hostOnline: false, desired: "running" } as never)).toBe(false);
     expect(failureOf(new Error("boom"))).toEqual({ code: "failed", status: 0, message: "boom" });
   });
 

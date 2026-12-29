@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CloudAgent, CloudTurn } from "../../../cloud-types.js";
 import type { Turn } from "../../../shared.js";
 import { formFor } from "../automations/schedule-form.js";
-import { cloudProblem, cloudState, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, steerDelivered, turnOf, workspacePath } from "./model.js";
+import { cloudProblem, cloudState, KEEP_ON_SETTLE_MS, noteKeptOn, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, steerDelivered, turnOf, workspacePath } from "./model.js";
 import { mergeEvents } from "./store.js";
 import { turnFileChanges } from "../chat/cards/turn-files.js";
 
@@ -19,8 +19,6 @@ describe("cloud sessions model", () => {
     ["out of credits (stopped for credits)", { stoppedForCredits: true, desired: "stopped" }, "noCredits"],
     ["turned off", { desired: "stopped", container: "running" }, "off"],
     ["waking", { container: "starting" }, "waking"],
-    ["waking (just kept on, the platform starts it)", { container: "stopped", keepOn: true, hostOnline: true }, "waking"],
-    ["sleeping (kept on, machine not reporting)", { container: "stopped", keepOn: true, hostOnline: false }, "sleeping"],
     ["kept on", { container: "running", keepOn: true, process: "busy" }, "keptOn"],
     ["working", { container: "running", process: "busy" }, "working"],
     ["running", { container: "running", process: "idle" }, "running"],
@@ -28,6 +26,15 @@ describe("cloud sessions model", () => {
     ["sleeping (not reported)", { container: null, keepOn: true }, "sleeping"],
   ] as const)("state: %s", (_row, change, state) => {
     expect(cloudState(agent(change as Partial<CloudAgent>))).toBe(state);
+  });
+
+  it("shows Keep on at once after this window turned it on, until the machine's report has had time to follow", () => {
+    const stopped = agent({ agentId: "kept", container: "stopped", keepOn: true } as Partial<CloudAgent>);
+    expect(cloudState(stopped)).toBe("sleeping");
+    noteKeptOn("kept", 1_000);
+    expect(cloudState(stopped, 1_000 + 5_000)).toBe("keptOn");
+    expect(cloudState({ ...stopped, keepOn: false }, 1_000 + 5_000)).toBe("sleeping");
+    expect(cloudState(stopped, 1_000 + KEEP_ON_SETTLE_MS + 1)).toBe("sleeping");
   });
 
   it("turns refusals into one line with a fix", () => {

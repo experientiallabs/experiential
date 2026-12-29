@@ -172,7 +172,8 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
     if (model.reasoningEfforts) result.reasoningEfforts = [...model.reasoningEfforts];
     const name = displayName(entry);
     if (target && target !== model.id) result.resolvesTo = { id: target, ...(name ? { name } : {}) };
-    else if (name && name !== model.id) result.name = name;
+    // A display name that only repeats the slug names nothing (a `:free` row keeps its own id then).
+    else if (name && name !== model.id && name !== entry?.model.slug) result.name = name;
     if (entry || freeAlias) result.discountPercent = discount;
     if (variableRate) result.priceIsUpperBound = true;
     if (band !== 4) {

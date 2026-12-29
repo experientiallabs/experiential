@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { CloudAgent, CloudCapabilities, CloudFailure, CloudModel, CloudResult, CloudRunEvent, CloudTurn } from "../../../cloud-types.js";
-import { steerDelivered } from "./model.js";
+import { noteKeptOn, steerDelivered } from "./model.js";
 
 /** A cloud call that failed, with the server's code. */
 export class CloudError extends Error {
@@ -222,6 +222,17 @@ export async function sendToSession(agentId: string, prompt: string): Promise<vo
   patchSession(agentId, (current) => current.turns.some((turn) => turn.run.runId === run.runId) ? current
     : { ...current, turns: [...current.turns, { run, events: [] }], stream: { runId: run.runId, state: "live" } });
   set({ agents: snapshot.agents.map((agent) => agent.agentId === agentId ? { ...agent, activeRunId: run.runId } : agent) });
+}
+
+/**
+ * Changes an agent (Keep on, Turn off, a rename) and keeps the answer. Keep on shows at once from the
+ * answer: the machine's own report of it can lag a minute.
+ */
+export async function changeAgent(agentId: string, patch: Parameters<typeof window.desktop.cloud.update>[1]): Promise<CloudAgent> {
+  const answer = await cloudCall(window.desktop.cloud.update(agentId, patch));
+  if (patch.keepOn === true && answer.keepOn) noteKeptOn(answer.agentId);
+  rememberAgent(answer);
+  return answer;
 }
 
 /** After a change the host answered with the agent itself. */

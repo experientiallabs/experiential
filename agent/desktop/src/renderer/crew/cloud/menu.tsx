@@ -5,7 +5,7 @@ import { ConfirmDialog, type MenuEntry } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 import { RenameDialog, ScheduleDialog, UsageDialog } from "./dialogs.js";
 import { openCloudFiles } from "./files.js";
-import { cloudCall, CloudError, cloudSnapshot, forgetAgent, rememberAgent } from "./store.js";
+import { changeAgent, cloudCall, CloudError, cloudSnapshot, forgetAgent } from "./store.js";
 import { priceLine } from "./parts.js";
 
 type Open = "schedule" | "usage" | "rename" | "delete" | null;
@@ -28,7 +28,7 @@ export function useCloudMenu(agent: CloudAgent | undefined, options: CloudMenuOp
   const [open, setOpen] = useState<Open>(null);
   if (!agent) return { entries: [], dialogs: null, open: () => {} };
   const change = (patch: Parameters<typeof window.desktop.cloud.update>[1]) =>
-    void cloudCall(window.desktop.cloud.update(agent.agentId, patch)).then(rememberAgent, (error: CloudError) => options.failed(error));
+    void changeAgent(agent.agentId, patch).catch((error: CloudError) => options.failed(error));
   const entries: MenuEntry[] = [
     { id: "keep-on", label: t("cloud.menu.keepOn"), checked: agent.keepOn, hint: priceLine(cloudSnapshot().capabilities?.pricePerMinuteCredits) ?? t("cloud.menu.keepOnHint"), run: () => change({ keepOn: !agent.keepOn }) },
     { id: "schedule", label: t(agent.schedule ? "cloud.menu.editSchedule" : "cloud.menu.schedule"), run: () => setOpen("schedule") },

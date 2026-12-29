@@ -14,7 +14,7 @@ import { CloudFiles, takeFilesRequest, useFilesRequest } from "../../cloud/files
 import { useCloudMenu, type CloudMenuOptions } from "../../cloud/menu.js";
 import { lastRunLine, scheduleSummary } from "../../cloud/model.js";
 import { CloudMark, idleLine, priceLine, ProblemLine, whenText } from "../../cloud/parts.js";
-import { cloudCall, CloudError, rememberAgent, useCloudStore } from "../../cloud/store.js";
+import { changeAgent, cloudCall, CloudError, useCloudStore } from "../../cloud/store.js";
 import { useT } from "../../locales/use-locale.js";
 
 export function CloudHeader({ bot, agent }: { bot: CrewBot; agent: CloudAgent | undefined }) {
@@ -53,7 +53,7 @@ export function CloudPanel({ bot, agent, menuOptions }: { bot: CrewBot; agent: C
   const usage = useUsageTotal(agent.agentId);
   const model = store.models?.find((entry) => entry.slug === agent.model)?.name ?? agent.model;
   const schedule = agent.schedule;
-  const keepOn = (on: boolean) => void cloudCall(window.desktop.cloud.update(agent.agentId, { keepOn: on })).then(rememberAgent, setProblem);
+  const keepOn = (on: boolean) => void changeAgent(agent.agentId, { keepOn: on }).catch(setProblem);
   const capabilities = store.capabilities;
   // Files wakes the machine, so its tab loads only once chosen; a tool's file path in the chat opens it there.
   const [tab, setTab] = useState<"overview" | "files">("overview");
