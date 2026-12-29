@@ -1,6 +1,8 @@
+import { parseMediaListing } from "../../src/media/catalog.js";
+import { recordedCatalog } from "../../src/testing/fake-catalog.js";
 import { describe, expect, it } from "vitest";
 import {
-  audioKind, audioModels, checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, hangUpPhrase, redactSecrets, speakable, spokenDecision,
+  audioKind, audioModels, speechVoices, checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, hangUpPhrase, redactSecrets, speakable, spokenDecision,
   utterances, VOICE_OPTIONS, WIDGET_HEIGHT_FIELD, WIDGET_MAX_HEIGHT, WIDGET_MIN_HEIGHT, widgetHeight,
 } from "./crew-media.js";
 
@@ -11,14 +13,32 @@ describe("Crew voice vocabulary", () => {
     expect(VOICE_OPTIONS.find((voice) => voice.id === "celeste")).toEqual({ id: "celeste", label: "Celeste", language: "es" });
   });
 
-  it("classifies audio models by name, Deepgram first, without taking Amazon's Nova chat models", () => {
-    expect(audioKind("aura-2")).toBe("speech");
+  it("classifies audio models by modality, else by the gateway's real names, never taking Amazon's Nova chat models", () => {
+    expect(audioKind("deepgram-aura-2")).toBe("speech");
+    expect(audioKind("deepgram-nova-3")).toBe("transcription");
     expect(audioKind("deepgram/nova-3")).toBe("transcription");
+    expect(audioKind("nova-2-lite-v1")).toBeNull();
     expect(audioKind("amazon.nova-2-lite-v1:0")).toBeNull();
     expect(audioKind("gpt-4o-mini-tts")).toBe("speech");
     expect(audioKind("whisper-1")).toBe("transcription");
-    expect(audioModels(["tts-1", "nova-2", "aura-2", "whisper-1", "nova-3", "experiential-large"]))
-      .toEqual({ speech: ["aura-2", "tts-1"], transcription: ["nova-3", "nova-2", "whisper-1"] });
+    // Declared modalities win over the name.
+    expect(audioKind({ id: "nova-2-lite-v1", input: ["text", "image"], output: ["text"] })).toBeNull();
+    expect(audioKind({ id: "custom-voice", input: ["text"], output: ["audio"] })).toBe("speech");
+    expect(audioKind({ id: "nova-2-multimodal-embeddings", input: ["text", "image", "audio", "video"], output: ["text"] })).toBeNull();
+  });
+
+  it("offers speech only on models whose voices it has, so a voice always matches its model's provider", () => {
+    expect(speechVoices("deepgram-aura-2")).toBe(VOICE_OPTIONS);
+    expect(speechVoices({ id: "deepgram-aura-2", vendor: "deepgram" })).toBe(VOICE_OPTIONS);
+    expect(speechVoices("eleven_flash_v2_5")).toEqual([]);
+    expect(speechVoices("tts-1")).toEqual([]);
+    expect(audioModels(["eleven_flash_v2_5", "tts-1", "nova-2-lite-v1", "deepgram-nova-2", "deepgram-aura-2", "whisper-1", "deepgram-nova-3", "experiential-large"]))
+      .toEqual({ speech: ["deepgram-aura-2"], transcription: ["deepgram-nova-3", "deepgram-nova-2", "whisper-1"] });
+  });
+
+  it("classifies the recorded production listing: Deepgram's Aura speaks, Nova-3 hears, the Nova chat model is neither", () => {
+    const listing = parseMediaListing(recordedCatalog().listing);
+    expect(audioModels(listing)).toEqual({ speech: ["deepgram-aura-2"], transcription: ["deepgram-nova-3", "deepgram-nova-2", "gpt-4o-mini-transcribe", "whisper-1"] });
   });
 
   it("checks settings from disk and the renderer, keeping defaults for anything unknown", () => {

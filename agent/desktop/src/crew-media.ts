@@ -64,7 +64,7 @@ export interface VoiceTestResult { speech: string; listening: string; said: stri
 
 /** App-wide voice and media settings (Settings > Voice, Settings > Images and video). */
 export interface MediaSettings {
-  /** Text-to-speech model; null picks the gateway's Deepgram Aura model, else the first speech model. */
+  /** Text-to-speech model; null picks the gateway's Deepgram Aura model (the voices are Aura's, so only Aura models are offered). */
   speechModel: string | null;
   /** Speech-to-text model; null picks Deepgram Nova-3, else the first transcription model. */
   transcriptionModel: string | null;
@@ -170,21 +170,58 @@ export function effectiveVoice(bot: BotVoice, app: MediaSettings) {
   };
 }
 
-/** Which audio surface a `GET /v1/models` id serves, by its name. Deepgram's Aura and Nova come first. */
-export function audioKind(id: string): "speech" | "transcription" | null {
-  const name = id.toLowerCase().split("/").at(-1)!.split(":")[0]!;
-  if (/^aura(-|$)/.test(name) || /(^|[-_.])tts([-_.]|$)/.test(name) || name.startsWith("eleven_")) return "speech";
-  if (/^nova-[23](-|$)/.test(name) || name.includes("whisper") || name.includes("transcribe")) return "transcription";
+/**
+ * A model the audio surfaces may use: its id, and when the listing publishes them, what it reads
+ * and writes (`GET /api/v1/models` `architecture`) and its vendor (the `deepgram/` of `deepgram/deepgram-aura-2`).
+ */
+export interface AudioCandidate { id: string; input?: readonly string[]; output?: readonly string[]; vendor?: string }
+
+const only = (values: readonly string[] | undefined, value: string) => values?.length === 1 && values[0] === value;
+const bareName = (id: string) => id.toLowerCase().split("/").at(-1)!.split(":")[0]!;
+
+/**
+ * Which audio surface a model serves: by its declared modalities (text in, audio out is speech;
+ * audio in, text out is transcription) when the listing publishes them, else by the gateway's
+ * real model names (`deepgram-aura-2`, `deepgram-nova-3`, `whisper-1`, `tts-1`). A chat model that
+ * merely shares a name (Amazon's `nova-2-lite-v1`) is never transcription.
+ */
+export function audioKind(model: AudioCandidate | string): "speech" | "transcription" | null {
+  const candidate = typeof model === "string" ? { id: model } : model;
+  if (candidate.input && candidate.output) {
+    if (only(candidate.input, "text") && only(candidate.output, "audio")) return "speech";
+    if (only(candidate.input, "audio") && only(candidate.output, "text")) return "transcription";
+    return null;
+  }
+  const name = bareName(candidate.id);
+  if (/^(deepgram-)?aura(-|$)/.test(name) || /(^|[-_.])tts([-_.]|$)/.test(name) || name.startsWith("eleven_")) return "speech";
+  if (/^deepgram-nova(-|$)/.test(name) || /^nova-[23](-(general|medical|meeting|phonecall|finance|voicemail|video|conversationalai|drivethru|automotive))?$/.test(name)
+    || /^(deepgram-)?flux(-|$)/.test(name) || name.includes("whisper") || name.includes("transcribe")) return "transcription";
   return null;
 }
 
-/** The speech and transcription models a key can call, Deepgram first. */
-export function audioModels(ids: readonly string[]): { speech: string[]; transcription: string[] } {
-  const deepgramFirst = (pattern: RegExp, preferred: string) => (a: string, b: string) =>
-    Number(b === preferred) - Number(a === preferred) || Number(pattern.test(b)) - Number(pattern.test(a)) || a.localeCompare(b);
+/**
+ * The voices a speech model speaks: Deepgram Aura's for Deepgram's Aura models, otherwise none we
+ * can name (so the model is not offered: a voice is never sent to a model of another provider).
+ */
+export function speechVoices(model: AudioCandidate | string): readonly VoiceOption[] {
+  const candidate = typeof model === "string" ? { id: model } : model;
+  const name = bareName(candidate.id);
+  const deepgram = candidate.vendor === undefined || candidate.vendor === "deepgram";
+  return deepgram && /^(deepgram-)?aura(-|$)/.test(name) ? VOICE_OPTIONS : [];
+}
+
+/** The speech and transcription models a key can call, Deepgram first (speech only where we have its voices). */
+export function audioModels(models: readonly (AudioCandidate | string)[]): { speech: string[]; transcription: string[] } {
+  const candidates = models.map((model) => typeof model === "string" ? { id: model } : model);
+  const deepgram = (candidate: AudioCandidate) => candidate.vendor === "deepgram" || bareName(candidate.id).startsWith("deepgram-");
+  // The preferred Deepgram model, then Deepgram's others, then the rest in the listing's order.
+  const order = (preferred: RegExp) => (a: AudioCandidate, b: AudioCandidate) =>
+    Number(preferred.test(bareName(b.id))) - Number(preferred.test(bareName(a.id))) || Number(deepgram(b)) - Number(deepgram(a));
   return {
-    speech: ids.filter((id) => audioKind(id) === "speech").sort(deepgramFirst(/^aura/, "aura-2")),
-    transcription: ids.filter((id) => audioKind(id) === "transcription").sort(deepgramFirst(/^nova-3/, "nova-3")),
+    speech: candidates.filter((candidate) => audioKind(candidate) === "speech" && speechVoices(candidate).length > 0)
+      .sort(order(/^(deepgram-)?aura-2$/)).map((candidate) => candidate.id),
+    transcription: candidates.filter((candidate) => audioKind(candidate) === "transcription")
+      .sort(order(/^(deepgram-)?nova-3$/)).map((candidate) => candidate.id),
   };
 }
 

@@ -19,6 +19,8 @@ export interface MediaModel {
   id: string;
   input: string[];
   output: string[];
+  /** The vendor the listing names the model under (`deepgram` for `deepgram/deepgram-aura-2`), when it names one. */
+  vendor?: string;
 }
 
 /** How long one listing is reused before the gateway is asked again. */
@@ -92,7 +94,9 @@ export function parseMediaListing(body: unknown): MediaModel[] {
     const id = typeof object?.canonical_slug === "string" && object.canonical_slug !== "" ? object.canonical_slug : object?.id;
     if (typeof id !== "string" || id === "" || seen.has(id)) continue;
     seen.add(id);
-    out.push({ id, input: strings(object?.architecture?.input_modalities), output: strings(object?.architecture?.output_modalities) });
+    const spelled = typeof object?.id === "string" ? object.id : "";
+    const vendor = spelled.includes("/") ? spelled.slice(0, spelled.indexOf("/")).toLowerCase() : undefined;
+    out.push({ id, input: strings(object?.architecture?.input_modalities), output: strings(object?.architecture?.output_modalities), ...vendor ? { vendor } : {} });
   }
   return out;
 }

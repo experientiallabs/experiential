@@ -1,3 +1,4 @@
+import { audioModels } from "../../crew-media.js";
 import { redactSecrets } from "./knowledge-io.js";
 import type { CrewGateway } from "./types.js";
 
@@ -12,8 +13,6 @@ export interface Transcription { model: string; lines: TranscriptLine[]; speaker
 /** A piece of one recording: standalone audio that starts `offsetMs` after the recording began. */
 export interface AudioPiece { bytes: Uint8Array; offsetMs: number; name: string; mimeType: string }
 
-/** Families that take `/audio/transcriptions`, best first; they only order what the listing has. */
-const PREFERRED: readonly RegExp[] = [/deepgram|nova|flux/i, /whisper|transcribe/i];
 const LISTING_TIMEOUT_MS = 15_000;
 const TRANSCRIBE_TIMEOUT_MS = 10 * 60_000;
 
@@ -22,11 +21,8 @@ export function chooseTranscriptionModel(listing: unknown): string | null {
   const data = (listing as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return null;
   const ids = data.map((entry) => (entry as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === "string" && id !== "");
-  for (const family of PREFERRED) {
-    const found = ids.find((id) => family.test(id));
-    if (found) return found;
-  }
-  return null;
+  // The one audio classifier (Deepgram's Nova-3 first; a chat model named like Nova is never picked).
+  return audioModels(ids).transcription[0] ?? null;
 }
 
 /** One line for any failure: no key, no body dump, no secrets. */

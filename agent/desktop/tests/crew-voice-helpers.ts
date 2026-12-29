@@ -2,20 +2,22 @@ import { _electron as electron, expect, type ElectronApplication, type Page } fr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
+import { AUDIO_ROWS, catalogRow, type CatalogModelFields } from "../../src/testing/fake-catalog.js";
 import type { FakeGateway, RecordedRequest } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 
 export const CHAT = ["experiential-large", "experiential-small"];
-/** What `GET /v1/models` lists: chat models plus the gateway's Deepgram audio models. */
-export const MODELS = [...CHAT, "aura-2", "nova-3", "gpt-image-2", "flux-pro"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
-/** The listing with modalities the bots' media tools choose from. */
-export const LISTING = { data: [
-  ...CHAT.map((id) => ({ id, architecture: { input_modalities: ["text"], output_modalities: ["text"] } })),
-  { id: "aura-2", architecture: { input_modalities: ["text"], output_modalities: ["audio"] } },
-  { id: "nova-3", architecture: { input_modalities: ["audio"], output_modalities: ["text"] } },
-  { id: "gpt-image-2", architecture: { input_modalities: ["text"], output_modalities: ["image"] } },
-  { id: "flux-pro", architecture: { input_modalities: ["text"], output_modalities: ["image"] } },
-] };
+/** The catalog behind the listings, in production's shape and ids: chat models, Deepgram's audio models, image models. */
+export const CATALOG: CatalogModelFields[] = [
+  ...CHAT.map((slug) => ({ slug })),
+  ...AUDIO_ROWS.filter((row) => row.slug.startsWith("deepgram-")),
+  { slug: "gpt-image-2", input_modalities: ["text"], output_modalities: ["image"], supported_params: {} },
+  { slug: "flux-pro", input_modalities: ["text"], output_modalities: ["image"], supported_params: {} },
+];
+/** What `GET /v1/models` lists: every catalog model by its slug. */
+export const MODELS = CATALOG.map(({ slug }) => ({ id: slug, object: "model", created: 0, owned_by: "exp" }));
+/** Rows for `gateway.setCatalog`, with any extra models. */
+export const catalogRows = (extra: CatalogModelFields[] = []) => [...CATALOG, ...extra].map((fields) => catalogRow(fields));
 
 /** 16-bit mono WAV: `tone` seconds of a 220 Hz tone, then `quiet` seconds of silence. */
 export function wav(tone: number, quiet: number, rate = 16_000): Buffer {
@@ -41,7 +43,7 @@ export function png(size: number, rgb: [number, number, number]): Buffer {
 export const SPEECH = wav(0.4, 0);
 export function serveMedia(gateway: FakeGateway, transcript: () => string) {
   gateway.setModels(MODELS);
-  gateway.setRead("/api/v1/models", LISTING);
+  gateway.setCatalog(catalogRows());
   gateway.onPost((request: RecordedRequest) => {
     if (request.path === "/v1/audio/speech") return { status: 200, raw: SPEECH, contentType: "audio/wav" };
     if (request.path === "/v1/audio/transcriptions") return { status: 200, body: { text: transcript() } };

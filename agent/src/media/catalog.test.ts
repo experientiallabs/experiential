@@ -28,7 +28,7 @@ export const LISTING = {
 describe("media catalog", () => {
   it("reads slugs and modalities from the OpenRouter-shaped listing", () => {
     const models = parseMediaListing(LISTING);
-    expect(models.find((model) => model.id === "deepgram-aura-2")).toEqual({ id: "deepgram-aura-2", input: ["text"], output: ["audio"] });
+    expect(models.find((model) => model.id === "deepgram-aura-2")).toEqual({ id: "deepgram-aura-2", input: ["text"], output: ["audio"], vendor: "deepgram" });
     expect(parseMediaListing({})).toEqual([]);
   });
 

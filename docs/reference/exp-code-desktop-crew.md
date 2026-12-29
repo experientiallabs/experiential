@@ -234,7 +234,11 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   shows system notifications when unattended runs finish or need you.
 - **Voice.** Voice runs on the gateway's Deepgram models: speech through `/v1/audio/speech` (the Aura
   model, 92 voices in seven languages) and listening through `/v1/audio/transcriptions` (Nova-3). The
-  models come from `GET /v1/models`; Settings > Voice can pick others the key lists. Every reply has a
+  models come from the gateway's callable listing with modalities (`GET /api/v1/models`: text in and
+  audio out is speech, audio in and text out is listening), Deepgram's `deepgram-aura-2` and
+  `deepgram-nova-3` first. Settings > Voice can pick other listening models the key lists; speech
+  offers only models whose voices the app has (Aura's), so a voice is never sent to another
+  provider's model. Dictation listens on Nova-3 when the key has it. Every reply has a
   speaker button (read, pause, resume, stop; Markdown is read as prose, code and tables are named, keys
   and tokens are masked). A bot's **Voice** tab picks its voice (searchable, with samples), reads its
   replies aloud while they stream (block by block), allows voice notes (the `send_voice_note` tool: a spoken note under the

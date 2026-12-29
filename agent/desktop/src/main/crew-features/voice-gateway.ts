@@ -24,9 +24,10 @@ export class VoiceGateway {
   }
 
   /**
-   * The models the key can call for each surface. Speech and transcription come from `GET
-   * /v1/models` by name (Deepgram's Aura and Nova first); images and clips from the listing with
-   * modalities, the same one the bots' media tools choose from, so a default chosen here is honored.
+   * The models the key can call for each surface, from the listing with modalities (the same one the
+   * bots' media tools choose from, so a default chosen here is honored): speech is text in, audio out
+   * (Deepgram's Aura first, and only models whose voices we offer); transcription is audio in, text
+   * out (Deepgram's Nova-3 first). Without that listing, `GET /v1/models` ids by their real names.
    */
   catalog(refresh = false): Promise<MediaCatalogView> {
     const now = Date.now();
@@ -41,12 +42,12 @@ export class VoiceGateway {
 
   private async read(config: GatewayConfig): Promise<MediaCatalogView> {
     const gateway = new MediaGateway(config, { fetch: this.fetchImpl });
-    const listed = await gateway.getJson<{ data?: { id?: unknown }[] }>("/models");
-    const ids = (listed.data ?? []).flatMap((entry) => typeof entry.id === "string" ? [entry.id] : []);
-    const audio = audioModels(ids);
-    const seeing = (await fetchGatewayModels(config, { fetch: this.fetchImpl }).catch(() => [])).filter((model) => model.vision === true).map((model) => model.id);
     let catalog = this.catalogs.get(config.apiKey);
     if (!catalog) { catalog = new MediaCatalog(config, { fetch: this.fetchImpl }); this.catalogs.clear(); this.catalogs.set(config.apiKey, catalog); }
+    const listing = await catalog.models().catch(() => null);
+    const audio = audioModels(listing ?? ((await gateway.getJson<{ data?: { id?: unknown }[] }>("/models")).data ?? [])
+      .flatMap((entry) => typeof entry.id === "string" ? [entry.id] : []));
+    const seeing = (await fetchGatewayModels(config, { fetch: this.fetchImpl }).catch(() => [])).filter((model) => model.vision === true).map((model) => model.id);
     try {
       const models = await catalog.models();
       const video = rankForKind(models, "video");

@@ -8,9 +8,12 @@ import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
 import { createVoiceFeature, VoiceHost } from "./voice.js";
 import { unusedContext } from "./context.fixture.js";
 import { textOf } from "./context.fixture.js";
+import { AUDIO_ROWS, catalogListing, catalogRow } from "../../../../src/testing/fake-catalog.js";
 
 vi.mock("electron", () => ({ BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] }, Notification: { isSupported: () => false }, clipboard: {}, ClipboardItem: class {}, dialog: {}, nativeImage: {} }));
 
+const CATALOG = [catalogRow({ slug: "experiential-large" }), ...AUDIO_ROWS.map((row) => catalogRow(row)), catalogRow({ slug: "tts-1", input_modalities: ["text"], output_modalities: ["audio"], supported_params: {} }),
+  catalogRow({ slug: "gpt-image-2", input_modalities: ["text"], output_modalities: ["image"], supported_params: {} })];
 const WAV = (() => { const out = Buffer.alloc(48); out.write("RIFF", 0); out.write("WAVE", 8); return new Uint8Array(out); })();
 const gateway: GatewayConfig = { kind: "hosted", baseUrl: "https://api.example/v1", apiKey: "xpl_test_key", headers: { "x-explabs-session-id": "s1", "x-explabs-tags": "crew" } } as GatewayConfig;
 
@@ -26,8 +29,9 @@ const fetchImpl = (async (url: string, init: RequestInit) => {
   const body = init.body instanceof FormData ? Object.fromEntries([...init.body.entries()].map(([key, value]) => [key, typeof value === "string" ? value : `file:${(value as File).type}`]))
     : init.body ? JSON.parse(String(init.body)) : undefined;
   requests.push({ url, method: init.method ?? "GET", body, headers: init.headers as Record<string, string> });
-  if (url.endsWith("/v1/models")) return Response.json({ data: [...["experiential-large", "aura-2", "nova-3", "tts-1"].map((id) => ({ id })), { id: "seeing-1", supports_image_input: true }] });
-  if (url.endsWith("/api/v1/models")) return Response.json({ data: [{ id: "gpt-image-2", architecture: { input_modalities: ["text"], output_modalities: ["image"] } }] });
+  // Production's listings: /v1/models by slug, /api/v1/models with modalities (fake-catalog.ts), Deepgram's real ids.
+  if (url.endsWith("/api/v1/models")) return Response.json(catalogListing(CATALOG));
+  if (url.endsWith("/v1/models")) return Response.json({ data: [...CATALOG.map(({ model }) => ({ id: model.slug })), { id: "seeing-1", supports_image_input: true }] });
   if (url.endsWith("/audio/speech")) return new Response(WAV, { headers: { "content-type": "audio/wav" } });
   if (url.endsWith("/audio/transcriptions")) return Response.json({ text: " hello there " });
   return new Response("not found", { status: 404 });
@@ -67,7 +71,7 @@ it("speaks through /v1/audio/speech in the bot's voice with the session key, sec
   const answer = await feature.handlers!.speak!(ctx, { text: "Your key is xpl_secretsecret123.", botId: roster.bots[0]!.id }) as { mimeType: string };
   expect(answer.mimeType).toBe("audio/wav");
   const speech = requests.find((entry) => entry.url.endsWith("/audio/speech"))!;
-  expect(speech.body).toEqual({ model: "aura-2", input: "Your key is a hidden key.", voice: "luna", response_format: "mp3" });
+  expect(speech.body).toEqual({ model: "deepgram-aura-2", input: "Your key is a hidden key.", voice: "luna", response_format: "mp3" });
   expect(speech.headers.authorization).toBe("Bearer xpl_test_key");
   expect(speech.headers["x-explabs-tags"]).toBeUndefined();
   await expect(feature.handlers!.speak!(ctx, { text: "   " })).rejects.toThrow(/missing/);
@@ -78,7 +82,7 @@ it("transcribes a recording on Deepgram Nova-3 in the chosen language", async ()
   const ctx = context();
   await feature.handlers!.saveSettings!(ctx, { language: "de" });
   expect(await feature.handlers!.transcribe!(ctx, WAV, "audio/wav")).toEqual({ text: "hello there" });
-  expect(requests.find((entry) => entry.url.endsWith("/audio/transcriptions"))!.body).toEqual({ model: "nova-3", file: "file:audio/wav", response_format: "json", language: "de" });
+  expect(requests.find((entry) => entry.url.endsWith("/audio/transcriptions"))!.body).toEqual({ model: "deepgram-nova-3", file: "file:audio/wav", response_format: "json", language: "de" });
   await expect(feature.handlers!.transcribe!(ctx, WAV, "text/html")).rejects.toThrow(/WAV/);
 });
 
@@ -104,7 +108,7 @@ it("gives the runner the bot's media defaults and states the every-reply note in
   await feature.handlers!.saveSettings!(ctx, { everyReplyNote: true, imagesPerReply: 2 });
   const nova = roster.bots[0]!;
   nova.extensions.voice = { voice: "zeus", imageModel: "flux-pro" };
-  expect(await feature.media!(planFor(nova), ctx)).toEqual({ image: "flux-pro", speech: "aura-2", transcription: "nova-3", voice: "zeus", videoBudgetUsd: 20, imagesPerReply: 2, clipsPerReply: 12, speak: true });
+  expect(await feature.media!(planFor(nova), ctx)).toEqual({ image: "flux-pro", speech: "deepgram-aura-2", transcription: "deepgram-nova-3", voice: "zeus", videoBudgetUsd: 20, imagesPerReply: 2, clipsPerReply: 12, speak: true });
   expect(await feature.media!({ ...planFor(nova), origin: "feature" }, ctx)).toMatchObject({ automated: true });
   const text = feature.instructions!(planFor(nova), ctx)!;
   expect(text).toContain("at most 2 images");

@@ -6,7 +6,7 @@ import { startFakeGateway, type FakeTurn, type PostAnswer, type RecordedRequest 
 type FakeTurnList = FakeTurn[];
 import { composerAction } from "./crew-chat-helpers.js";
 import { openBotSettings } from "./crew-profile-tabs.js";
-import { allowIfAsked, bodies, feedMicrophone, launchCrew, LISTING, MODELS, png, serveMedia, SPEECH, wav } from "./crew-voice-helpers.js";
+import { allowIfAsked, bodies, feedMicrophone, launchCrew, catalogRows, MODELS, png, serveMedia, SPEECH, wav } from "./crew-voice-helpers.js";
 
 test("Crew voice and media: image card and viewer on the bot's model, read aloud in its voice, a generated avatar", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-voice-"));
@@ -93,7 +93,7 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
     await page.getByRole("menuitem", { name: "Read this aloud" }).click();
     await expect.poll(() => bodies(gateway, "/v1/audio/speech").length, { timeout: 15_000 }).toBeGreaterThan(0);
     const speech = bodies(gateway, "/v1/audio/speech")[0]!;
-    expect(speech).toMatchObject({ model: "aura-2", voice: "luna", response_format: "mp3" });
+    expect(speech).toMatchObject({ model: "deepgram-aura-2", voice: "luna", response_format: "mp3" });
     expect(String(speech.input)).toBe("Here is the lighthouse. It sits on a cliff at dawn.");
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLAudioElement>("audio[data-crew-speaker]")?.src ?? "")).toMatch(/^blob:/);
     for (const request of gateway.requests.filter((entry) => entry.path.startsWith("/v1/audio") || entry.path.startsWith("/v1/images"))) {
@@ -136,7 +136,7 @@ test("Crew voice: dictation fills the message box, and a take-turns call sends t
     await expect(page.getByRole("button", { name: "Stop dictation" })).toHaveCount(0, { timeout: 15_000 });
     await expect(input).toHaveValue("Summarize the release notes", { timeout: 15_000 });
     const upload = gateway.requests.find((entry) => entry.path === "/v1/audio/transcriptions")!;
-    expect(String(upload.body)).toContain('name="model"\r\n\r\nnova-3');
+    expect(String(upload.body)).toContain('name="model"\r\n\r\ndeepgram-nova-3');
     expect(String(upload.body)).toContain("audio/wav");
     await input.fill("");
     // The "+" menu's Start dictation and the stop button do the same.
@@ -229,7 +229,7 @@ test("Crew voice: a voice note card, and an approval answered aloud on a call", 
     await expect(note.getByRole("button", { name: "Play voice note" })).toBeEnabled();
     await note.getByText("Transcript").click();
     await expect(note).toContainText("The build is green and the docs are updated.");
-    expect(bodies(gateway, "/v1/audio/speech").at(-1)).toMatchObject({ model: "aura-2", voice: "thalia", input: "The build is green and the docs are updated." });
+    expect(bodies(gateway, "/v1/audio/speech").at(-1)).toMatchObject({ model: "deepgram-aura-2", voice: "thalia", input: "The build is green and the docs are updated." });
     expect(JSON.stringify(gateway.completions().at(-2)!.tools)).toContain("send_voice_note");
     await page.screenshot({ path: testInfo.outputPath("voice-note-light.png") });
     await expect(page.getByText("Done, I sent you a note.")).toBeVisible({ timeout: 30_000 });
@@ -263,7 +263,7 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
   const gateway = await startFakeGateway([], MODELS);
   serveMedia(gateway, () => "Testing one two three");
   gateway.setModels([...MODELS, { id: "veo-3", object: "model", created: 0, owned_by: "exp" }]);
-  gateway.setRead("/api/v1/models", { data: [...LISTING.data, { id: "veo-3", architecture: { input_modalities: ["text"], output_modalities: ["video"] } }] });
+  gateway.setCatalog(catalogRows([{ slug: "veo-3", input_modalities: ["text"], output_modalities: ["video"], supported_params: {} }]));
   gateway.setRead("/api/models/veo-3/providers", { model_id: "m", slug: "veo-3", providers: [{ unit_prices: { kind: "video_second", rates: { "": 50_000_000 } } }] });
   const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(64)]);
   const job = { id: "video_0123abcd", object: "video", status: "completed", progress: 100, error: null };

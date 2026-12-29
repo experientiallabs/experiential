@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeGateway, type FakeGateway, type FakeTurn } from "../../src/testing/fake-gateway.js";
 import { openBotSettings } from "./crew-profile-tabs.js";
-import { allowIfAsked, bodies, launchCrew, LISTING, MODELS, openAppSettings, png, serveMedia, wav } from "./crew-voice-helpers.js";
+import { allowIfAsked, bodies, launchCrew, catalogRows, MODELS, openAppSettings, png, serveMedia, wav } from "./crew-voice-helpers.js";
 
 async function withMedia(body: (page: Page, gateway: FakeGateway, app: ElectronApplication) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-media-"));
@@ -64,7 +64,7 @@ test("Crew media: Edit image puts the picture on the next message, and a reply m
 test("Crew voice: the default voice says who uses it, the video models show their price a second, and voice notes off leaves out speak", async () => {
   await withMedia(async (page, gateway, app) => {
     gateway.setModels([...MODELS, { id: "veo-3", object: "model", created: 0, owned_by: "exp" }]);
-    gateway.setRead("/api/v1/models", { data: [...LISTING.data, { id: "veo-3", architecture: { input_modalities: ["text"], output_modalities: ["video"] } }] });
+    gateway.setCatalog(catalogRows([{ slug: "veo-3", input_modalities: ["text"], output_modalities: ["video"], supported_params: {} }]));
     gateway.setRead("/api/models/veo-3/providers", { model_id: "m", slug: "veo-3", providers: [{ unit_prices: { kind: "video_second", rates: { "": 50_000_000 } } }] });
     let dialog = await openAppSettings(app, page, "Voice and media");
     await expect(dialog.getByText("Every bot uses it.")).toBeVisible();

@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { AUDIO_ROWS, catalogRow } from "../../src/testing/fake-catalog.js";
 import { startFakeGateway, type FakeGateway, type RecordedRequest } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { launchCrew, MODELS, openWorkspaceEntry, starterCrew } from "./crew-helpers.js";
@@ -189,12 +190,9 @@ test("Crew keys: Mod+Shift+M mutes a call and Mod+Shift+H hangs up", async () =>
   const root = await mkdtemp(join(tmpdir(), "exp-crew-call-keys-"));
   const audio = join(root, "quiet.wav");
   await writeFile(audio, wav(2));
-  const gateway = await startFakeGateway([], [...MODELS, ...["aura-2", "nova-3"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }))]);
-  gateway.setRead("/api/v1/models", { data: [
-    { id: "experiential-large", architecture: { input_modalities: ["text"], output_modalities: ["text"] } },
-    { id: "aura-2", architecture: { input_modalities: ["text"], output_modalities: ["audio"] } },
-    { id: "nova-3", architecture: { input_modalities: ["audio"], output_modalities: ["text"] } },
-  ] });
+  const deepgram = AUDIO_ROWS.filter((row) => row.slug.startsWith("deepgram-"));
+  const gateway = await startFakeGateway([], [...MODELS, ...deepgram.map(({ slug }) => ({ id: slug, object: "model", created: 0, owned_by: "exp" }))]);
+  gateway.setCatalog([catalogRow({ slug: "experiential-large" }), ...deepgram.map((row) => catalogRow(row))]);
   gateway.onPost((request: RecordedRequest) => request.path === "/v1/audio/transcriptions" ? { status: 200, body: { text: "" } } : request.path === "/v1/audio/speech" ? { status: 200, raw: wav(0.2), contentType: "audio/wav" } : { status: 200, body: {} });
   let app: ElectronApplication | undefined;
   try {

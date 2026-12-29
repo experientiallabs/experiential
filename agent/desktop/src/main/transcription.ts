@@ -1,14 +1,14 @@
 import type { GatewayConfig } from "../../../src/gateway/config.js";
+import { audioModels } from "../crew-media.js";
 
-/** Model ids the gateway lists for speech to text (Deepgram's and Whisper-style names). */
-const TRANSCRIPTION_MODEL = /deepgram|nova-[23]|whisper|transcri|speech-to-text|flux/i;
 
 /** The gateway's speech-to-text model, read from its own model list. */
 export async function transcriptionModel(gateway: GatewayConfig, fetcher: typeof fetch = fetch): Promise<string> {
   const response = await fetcher(`${gateway.baseUrl}/models`, { headers: { authorization: `Bearer ${gateway.apiKey}` }, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error(`The gateway's model list answered ${response.status}.`);
   const listed = ((await response.json()) as { data?: { id?: unknown }[] }).data ?? [];
-  const model = listed.map((entry) => entry.id).find((id): id is string => typeof id === "string" && TRANSCRIPTION_MODEL.test(id));
+  // The one audio classifier (Deepgram's Nova-3 first; a chat model named like Nova is never picked).
+  const model = audioModels(listed.flatMap((entry) => typeof entry.id === "string" ? [entry.id] : [])).transcription[0];
   if (!model) throw new Error("This account has no speech-to-text model.");
   return model;
 }
