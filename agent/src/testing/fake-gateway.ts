@@ -143,7 +143,8 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
   const catalogRows = () => catalog?.rows ?? models.flatMap((entry) => {
     const id = (entry as { id?: unknown }).id;
     if (typeof id !== "string") return [];
-    if (!derived.has(id)) derived.set(id, catalogRow({ slug: id }));
+    // A listed model without its own row is a typical chat model: reads text and pictures, calls tools.
+    if (!derived.has(id)) derived.set(id, catalogRow({ slug: id, input_modalities: ["text", "image"] }));
     return [derived.get(id)!];
   });
   let served = 0;
