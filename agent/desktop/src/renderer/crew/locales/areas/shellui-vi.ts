@@ -245,6 +245,7 @@ export const shelluiVi: ShelluiPack = {
   "shellui.overview.canUseApps.other": "Có thể dùng {count} ứng dụng đã kết nối: {apps}",
   "shellui.overview.canUseBrowser": "Có thể dùng trình duyệt của bạn",
   "shellui.overview.noApps": "Chưa có ứng dụng nào được kết nối.",
+  "shellui.overview.appsNotGiven": "Chưa dùng được các ứng dụng đã kết nối của bạn ({apps}).",
   "shellui.overview.asksTool": "Hỏi trước khi dùng một công cụ lần đầu trong mỗi cuộc trò chuyện.",
   "shellui.overview.asksEdits": "Hỏi trước khi chạy lệnh hoặc dùng ứng dụng lần đầu trong mỗi cuộc trò chuyện.",
   "shellui.overview.cantStart": "Không thể tự bắt đầu làm việc.",

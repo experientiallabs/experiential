@@ -251,6 +251,7 @@ export const shelluiRu: ShelluiPack = {
   "shellui.overview.canUseApps.many": "Может использовать {count} подключённых приложений: {apps}",
   "shellui.overview.canUseBrowser": "Может использовать ваш браузер",
   "shellui.overview.noApps": "Нет подключённых приложений.",
+  "shellui.overview.appsNotGiven": "Пока не может использовать подключённые приложения ({apps}).",
   "shellui.overview.asksTool": "Спрашивает перед первым использованием инструмента в каждом разговоре.",
   "shellui.overview.asksEdits": "Спрашивает перед первой командой или первым использованием приложения в каждом разговоре.",
   "shellui.overview.cantStart": "Не может начинать работу сам.",

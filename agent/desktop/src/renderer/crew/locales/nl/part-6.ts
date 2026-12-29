@@ -625,6 +625,7 @@ export const nlPart6: Record<string, string> = {
   "shellui.overview.canUseApps.other": "Kan {count} verbonden apps gebruiken: {apps}",
   "shellui.overview.canUseBrowser": "Kan je browser gebruiken",
   "shellui.overview.noApps": "Heeft geen verbonden apps.",
+  "shellui.overview.appsNotGiven": "Kan je verbonden apps nog niet gebruiken ({apps}).",
   "shellui.overview.asksTool": "Vraagt het voordat een tool voor het eerst in een gesprek wordt gebruikt.",
   "shellui.overview.asksEdits": "Vraagt het voordat een opdracht wordt uitgevoerd of een app voor het eerst in een gesprek wordt gebruikt.",
   "shellui.overview.cantStart": "Kan niet zelf aan het werk gaan.",

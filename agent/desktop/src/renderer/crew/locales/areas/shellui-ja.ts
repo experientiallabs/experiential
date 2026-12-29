@@ -245,6 +245,7 @@ export const shelluiJa: ShelluiPack = {
   "shellui.overview.canUseApps.other": "接続済みの {count} 個のアプリを使えます: {apps}",
   "shellui.overview.canUseBrowser": "あなたのブラウザを使えます",
   "shellui.overview.noApps": "接続済みのアプリはありません。",
+  "shellui.overview.appsNotGiven": "接続済みのアプリはまだ使えません（{apps}）。",
   "shellui.overview.asksTool": "会話ごとに、ツールを初めて使う前に確認します。",
   "shellui.overview.asksEdits": "会話ごとに、コマンドの実行やアプリの使用を初めて行う前に確認します。",
   "shellui.overview.cantStart": "自分から作業を始めることはできません。",

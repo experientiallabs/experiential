@@ -245,6 +245,7 @@ export const shelluiKo: ShelluiPack = {
   "shellui.overview.canUseApps.other": "연결된 앱 {count}개를 사용할 수 있습니다: {apps}",
   "shellui.overview.canUseBrowser": "내 브라우저를 사용할 수 있습니다",
   "shellui.overview.noApps": "연결된 앱이 없습니다.",
+  "shellui.overview.appsNotGiven": "연결된 앱을 아직 사용할 수 없습니다({apps}).",
   "shellui.overview.asksTool": "대화마다 도구를 처음 사용하기 전에 물어봅니다.",
   "shellui.overview.asksEdits": "대화마다 명령을 실행하거나 앱을 처음 사용하기 전에 물어봅니다.",
   "shellui.overview.cantStart": "스스로 작업을 시작할 수 없습니다.",

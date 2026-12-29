@@ -6,7 +6,7 @@
  * early access (`capabilities.enabled`).
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Cloud } from "lucide-react";
+import { Cloud, CloudOff } from "lucide-react";
 import { CLOUD_FEATURE_ID, type CloudAgent, type CloudBotLink } from "../../../../cloud-types.js";
 import { crewColors, type CrewBot } from "../../../../shared.js";
 import { CloudChat } from "../../cloud/CloudChat.js";
@@ -102,7 +102,10 @@ function CrewCloudChat({ view, agentId }: { view: CrewView; agentId: string }) {
   if (store.listed && !store.agents.some((agent) => agent.agentId === agentId)) return <div className="cloud-chat" data-testid="cloud-gone">
     <div className="m-auto flex max-w-[420px] flex-col items-center gap-3 text-center">
       <p className="text-body text-muted">{t("cloud.problem.gone")}</p>
-      <Button onClick={() => void api.link(bot.id, null).then(() => view.refresh()).catch((error: Error) => view.report(error.message))}>{t("cloud.crew.makeLocal")}</Button>
+      <div className="flex gap-2">
+        <Button onClick={() => void api.link(bot.id, null).then(() => view.refresh()).catch((error: Error) => view.report(error.message))}>{t("cloud.crew.makeLocal")}</Button>
+        <Button variant="ghost" onClick={() => void window.desktop.crew.removeBot(bot.id).then(() => view.refresh()).catch((error: Error) => view.report(error.message))}>{t("cloud.crew.removeBot")}</Button>
+      </div>
     </div>
   </div>;
   // The header and the panel carry the state, schedule and menu: no bar of its own here.
@@ -163,6 +166,8 @@ rowMarks.register({ id: "cloud", useMark: (chat) => {
   const link = cloudLinkOf(view.roster.bots.find((bot) => bot.id === chat.id));
   if (!link) return null;
   const agent = store.agents.find((entry) => entry.agentId === link.agentId);
+  // Deleted elsewhere (another device, the classic app): the row says so until the bot is made local or removed.
+  if (!agent && store.listed) return { label: t("cloud.mark.gone"), node: <span className="cloud-mark" data-cloud-state="gone"><CloudOff size={12} aria-hidden="true" /></span> };
   const state = agent ? cloudState(agent) : null;
   const label = state ? t("cloud.mark.label", { state: cloudStateWord(state) }) : t("cloud.sidebar.heading");
   return { label, node: <span className="cloud-mark" data-cloud-state={state ?? undefined}>

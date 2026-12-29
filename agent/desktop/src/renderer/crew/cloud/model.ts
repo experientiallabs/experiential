@@ -15,7 +15,8 @@ export type CloudState = "sleeping" | "waking" | "running" | "keptOn" | "working
 export function cloudState(agent: CloudAgent): CloudState {
   if (agent.outOfCredits || agent.stoppedForCredits) return "noCredits";
   if (agent.desired === "stopped") return "off";
-  if (agent.container === "starting") return "waking";
+  // Kept on while stopped on a reporting machine: the platform starts it now, so it is waking, not sleeping.
+  if (agent.container === "starting" || (agent.keepOn && agent.hostOnline && agent.container === "stopped")) return "waking";
   if (agent.container === "running") {
     if (agent.keepOn) return "keptOn";
     if (agent.process === "busy") return "working";

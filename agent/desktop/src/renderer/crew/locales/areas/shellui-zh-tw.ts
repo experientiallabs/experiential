@@ -245,6 +245,7 @@ export const shelluiZhTw: ShelluiPack = {
   "shellui.overview.canUseApps.other": "可以使用 {count} 個已連接的 App：{apps}",
   "shellui.overview.canUseBrowser": "可以使用你的瀏覽器",
   "shellui.overview.noApps": "沒有已連接的 App。",
+  "shellui.overview.appsNotGiven": "還不能使用你已連接的應用程式（{apps}）。",
   "shellui.overview.asksTool": "在每段對話中第一次使用某個工具前會先詢問。",
   "shellui.overview.asksEdits": "在每段對話中第一次執行指令或使用 App 前會先詢問。",
   "shellui.overview.cantStart": "無法自行開始工作。",

@@ -243,6 +243,7 @@ export const shelluiEn = {
   "shellui.overview.canUseApps.other": "Can use {count} connected apps: {apps}",
   "shellui.overview.canUseBrowser": "Can use your browser",
   "shellui.overview.noApps": "Has no connected apps.",
+  "shellui.overview.appsNotGiven": "Can't use your connected apps yet ({apps}).",
   "shellui.overview.asksTool": "Asks before using a tool for the first time in each conversation.",
   "shellui.overview.asksEdits": "Asks before running a command or using an app for the first time in each conversation.",
   "shellui.overview.cantStart": "Can't start work on its own.",

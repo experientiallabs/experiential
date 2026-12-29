@@ -245,6 +245,7 @@ export const shelluiFa: ShelluiPack = {
   "shellui.overview.canUseApps.other": "می‌تواند از {count} برنامه متصل استفاده کند: {apps}",
   "shellui.overview.canUseBrowser": "می‌تواند از مرورگر شما استفاده کند",
   "shellui.overview.noApps": "هیچ برنامه متصلی ندارد.",
+  "shellui.overview.appsNotGiven": "هنوز نمی‌تواند از برنامه‌های متصل شما استفاده کند ({apps}).",
   "shellui.overview.asksTool": "پیش از اولین استفاده از هر ابزار در هر گفتگو می‌پرسد.",
   "shellui.overview.asksEdits": "پیش از اولین اجرای فرمان یا استفاده از برنامه در هر گفتگو می‌پرسد.",
   "shellui.overview.cantStart": "نمی‌تواند خودش کاری را شروع کند.",

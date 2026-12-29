@@ -251,6 +251,7 @@ export const shelluiPl: ShelluiPack = {
   "shellui.overview.canUseApps.many": "Może używać połączonych aplikacji ({count}): {apps}",
   "shellui.overview.canUseBrowser": "Może używać Twojej przeglądarki",
   "shellui.overview.noApps": "Nie ma połączonych aplikacji.",
+  "shellui.overview.appsNotGiven": "Nie może jeszcze używać połączonych aplikacji ({apps}).",
   "shellui.overview.asksTool": "Pyta, zanim po raz pierwszy w danej rozmowie użyje narzędzia.",
   "shellui.overview.asksEdits": "Pyta, zanim po raz pierwszy w danej rozmowie uruchomi polecenie lub użyje aplikacji.",
   "shellui.overview.cantStart": "Nie zaczyna pracy samodzielnie.",

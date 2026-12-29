@@ -7,6 +7,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Check, Download, File, Folder } from "lucide-react";
 import type { CloudFileEntry, CloudFileList, CloudFilePreview } from "../../../cloud-types.js";
 import { IconButton } from "../../ui/index.js";
+import { formatSize } from "../features/files/format.js";
 import { currentLocale, useT } from "../locales/use-locale.js";
 import { ProblemLine } from "./parts.js";
 import { cloudCall, CloudError, rememberAgent } from "./store.js";
@@ -33,10 +34,8 @@ export function useFilesRequest(): FilesRequest | null {
 
 const parentOf = (path: string) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 const nameOf = (path: string) => path.split("/").pop() || path;
-function sizeText(bytes: number): string {
-  const format = (value: number, unit: "byte" | "kilobyte" | "megabyte") => new Intl.NumberFormat(currentLocale(), { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 }).format(value);
-  return bytes < 1024 ? format(bytes, "byte") : bytes < 1024 * 1024 ? format(bytes / 1024, "kilobyte") : format(bytes / 1024 / 1024, "megabyte");
-}
+/** "34 B", "1.2 KB": the same words as every other file size in the app. */
+const sizeText = formatSize;
 const when = (ms: number) => new Intl.DateTimeFormat(currentLocale(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
 
 export function CloudFiles({ agentId, initialPath = null }: { agentId: string; initialPath?: string | null }) {
@@ -47,6 +46,12 @@ export function CloudFiles({ agentId, initialPath = null }: { agentId: string; i
   const [file, setFile] = useState<string | null>(initialPath);
   const [preview, setPreview] = useState<CloudFilePreview | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  // Where the last download went: one quiet line under the files, with a way to it.
+  const [savedTo, setSavedTo] = useState<string | null>(null);
+  const savedLine = savedTo && <p className="cloud-files-saved" role="status">
+    <span className="min-w-0 truncate" title={savedTo}>{t("knowledge.files.savedTo", { path: savedTo })}</span>
+    <button type="button" className="cloud-crumb" onClick={() => void window.desktop.cloud.revealSaved(savedTo)}>{t("crew.preview.showInFolder")}</button>
+  </p>;
   const [attempt, setAttempt] = useState(0);
   useEffect(() => { setDir(initialPath ? parentOf(initialPath) : ""); setFile(initialPath); }, [initialPath]);
   useEffect(() => {
@@ -69,7 +74,10 @@ export function CloudFiles({ agentId, initialPath = null }: { agentId: string; i
   }, [agentId, file, attempt]);
   async function download(path: string) {
     setProblem(null);
-    try { const target = await cloudCall(window.desktop.cloud.saveFile(agentId, path)); if (target) setSaved(path); }
+    try {
+      const target = await cloudCall(window.desktop.cloud.saveFile(agentId, path));
+      if (target) { setSaved(path); setSavedTo(target); }
+    }
     catch (error) { setProblem(error as CloudError); }
   }
   const crumbs = dir ? dir.split("/") : [];
@@ -88,6 +96,7 @@ export function CloudFiles({ agentId, initialPath = null }: { agentId: string; i
         : preview.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-5">{preview.text}</pre>
         : <p className="text-xs text-muted" title={preview.contentType}>{sizeText(preview.size)}</p>}
     </div>
+    {savedLine}
   </div>;
   return <div className="cloud-files" data-testid="cloud-files">
     <nav className="cloud-files-bar" aria-label={t("cloud.files.where")}>
@@ -113,5 +122,6 @@ export function CloudFiles({ agentId, initialPath = null }: { agentId: string; i
           </li>)}
         </ul>}
     </div>
+    {savedLine}
   </div>;
 }

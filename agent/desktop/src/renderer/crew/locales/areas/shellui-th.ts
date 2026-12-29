@@ -245,6 +245,7 @@ export const shelluiTh: ShelluiPack = {
   "shellui.overview.canUseApps.other": "ใช้แอปที่เชื่อมต่อได้ {count} แอป: {apps}",
   "shellui.overview.canUseBrowser": "ใช้เบราว์เซอร์ของคุณได้",
   "shellui.overview.noApps": "ไม่มีแอปที่เชื่อมต่อ",
+  "shellui.overview.appsNotGiven": "ยังใช้แอปที่เชื่อมต่อไว้ไม่ได้ ({apps})",
   "shellui.overview.asksTool": "ถามก่อนใช้เครื่องมือเป็นครั้งแรกในแต่ละบทสนทนา",
   "shellui.overview.asksEdits": "ถามก่อนรันคำสั่งหรือใช้แอปเป็นครั้งแรกในแต่ละบทสนทนา",
   "shellui.overview.cantStart": "เริ่มงานเองไม่ได้",

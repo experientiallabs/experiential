@@ -245,6 +245,7 @@ export const shelluiHi: ShelluiPack = {
   "shellui.overview.canUseApps.other": "{count} जुड़े ऐप्स इस्तेमाल कर सकता है: {apps}",
   "shellui.overview.canUseBrowser": "आपका ब्राउज़र इस्तेमाल कर सकता है",
   "shellui.overview.noApps": "कोई जुड़ा ऐप नहीं है।",
+  "shellui.overview.appsNotGiven": "अभी आपके जुड़े ऐप इस्तेमाल नहीं कर सकता ({apps})।",
   "shellui.overview.asksTool": "हर बातचीत में किसी टूल को पहली बार इस्तेमाल करने से पहले पूछता है।",
   "shellui.overview.asksEdits": "हर बातचीत में पहली बार कमांड चलाने या ऐप इस्तेमाल करने से पहले पूछता है।",
   "shellui.overview.cantStart": "अपने आप काम शुरू नहीं कर सकता।",

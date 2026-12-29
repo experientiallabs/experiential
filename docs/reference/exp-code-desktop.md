@@ -228,7 +228,8 @@ On later launches your saved list opens immediately. New models, prices, and
 offers appear in place as the gateway responds. The app checks again every five
 minutes while it is open. **Refresh connection** checks immediately.
 The picker uses the signed-in workspace’s catalog prices. The model in use opens the list in
-its own **Current** row, with the model an alias serves now, and the highlight starts on it.
+its own **Current** row, with the model an alias serves now (an alias such as `experiential-large` shows
+that model's name, read from the gateway's callable listing), and the highlight starts on it.
 Featured offers follow. **Promotional** shows all callable models covered by a discount or free
 allowance for that workspace, including offers outside the featured list. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest
@@ -249,7 +250,10 @@ a 404 reads as disabled). Everything else stays hidden: no group, no menu item, 
 - **Classic**: a **Cloud** group under Chats lists the sessions with a cloud mark and the
   machine's state (Sleeping, Waking up, Running, Working, Kept on, Turned off). **+** makes a new one
   (name, what it should do, On demand / Always on / On a schedule, and the model, preset to the
-  catalog's recommended one). The chat is the same turn view as a local chat, without a terminal:
+  catalog's recommended one and named by its display name; the list is every page of `GET /api/models`
+  narrowed to chat models that call tools and that the platform admits for agents). After **Keep on** the
+  state reads Waking up until the machine runs, and a turn the schedule starts appears in the open chat
+  by itself. The chat is the same turn view as a local chat, without a terminal:
   Enter steers a working turn, Stop stops it. The session's menu has Keep on (never sleeps, billed
   every minute), Schedule (every N minutes, or daily, weekdays, weekly or a cron line at a time in a
   time zone; the next run and the last run's outcome, skipped reasons included, in plain words),
@@ -262,7 +266,8 @@ a 404 reads as disabled). Everything else stays hidden: no group, no menu item, 
   on, schedule with its next and last run, usage in credits, the session's menu); schedules use the
   automation editor's Repeat fields. Cloud agents no bot stands for (made in the classic app or on
   another device) are listed under **Cloud** in the sidebar, each one **Add** away from the roster; a
-  bot whose agent was deleted elsewhere offers to become a local bot again. Removing the bot deletes
+  bot whose agent was deleted elsewhere is marked as deleted in the cloud on its row and offers to
+  become a local bot again or to be removed. Removing the bot deletes
   its cloud agent once the removal is final (after the undo window).
 - **Cloud bots never run on this computer.** A message that reaches one another way (an automation,
   the Bot API, a thread) is sent to its cloud machine. Other bots ask it with the `cloud_bot_ask`
@@ -275,7 +280,8 @@ a 404 reads as disabled). Everything else stays hidden: no group, no menu item, 
 - **Files**: a session's workspace lives on its machine, and reading it wakes a sleeping machine
   (billed), so nothing is read until the person opens Files (the classic session menu, the Crew
   panel's Files tab). Browse, preview text or a picture, and download; every copy is checked against
-  its sha256 before it is shown or saved. A finished turn's files card (the one local turns show)
+  its sha256 before it is shown or saved; a saved file leaves one line saying where, with Show in
+  folder. A finished turn's files card (the one local turns show)
   lists what it wrote, and file paths under the agent's `workspaceRoot` open Files at that file;
   paths outside it stay plain text.
 - **Card verification**: when the organization has no verified card, every create action leads to

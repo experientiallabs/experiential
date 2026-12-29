@@ -286,6 +286,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       return chosen && !chosen.canceled && chosen.filePath ? chosen.filePath : null;
     },
     writeFile: (path, bytes) => writeFile(path, bytes),
+    reveal: (path) => { if (!headless) shell.showItemInFolder(path); },
     openExternal: (url) => shell.openExternal(url), platformUrl: platformUrl(desktopEnvironment(process.env)) });
   setCloudSessions(cloud);
   const cloudApi = cloud.api();

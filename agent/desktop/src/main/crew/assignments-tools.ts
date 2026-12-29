@@ -78,7 +78,11 @@ export function assignmentTools(plan: CrewRunPlan, deps: ToolDeps): CrewTool[] {
         if (args.action === "list") {
           const servers = await app.connectors();
           if (!servers.length) return "No connectors yet.";
-          return servers.map((server) => `- ${server.label ?? server.name}${server.custom ? " (custom)" : ""}: ${server.configured ? "connected" : "not connected"}${server.url ? `, ${server.url}` : ""}`).join("\n");
+          // What this bot may use is its own access, not what the app has connected: say both, so it asks for access instead of working around it.
+          const granted = new Set((app.conversation(plan.speaker.conversationId).connectors ?? []).map((entry) => entry.id));
+          const state = (server: (typeof servers)[number]) => !server.configured ? "not connected"
+            : granted.has(server.id) ? "connected, and you have its tools" : `connected, but not given to you: call request_connector with "${server.name}" to ask for it`;
+          return servers.map((server) => `- ${server.label ?? server.name}${server.custom ? " (custom)" : ""}: ${state(server)}${server.url ? `, ${server.url}` : ""}`).join("\n");
         }
         if (args.action !== "add") throw new Error("Use action list or add.");
         if (!deps.addCustomServer) throw new Error("This version of the app cannot add MCP servers from a chat. Add it in Settings, Connectors.");

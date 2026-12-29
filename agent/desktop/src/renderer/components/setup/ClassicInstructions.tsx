@@ -16,7 +16,8 @@ export function ClassicInstructions() {
     try { const value = await window.desktop.setup.instructions(text); setSaved(value); setText(value); setLine(t("setup.instructions.saved")); }
     catch (error) { setLine(messageOf(error)); }
   }
-  return <SettingsSection title={t("setup.instructions.section")}>
+  // The page already carries the "Personalization" heading: the section has none of its own.
+  return <SettingsSection>
     <SettingsRow title={t("setup.instructions.title")} controlId={id} stack description={line || undefined}>
       <textarea id={id} className="setup-instructions" value={text} disabled={saved === null} placeholder={t("setup.instructions.placeholder")}
         onChange={(event) => { setText(event.target.value); setLine(""); }} />

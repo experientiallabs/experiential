@@ -245,6 +245,7 @@ export const shelluiEs: ShelluiPack = {
   "shellui.overview.canUseApps.other": "Puede usar {count} apps conectadas: {apps}",
   "shellui.overview.canUseBrowser": "Puede usar tu navegador",
   "shellui.overview.noApps": "No tiene apps conectadas.",
+  "shellui.overview.appsNotGiven": "Aún no puede usar tus apps conectadas ({apps}).",
   "shellui.overview.asksTool": "Pregunta antes de usar una herramienta por primera vez en cada conversación.",
   "shellui.overview.asksEdits": "Pregunta antes de ejecutar un comando o usar una app por primera vez en cada conversación.",
   "shellui.overview.cantStart": "No puede empezar a trabajar por su cuenta.",

@@ -19,6 +19,8 @@ describe("cloud sessions model", () => {
     ["out of credits (stopped for credits)", { stoppedForCredits: true, desired: "stopped" }, "noCredits"],
     ["turned off", { desired: "stopped", container: "running" }, "off"],
     ["waking", { container: "starting" }, "waking"],
+    ["waking (just kept on, the platform starts it)", { container: "stopped", keepOn: true, hostOnline: true }, "waking"],
+    ["sleeping (kept on, machine not reporting)", { container: "stopped", keepOn: true, hostOnline: false }, "sleeping"],
     ["kept on", { container: "running", keepOn: true, process: "busy" }, "keptOn"],
     ["working", { container: "running", process: "busy" }, "working"],
     ["running", { container: "running", process: "idle" }, "running"],

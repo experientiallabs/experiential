@@ -245,6 +245,7 @@ export const shelluiId: ShelluiPack = {
   "shellui.overview.canUseApps.other": "Bisa memakai {count} aplikasi terhubung: {apps}",
   "shellui.overview.canUseBrowser": "Bisa memakai browsermu",
   "shellui.overview.noApps": "Tidak punya aplikasi terhubung.",
+  "shellui.overview.appsNotGiven": "Belum bisa memakai aplikasi tersambung Anda ({apps}).",
   "shellui.overview.asksTool": "Bertanya dulu sebelum memakai alat untuk pertama kalinya di setiap percakapan.",
   "shellui.overview.asksEdits": "Bertanya dulu sebelum menjalankan perintah atau memakai aplikasi untuk pertama kalinya di setiap percakapan.",
   "shellui.overview.cantStart": "Tidak bisa mulai bekerja sendiri.",

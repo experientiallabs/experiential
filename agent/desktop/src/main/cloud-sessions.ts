@@ -32,6 +32,8 @@ export interface CloudSessionsOptions {
   writeFile?(path: string, bytes: Uint8Array): Promise<void>;
   /** Opens a URL in the browser (the platform's card verification). */
   openExternal?(url: string): Promise<void>;
+  /** Shows a saved file in the system's file manager. */
+  reveal?(path: string): void | Promise<void>;
   /** The platform origin the app signs in with (`EXP_PLATFORM_URL`), where the card verification lives. */
   platformUrl: string;
   /** Stream reconnect backoff (tests shorten it). */
@@ -55,12 +57,15 @@ const IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const textual = (type: string) => type.startsWith("text/") || /^application\/(json|xml|javascript|x-yaml|yaml|toml)/.test(type);
 
-/** Waking, starting or working: worth reading again soon. */
+/** Waking, starting or working (or just kept on, so about to start): worth reading again soon. */
 export function transitional(agent: CloudAgent): boolean {
-  return agent.activeRunId !== null || agent.container === "starting" || agent.container === "stopping" || agent.process === "starting";
+  return agent.activeRunId !== null || agent.container === "starting" || agent.container === "stopping" || agent.process === "starting"
+    || (agent.keepOn === true && agent.hostOnline && agent.desired === "running" && agent.container === "stopped" && !agent.outOfCredits && !agent.stoppedForCredits);
 }
 
 export class CloudSessions {
+  /** Files saved in this session: the only paths `revealSaved` shows. */
+  private readonly saved = new Set<string>();
   private cached?: { key: string; origin: string; client: CloudAgentsClient };
   private capability?: { key: string; value: CloudCapabilities };
   private readonly streams = new Map<string, { runId: string; controller: AbortController; reply: Promise<string> }>();
@@ -243,7 +248,13 @@ export class CloudSessions {
         // Read right away: the link lasts five minutes. The checksum is checked before anything is written.
         const bytes = await downloadCloudFile(content, { fetch: this.options.fetch });
         await this.options.writeFile!(target, bytes);
+        this.saved.add(target);
         return target;
+      }),
+      revealSaved: (path) => result(async () => {
+        if (typeof path !== "string" || !this.saved.has(path)) throw new CloudAgentsError("That file was not saved here.", 0, "invalid_argument");
+        await this.options.reveal?.(path);
+        return null;
       }),
       openVerification: () => result(async () => {
         await this.options.openExternal?.(cardVerificationUrl(this.options.platformUrl));

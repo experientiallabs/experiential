@@ -46,6 +46,8 @@ export interface CloudApi {
   openFile(agentId: string, path: string): Promise<CloudResult<CloudFilePreview>>;
   /** Downloads one file (checked) and saves it where the person chooses; the saved path, or null when cancelled. */
   saveFile(agentId: string, path: string): Promise<CloudResult<string | null>>;
+  /** Shows a file `saveFile` saved in this session in Finder (or the system's file manager); any other path is refused. */
+  revealSaved(path: string): Promise<CloudResult<null>>;
   /** Opens the platform's card verification in the browser (creating cloud agents needs a verified card). */
   openVerification(): Promise<CloudResult<null>>;
   /** Streams the run from after `after` (the open chat's turn in progress); idempotent. */

@@ -245,6 +245,7 @@ export const shelluiTr: ShelluiPack = {
   "shellui.overview.canUseApps.other": "{count} bağlı uygulamayı kullanabilir: {apps}",
   "shellui.overview.canUseBrowser": "Tarayıcını kullanabilir",
   "shellui.overview.noApps": "Bağlı uygulaması yok.",
+  "shellui.overview.appsNotGiven": "Bağlı uygulamalarınızı henüz kullanamıyor ({apps}).",
   "shellui.overview.asksTool": "Her konuşmada bir aracı ilk kez kullanmadan önce sorar.",
   "shellui.overview.asksEdits": "Her konuşmada bir komutu ilk kez çalıştırmadan veya bir uygulamayı ilk kez kullanmadan önce sorar.",
   "shellui.overview.cantStart": "Kendi başına iş başlatamaz.",

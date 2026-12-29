@@ -37,6 +37,7 @@ export function BotOverview({ open, close }: { open(section: string): void; clos
   const { snapshot } = useAutomations();
   const selections = state.conversations.find((conversation) => conversation.id === bot.conversationId)?.connectors ?? [];
   const apps = [...new Set(selections.map((selection) => connectors?.find((entry) => entry.id === selection.id)?.name ?? selection.id))];
+  const connectedElsewhere = (connectors ?? []).filter((entry) => entry.configured && (entry.accounts ?? []).some((account) => !account.signedOut)).map((entry) => entry.name);
   const automations = (snapshot?.automations ?? []).filter((entry) => entry.chat.kind === "bot" && entry.chat.id === bot.id);
   // Skills it learned (its own chat skills) count as what it does, beside its automations.
   const learned = (useHost(() => window.desktop.skills(bot.conversationId), bot.conversationId) ?? []).filter((skill) => skill.scope === "chat");
@@ -48,7 +49,8 @@ export function BotOverview({ open, close }: { open(section: string): void; clos
   const head = bot.personality.trim().split("\n")[0]!.trim();
   const reach = reachLines(bot, apps, state.browserChats.includes(bot.conversationId));
   const wont = [
-    ...apps.length ? [] : [t("shellui.overview.noApps")],
+    // What it may use is its own access: apps connected in the app but not given to it are named as such, never as "no apps".
+    ...apps.length ? [] : connectedElsewhere.length ? [t("shellui.overview.appsNotGiven", { apps: connectedElsewhere.join(", ") })] : [t("shellui.overview.noApps")],
     ...bot.settings.approval.level === "ask" ? [t("shellui.overview.asksTool")] : bot.settings.approval.level === "edits" ? [t("shellui.overview.asksEdits")] : [],
     ...automations.some((entry) => entry.enabled) ? [] : [t("shellui.overview.cantStart")],
     ...bot.paused ? [t("shellui.overview.pausedNoWork")] : [],

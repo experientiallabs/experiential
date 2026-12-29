@@ -245,6 +245,7 @@ export const shelluiPtBr: ShelluiPack = {
   "shellui.overview.canUseApps.other": "Pode usar {count} apps conectados: {apps}",
   "shellui.overview.canUseBrowser": "Pode usar seu navegador",
   "shellui.overview.noApps": "Não tem apps conectados.",
+  "shellui.overview.appsNotGiven": "Ainda não pode usar seus apps conectados ({apps}).",
   "shellui.overview.asksTool": "Pede permissão antes de usar uma ferramenta pela primeira vez em cada conversa.",
   "shellui.overview.asksEdits": "Pede permissão antes de executar um comando ou usar um app pela primeira vez em cada conversa.",
   "shellui.overview.cantStart": "Não começa trabalhos por conta própria.",

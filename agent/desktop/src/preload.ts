@@ -163,6 +163,7 @@ const api: DesktopApi = {
     files: (agentId, dir, recursive) => ipcRenderer.invoke("desktop:cloud-files", agentId, dir, recursive),
     openFile: (agentId, path) => ipcRenderer.invoke("desktop:cloud-openFile", agentId, path),
     saveFile: (agentId, path) => ipcRenderer.invoke("desktop:cloud-saveFile", agentId, path),
+    revealSaved: (path) => ipcRenderer.invoke("desktop:cloud-revealSaved", path),
     openVerification: () => ipcRenderer.invoke("desktop:cloud-openVerification"),
     watch: (agentId, runId, after) => ipcRenderer.invoke("desktop:cloud-watch", agentId, runId, after),
   },

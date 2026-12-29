@@ -3,7 +3,7 @@
  * them (capabilities), the agents, the model list, and each open session's turns. One module-level
  * store fed by `window.desktop.cloud` and the host's `cloud-*` events; components read it through hooks.
  */
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { CloudAgent, CloudCapabilities, CloudFailure, CloudModel, CloudResult, CloudRunEvent, CloudTurn } from "../../../cloud-types.js";
 import { steerDelivered } from "./model.js";
 
@@ -36,6 +36,8 @@ interface Snapshot {
   capabilities: CloudCapabilities | null;
   agents: CloudAgent[];
   models: CloudModel[] | null;
+  /** The last model read failed (the create dialog says so instead of loading forever). */
+  modelsFailed: boolean;
   /** The last list or capabilities read failed. */
   problem: CloudError | null;
   sessions: Record<string, CloudSessionTurns>;
@@ -45,7 +47,7 @@ interface Snapshot {
   createRequests: number;
 }
 
-let snapshot: Snapshot = { capabilities: null, agents: [], models: null, problem: null, sessions: {}, createRequests: 0, listed: false };
+let snapshot: Snapshot = { capabilities: null, agents: [], models: null, modelsFailed: false, problem: null, sessions: {}, createRequests: 0, listed: false };
 const listeners = new Set<() => void>();
 /** Changes the store, waking its readers only when something actually changed (a re-read that found the same answer wakes nobody). */
 const same = (a: unknown, b: unknown): boolean => {
@@ -114,6 +116,9 @@ function wire(): void {
   });
 }
 
+/** How long after a scheduled run is due the open chat reads the list again (the scheduler's own tick). */
+const SCHEDULE_SETTLE_MS = 5_000;
+
 let loading: Promise<void> | null = null;
 /** Reads capabilities, then (when enabled) the agents and the models. Signed out reads as unknown. */
 export function loadCloud(refresh = false): Promise<void> {
@@ -125,7 +130,7 @@ export function loadCloud(refresh = false): Promise<void> {
       set({ capabilities, problem: null });
       if (!capabilities.enabled) { set({ agents: [], models: null }); return; }
       const [agents, models] = await Promise.all([cloudCall(window.desktop.cloud.list()), cloudCall(window.desktop.cloud.models()).catch(() => null)]);
-      set({ agents, models: models ?? snapshot.models, listed: true });
+      set({ agents, models: models ?? snapshot.models, modelsFailed: models === null && snapshot.models === null, listed: true });
     } catch (error) {
       const failure = error instanceof CloudError ? error : new CloudError({ code: "failed", status: 0, message: (error as Error).message });
       // Signed out or not on the hosted gateway: nothing to show, nothing to complain about.
@@ -158,6 +163,26 @@ export function useCloudSession(agentId: string | null): CloudSessionTurns | und
     if (turn && !turn.run.live) return;
     void window.desktop.cloud.watch(agentId, activeRunId, turn?.events.at(-1)?.seq ?? 0);
   }, [agentId, activeRunId, session?.loaded]);
+  // A run the open chat has not shown yet (the schedule fired, or another window sent one): read the
+  // history again so the turn appears with its prompt, whether it is still running or already ended.
+  const lastRunAt = agent?.schedule?.lastRun?.at ?? null;
+  const unseenRun = !!activeRunId && !session?.turns.some((turn) => turn.run.runId === activeRunId);
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${agentId}|${lastRunAt}|${unseenRun}`;
+    const changed = seen.current !== null && seen.current.startsWith(`${agentId}|`) && seen.current !== key;
+    seen.current = key;
+    if (agentId && changed && session?.loaded && (lastRunAt || unseenRun)) void openSession(agentId);
+  }, [agentId, lastRunAt, unseenRun]);
+  // While the chat is open, ask for the list again just after the next scheduled run is due, rather than at the next idle poll.
+  const nextAt = agent?.schedule?.enabled ? agent.schedule.nextAt : null;
+  useEffect(() => {
+    if (!agentId || !nextAt) return;
+    const due = Date.parse(nextAt) - Date.now();
+    if (!Number.isFinite(due) || due < 0 || due > 24 * 3_600_000) return;
+    const timer = setTimeout(() => void loadCloud(true), due + SCHEDULE_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [agentId, nextAt]);
   return session;
 }
 
@@ -210,7 +235,7 @@ export function forgetAgent(agentId: string): void {
 }
 /** For tests of components that read the store. */
 export function resetCloudStore(next: Partial<Snapshot> = {}): void {
-  snapshot = { capabilities: null, agents: [], models: null, problem: null, sessions: {}, createRequests: 0, listed: false, ...next };
+  snapshot = { capabilities: null, agents: [], models: null, modelsFailed: false, problem: null, sessions: {}, createRequests: 0, listed: false, ...next };
   for (const listener of listeners) listener();
 }
 

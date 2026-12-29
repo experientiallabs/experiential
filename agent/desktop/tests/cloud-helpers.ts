@@ -28,8 +28,8 @@ export interface CloudLaunch {
   firstRun?: boolean;
   /** Fake cloud server options. */
   cloud?: FakeCloudAgentsOptions;
-  /** Runs against the fake cloud before the app starts (pre-created agents, their states, scripts). */
-  before?(cloud: FakeCloudAgents): Promise<void>;
+  /** Runs against the fake cloud (and the fake gateway) before the app starts (pre-created agents, their states, scripts, the catalog). */
+  before?(cloud: FakeCloudAgents, gateway: FakeGateway): Promise<void>;
 }
 
 /** Launches the app, runs `body`, then asserts no page error and cleans everything up. */
@@ -39,7 +39,7 @@ export async function withCloud(options: CloudLaunch, body: (run: CloudRun) => P
   const cloud = await startFakeCloudAgents(options.cloud);
   let app: ElectronApplication | undefined;
   try {
-    await options.before?.(cloud);
+    await options.before?.(cloud, gateway);
     const saved = await holdTestCredentials(root);
     app = await electron.launch({ chromiumSandbox: true,
       ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),

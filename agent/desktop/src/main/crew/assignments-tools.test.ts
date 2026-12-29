@@ -22,7 +22,10 @@ function setup(prompt = "Please add the linear server at https://mcp.linear.app/
       add: async (_id: string, draft: SkillDraft) => { skills.push({ scope: "chat", name: draft.name, description: draft.description }); drafts.set(draft.name, draft); },
       remove: async (_id: string, name: string) => { skills.splice(skills.findIndex((skill) => skill.name === name), 1); },
     },
-    connectors: async () => [{ id: "linear", name: "Linear", kind: "remote", description: "", configured: false, custom: true, url: "https://mcp.linear.app/sse" }],
+    connectors: async () => [{ id: "linear", name: "Linear", kind: "remote", description: "", configured: false, custom: true, url: "https://mcp.linear.app/sse" },
+      { id: "aws-knowledge", name: "AWS Knowledge", kind: "remote", description: "", configured: true, connectionId: "c1", url: "https://knowledge-mcp.global.api.aws" },
+      { id: "github", name: "GitHub", kind: "github", description: "", configured: true, connectionId: "c2" }],
+    conversation: () => ({ connectors: [{ id: "github", connectionId: "c2" }] }),
     encryption,
   } as unknown as CrewAppServices;
   const book = new AssignmentBook({ read: async () => null, write: async () => {}, stop: async () => {}, changed: () => {}, report: () => {}, now: () => 0, id: () => "1" });
@@ -68,7 +71,11 @@ describe("assignment tools", () => {
     expect(await call("mcp_server", { action: "add", name: "Linear", transport: "sse", url: "https://mcp.linear.app/sse", headers: { Authorization: "Bearer {{credential:linear_key}}" } })).toContain("saved turned off");
     expect(added).toEqual([{ spec: { name: "Linear", transport: "sse", url: "https://mcp.linear.app/sse", headers: { Authorization: "Bearer lin_secret_123" } }, enabled: false, addedBy: "bot" }]);
     await expect(call("mcp_server", { action: "add", name: "L", transport: "sse", url: "https://mcp.linear.app/sse", headers: { A: "{{credential:missing}}" } })).rejects.toThrow('No saved credential "missing"');
-    expect(await call("mcp_server", { action: "list" })).toContain("Linear (custom): not connected");
+    const listed = await call("mcp_server", { action: "list" });
+    expect(listed).toContain("Linear (custom): not connected");
+    // Connected in the app is not the same as given to this bot: the list says which, so the bot asks instead of working around it.
+    expect(listed).toContain('AWS Knowledge: connected, but not given to you: call request_connector with "AWS Knowledge"');
+    expect(listed).toContain("GitHub: connected, and you have its tools");
   });
 
   it("keeps secrets encrypted, never returns them, and reuses a saved one unless asked to replace it", async () => {
