@@ -309,18 +309,16 @@ def _grade_wire_reply(
     ("message", "answer"),
     [
         ({"content": None, "refusal": "I can't help."}, "I can't help."),
-        ({"content": None, "refusal": None}, ""),
-        ({"content": None}, ""),
-        ({"content": None, "refusal": None, "tool_calls": []}, ""),
-        ({"content": None, "refusal": None, "reasoning": "Hidden"}, ""),
+        ({"content": None, "refusal": "No.", "tool_calls": []}, "No."),
+        ({"content": None, "refusal": "No.", "reasoning": "Hidden"}, "No."),
         ({"content": "Jordan", "refusal": None}, "Jordan"),
         ({"content": "Partly", "refusal": "I can't finish."}, "Partly"),
     ],
 )
-def test_finished_reply_is_graded_even_without_text(
+def test_finished_text_or_refusal_is_graded(
     monkeypatch: pytest.MonkeyPatch, message: Record, answer: str
 ) -> None:
-    """A refusal or empty answer has null content but is graded like any other answer."""
+    """A refusal has null content but is graded like any other answer."""
     assert _grade_wire_reply(monkeypatch, message) == (0.0, answer)
 
 
@@ -330,6 +328,9 @@ def test_finished_reply_is_graded_even_without_text(
         ({}, "stop"),
         ({"refusal": "I can't help."}, "stop"),
         ({"content": 0}, "stop"),
+        ({"content": None}, "stop"),
+        ({"content": None, "refusal": None}, "stop"),
+        ({"content": None, "refusal": ""}, "stop"),
         ({"content": None, "refusal": 0}, "stop"),
         ({"content": None, "refusal": None, "images": [{"type": "image_url"}]}, "stop"),
         ({"content": None, "refusal": None}, "tool_calls"),
@@ -337,10 +338,10 @@ def test_finished_reply_is_graded_even_without_text(
         ({"content": None, "refusal": "Filtered"}, "content_filter"),
     ],
 )
-def test_malformed_or_unfinished_reply_is_not_an_empty_answer(
+def test_reply_without_an_answer_stays_unscored(
     monkeypatch: pytest.MonkeyPatch, message: Record, finish_reason: str
 ) -> None:
-    """A reply without a gradable answer stays unscored instead of counting as silence."""
+    """A reply with no text and no refusal may be a filtered one, so it is never scored."""
     with pytest.raises(ValueError, match="Missing actor response text|Incomplete gateway"):
         _grade_wire_reply(monkeypatch, message, finish_reason)
 

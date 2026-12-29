@@ -176,16 +176,19 @@ class Gateway:
         message = _object(rows[0]["message"])
         if message.get("role") != "assistant":
             raise ValueError("Invalid model message. Check the gateway protocol.")
-        # A finished refusal or empty answer has null content. Both are answers to grade, so
-        # a model cannot avoid a score by refusing. Any other reply without text stays invalid.
+        # A finished refusal has null content but is still an answer to grade, so a model cannot
+        # avoid a score by refusing. A reply with no text and no refusal stays invalid: the
+        # gateway can report a provider's content filter that way.
+        refusal = message.get("refusal")
         if (
             rows[0]["finish_reason"] == "stop"
             and message.get("content", "") is None
+            and isinstance(refusal, str)
+            and refusal
             and not message.get("tool_calls")
             and not message.get("images")
         ):
-            refusal = message.get("refusal")
-            return {**message, "content": "" if refusal is None else refusal}
+            return {**message, "content": refusal}
         return message
 
 
