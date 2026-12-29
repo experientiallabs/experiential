@@ -71,7 +71,7 @@ it.each(["omitted", "null", "unrecognized", "unavailable"])("shows verified offe
   const promotions = [{ slugs: ["campaign", "hidden"], listed_slugs: ["campaign"], percent_off: 40, display_order: 0 }];
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
-    if (path === "/api/aliases") return new Response("", { status: 404 });
+    if (path === "/api/v1/models") return new Response("", { status: 404 });
     if (path === "/api/models") return Response.json({ models: rows, total: rows.length, promotions });
     if (path === "/v1/models") return Response.json({ data: ids.map((id) => ({ id })) });
     if (reply === "unavailable") return new Response("", { status: 503 });
@@ -98,7 +98,7 @@ it("uses the catalog's account tier and every covered callable model even with a
   const paths: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
-    if (path === "/api/aliases") return new Response("", { status: 404 });
+    if (path === "/api/v1/models") return new Response("", { status: 404 });
     paths.push(path);
     if (path === "/api/models") {
       expect(new URL(String(url)).searchParams.get("include_viewer_plan")).toBe("true");
@@ -118,7 +118,7 @@ it("uses the catalog's account tier and every covered callable model even with a
 it.each([true, false])("keeps callable free aliases in Promotional when catalog detail is available: %s", async (available) => {
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
-    if (path === "/api/aliases") return new Response("", { status: 404 });
+    if (path === "/api/v1/models") return new Response("", { status: 404 });
     if (path === "/v1/models") return Response.json({ data: [{ id: "base" }, { id: "base:free" }] });
     if (!available) return new Response("", { status: 503 });
     return Response.json({ viewer_plan: "pro", models: [row("base")], total: 1, promotions: [
@@ -185,9 +185,11 @@ it("describes and prices a default alias as the model it serves right now", asyn
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
     if (path === "/v1/models") return Response.json({ data: [{ id: "experiential-large" }, { id: "real-model" }] });
-    if (path === "/api/aliases") return Response.json({ aliases: [
-      { name: "experiential-large", target_model_slug: "real-model", active: true, default_role: "large" },
-      { name: "retired-alias", target_model_slug: "real-model", active: false }
+    // As production: the alias listing needs a provisioning key; the OpenRouter-shaped listing names an alias by its target's name.
+    if (path === "/api/aliases") return Response.json({ error: "A provisioning key is required for this action" }, { status: 403 });
+    if (path === "/api/v1/models") return Response.json({ data: [
+      { id: "real-model", canonical_slug: "real-model", name: "Real Model 2" },
+      { id: "experiential-large", canonical_slug: "experiential-large", name: "Real Model 2" },
     ] });
     if (path === "/api/models") return Response.json({ models: [{ ...row("real-model"), model: { slug: "real-model", display_name: "Real Model 2", context_window: 400000 } }], total: 1, viewer_plan: "pro" });
     return new Response("", { status: 503 });

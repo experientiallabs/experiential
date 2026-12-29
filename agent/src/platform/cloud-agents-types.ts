@@ -4,6 +4,7 @@
  * not match becomes a `CloudAgentsError` with code `unreadable_answer`, never a half-typed value.
  */
 
+import { listingName, type ListingEntry } from "./model-listing.js";
 import type { RunEvent, RunEventBody } from "../runner/protocol.js";
 
 /** A refused or failed cloud agents call. `code` is the server's machine code when it sent one. */
@@ -315,14 +316,20 @@ export function parseUsage(value: unknown): CloudUsage {
   };
 }
 
-/** The models an agent may run on, in the catalog's preferred order. */
-export function parseModels(value: unknown): CloudModel[] {
-  if (!isObject(value) || !Array.isArray(value.models)) throw unreadable("model list");
-  return value.models.flatMap((entry) => {
-    if (!isObject(entry) || entry.playground_agent_allowed !== true || !str(entry.slug)) return [];
-    return [{ slug: entry.slug, name: str(entry.display_name) && entry.display_name !== "" ? entry.display_name : entry.slug,
-      rank: num(entry.preferred_rank) ? entry.preferred_rank : null }];
-  });
+/**
+ * The models an agent may run on, from the catalog rows (`readModelListing`): admitted for agents
+ * (`model.playground_agent_allowed`), and a chat model that calls tools (speech, transcription and
+ * embedding rows are admitted too but cannot drive an agent). Named by the catalog's display name.
+ */
+export function agentModels(entries: Iterable<ListingEntry<unknown>>): CloudModel[] {
+  const out: CloudModel[] = [];
+  for (const { model } of entries) {
+    const reads = model.input_modalities ?? ["text"];
+    const writes = model.output_modalities ?? ["text"];
+    if (model.playground_agent_allowed !== true || model.supported_params?.tools !== true || !reads.includes("text") || !writes.includes("text")) continue;
+    out.push({ slug: model.slug, name: listingName({ model, providers: [] }) ?? model.slug, rank: num(model.preferred_rank) ? model.preferred_rank : null });
+  }
+  return out;
 }
 
 /** The model a new agent starts on: the catalog's best-ranked eligible model, else the first. */

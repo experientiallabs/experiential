@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from "@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { catalogRow } from "../../src/testing/fake-catalog.js";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, installTestEncryption } from "./credentials.js";
 
@@ -15,11 +16,10 @@ test("shows the account's promotions and token prices first and sends the select
   ];
   gateway.setModels(initialModels);
   gateway.setRead("/api/v1/credits", { data: { plan: null } });
-  gateway.setRead("/api/models", { viewer_plan: "pro", total: 2, models: ["sample-plan", "sample-coder"].map((slug) => ({
-    model: { slug }, default_provider_ids: ["primary"], providers: [{ id: "primary", provider: "test",
-      input_nano_usd_per_million: 500000000, output_nano_usd_per_million: 3000000000, cached_input_nano_usd_per_million: 50000000,
-      plan_discounts: { pro: slug === "sample-plan" ? 50 : 0 } }]
-  })), promotions: [{ slugs: ["sample-coder"], listed_slugs: ["sample-coder"], free: true, free_only_via_suffix: true, display_order: 0 }] });
+  gateway.setCatalog(["sample-plan", "sample-coder"].map((slug) => catalogRow({ slug }, [{ id: "primary", provider: "test",
+    input_nano_usd_per_million: 500000000, output_nano_usd_per_million: 3000000000, cached_input_nano_usd_per_million: 50000000,
+    plan_discounts: { pro: slug === "sample-plan" ? 50 : 0 } }])),
+  { viewer_plan: "pro", promotions: [{ slugs: ["sample-coder"], listed_slugs: ["sample-coder"], free: true, free_only_via_suffix: true, display_order: 0 }] });
   let app: ElectronApplication | undefined;
   try {
     app = await electron.launch({ chromiumSandbox: true,

@@ -444,6 +444,12 @@ describe("models, auth and transport", () => {
     expect(recommendedModel(models)?.slug).toBe("claude-fable-5.1");
     fake.setModels([{ slug: "b", display_name: "", playground_agent_allowed: true, preferred_rank: 5 }, { slug: "a", display_name: "A", playground_agent_allowed: true, preferred_rank: 3 }]);
     expect(recommendedModel(await client.models())).toEqual({ slug: "a", name: "A", rank: 3 });
+    // The catalog is paged (500 a page by default, 1000 at most): a model past the first page is still offered.
+    fake.setModels([...Array.from({ length: 1_100 }, (_, index) => ({ slug: `m-${index}`, display_name: `M ${index}` })),
+      { slug: "speech", playground_agent_allowed: true, input_modalities: ["text"], output_modalities: ["audio"], supported_params: {} }]);
+    const all = await client.models();
+    expect(all).toHaveLength(1_100);
+    expect(all.at(-1)).toEqual({ slug: "m-1099", name: "M 1099", rank: null });
   });
 
   it("sends the key as Bearer on every call and never puts it in an error", async () => {

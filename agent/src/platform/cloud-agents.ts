@@ -11,10 +11,11 @@ import { trimTrailingSlashes } from "../gateway/config.js";
 import { expCodeUserAgent } from "../user-agent.js";
 import { redactKeys, withQuery, type QueryValue } from "./client.js";
 import {
-  CloudAgentsError, parseAgent, parseCapabilities, parseFileContent, parseFileList, parseHistory, parseModels, parseRun, parseUsage, unreadable,
+  CloudAgentsError, parseAgent, parseCapabilities, parseFileContent, parseFileList, parseHistory, agentModels, parseRun, parseUsage, unreadable,
   type CloudAgent, type CloudCapabilities, type CloudFileContent, type CloudFileList, type CloudHistory, type CloudModel, type CloudRun, type CloudUsage, type CloudUsageWindow,
   type CreateCloudAgent, type UpdateCloudAgent
 } from "./cloud-agents-types.js";
+import { readModelListing } from "./model-listing.js";
 import { streamRunEvents, type StreamRunOptions } from "./cloud-agents-stream.js";
 
 export * from "./cloud-agents-types.js";
@@ -186,9 +187,15 @@ export class CloudAgentsClient {
     return parseFileContent(await this.request("GET", this.agentPath(agentId, "/files/content"), { query: { path }, signal }));
   }
 
-  /** The catalog's models an agent may run on (`playground_agent_allowed`). */
+  /** The catalog's models an agent may run on (every page; see `agentModels`). */
   async models(signal?: AbortSignal): Promise<CloudModel[]> {
-    return parseModels(await this.request("GET", "/api/models", { signal }));
+    try {
+      const { entries } = await readModelListing((path, query) => this.request("GET", path, { query, signal }));
+      return agentModels(entries.values());
+    } catch (error) {
+      if (error instanceof CloudAgentsError) throw error;
+      throw unreadable("model list");
+    }
   }
 
   /** Streams one run's events from `after`, reconnecting until its `run_end` (see `streamRunEvents`). */

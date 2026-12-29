@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { catalogRow } from "../../src/testing/fake-catalog.js";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { composerAction } from "./crew-chat-helpers.js";
@@ -281,7 +282,7 @@ test("Computer use: missing permissions show as not granted, with a way to grant
   let app: ElectronApplication | undefined;
   try {
     // The catalog says Nova's model reads text only: the Screen tab warns.
-    gateway.setRead("/api/models", { models: [{ model: { slug: "experiential-large", input_modalities: ["text"] }, providers: [] }], total: 1 });
+    gateway.setCatalog([catalogRow({ slug: "experiential-large", input_modalities: ["text"] })]);
     const launched = await launch(root, gateway, "stub-denied");
     app = launched.app;
     const page = launched.page;

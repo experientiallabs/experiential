@@ -17,6 +17,7 @@ import type { AddressInfo } from "node:net";
 import type { RunEndStatus, RunEvent, RunEventBody } from "../runner/protocol.js";
 import { nextCronSlot, nextIntervalSlot, parseCron, validTimezone } from "./fake-cloud-agents-cron.js";
 import { createFakeWorkspace, validateFilePaths } from "./fake-cloud-agents-files.js";
+import { catalogPage, catalogRow, type CatalogModelFields } from "./fake-catalog.js";
 
 export { FAKE_FILE_MAX_BYTES, FAKE_FILE_LIST_LIMIT, guessContentType } from "./fake-cloud-agents-files.js";
 
@@ -29,8 +30,8 @@ export interface CloudAgentsRequest {
   body: unknown;
 }
 
-/** A `/api/models` row as the platform shapes it. */
-export interface FakeModelRow { slug: string; display_name: string; playground_agent_allowed: boolean; preferred_rank: number | null }
+/** The model fields a test names; `/api/models` answers them as production-shaped, paged rows (fake-catalog.ts). */
+export type FakeModelRow = CatalogModelFields;
 
 /** An event to emit: a known RunEvent body, or any `{type}` object (an unknown kind, a malformed one). */
 export type FakeEventBody = RunEventBody | ({ type: string } & Record<string, unknown>);
@@ -62,6 +63,8 @@ export interface FakeCloudAgentsOptions {
   models?: FakeModelRow[];
   /** How long a stopped container takes to start (default 300). */
   wakeMs?: number;
+  /** How long after Keep on the platform begins starting a stopped container (default 3000; production takes up to a minute). */
+  keepOnStartMs?: number;
   /** Heartbeat comment interval on open streams (default 15000). */
   pingMs?: number;
   /** Pause between the default script's events (default 10). */
@@ -281,6 +284,7 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
   };
   let models = options.models ?? DEFAULT_FAKE_MODELS;
   const wakeMs = options.wakeMs ?? 300;
+  const keepOnStartMs = options.keepOnStartMs ?? 3_000;
   const pingMs = options.pingMs ?? 15_000;
   const stepMs = options.stepMs ?? 10;
   const agents = new Map<string, FakeAgent>();
@@ -450,6 +454,14 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
     if (memory !== undefined) agent.memory = memory;
     if (schedule !== undefined) agent.schedule = schedule;
     if (fields.desired === "running") { agent.desired = "running"; agent.stoppedForCredits = false; }
+    // As the platform: Keep on answers with the agent still stopped, then the container starts on its own a little later.
+    if (fields.keepOn === true && agent.desired === "running" && agent.hostOnline && agent.container === "stopped") {
+      setTimeout(() => {
+        if (closed || !agent.keepOn || agent.container !== "stopped" || agent.desired !== "running") return;
+        agent.container = "starting"; agent.process = "starting"; touch(agent);
+        setTimeout(() => { if (agent.container === "starting") { agent.container = "running"; agent.process = agent.activeRunId === null ? "idle" : "busy"; touch(agent); } }, wakeMs);
+      }, keepOnStartMs);
+    }
     if (fields.desired === "stopped") {
       agent.desired = "stopped";
       const live = agent.runs.find((run) => run.runId === agent.activeRunId);
@@ -509,7 +521,7 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
 
   /** Answers one request: a `[status, body]` to send as JSON, or "sse" when the stream took the response. */
   async function route(method: string, path: string, query: Record<string, string>, body: unknown, request: IncomingMessage, response: ServerResponse): Promise<[number, unknown] | "sse"> {
-    if (path === "/api/models" && method === "GET") return [200, { models }];
+    if (path === "/api/models" && method === "GET") return catalogPage(models.map((fields) => catalogRow(fields)), query);
     const base = "/api/cloud-agents";
     if (path !== base && !path.startsWith(`${base}/`)) return [404, { error: "Not found" }];
     const parts = path.slice(base.length).split("/").filter((part) => part !== "").map(decodeURIComponent);

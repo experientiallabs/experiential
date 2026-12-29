@@ -2,14 +2,14 @@ import { _electron as electron, expect, test, type ElectronApplication } from "@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { catalogRow } from "../../src/testing/fake-catalog.js";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { decryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 
 test("remote sign-in, cancellation, account switching, branding, and saved login", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-sign-in-"));
   const gateway = await startFakeGateway();
-  gateway.setRead("/api/models", { total: 1, models: [{ model: { slug: "fake-model" },
-    providers: [{ id: "lane", provider: "test", plan_discounts: { pro: 20 } }] }] });
+  gateway.setCatalog([catalogRow({ slug: "fake-model" }, [{ id: "lane", provider: "test", plan_discounts: { pro: 20 } }])]);
   gateway.setRead("/api/v1/credits", { data: { total_credits: 25, total_usage: 12.6, plan: {
     tier: "pro", free_core: null, org_wide: [{ window: "day", used_tokens: 84_000, limit_tokens: 200_000 }],
     included_models: [{ slug: "sample-model", name: "Sample", windows: [{ window: "day", used_tokens: 1, limit_tokens: 10 }] }],

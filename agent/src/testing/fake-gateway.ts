@@ -9,6 +9,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { catalogListing, catalogPage, catalogRow, type CatalogRow } from "./fake-catalog.js";
 
 /** The delta field a route streams reasoning in: OpenAI-style summaries or DeepSeek-style raw text. */
 export type ReasoningField = "reasoning" | "reasoning_content";
@@ -60,7 +61,12 @@ export interface FakeGateway {
   completions: () => Record<string, unknown>[];
   /** Replace the `GET /v1/models` entries. */
   setModels: (models: unknown[]) => void;
-  /** Serve a fixture at a GET endpoint. */
+  /**
+   * The platform catalog behind `GET /api/models` (paged, production shape) and `GET /api/v1/models`.
+   * Unset, it is one chat row per `GET /v1/models` id. Build rows with `catalogRow` (fake-catalog.ts).
+   */
+  setCatalog: (rows: CatalogRow[], firstPage?: Record<string, unknown>, aliases?: Record<string, string>) => void;
+  /** Serve a fixture at a GET endpoint (not `/api/models`: that is `setCatalog`, so its shape and paging stay real). */
   setRead: (path: string, body: unknown, status?: number) => void;
   /** Replace the queued turns. */
   script: (turns: FakeTurn[]) => void;
@@ -132,6 +138,14 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
   let turns = [...initial];
   let models = [...initialModels];
   const reads = new Map<string, { body: unknown; status: number }>();
+  let catalog: { rows: CatalogRow[]; firstPage: Record<string, unknown>; aliases: Record<string, string> } | undefined;
+  const derived = new Map<string, CatalogRow>();
+  const catalogRows = () => catalog?.rows ?? models.flatMap((entry) => {
+    const id = (entry as { id?: unknown }).id;
+    if (typeof id !== "string") return [];
+    if (!derived.has(id)) derived.set(id, catalogRow({ slug: id }));
+    return [derived.get(id)!];
+  });
   let served = 0;
   const requests: RecordedRequest[] = [];
   let postHandler: (request: RecordedRequest) => PostAnswer = () => ({ status: 200, body: {} });
@@ -145,6 +159,18 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
     if (recorded.method === "GET" && read) {
       response.writeHead(read.status, { "content-type": "application/json" });
       response.end(JSON.stringify(read.body));
+      return;
+    }
+    if (recorded.method === "GET" && path === "/api/models") {
+      const query = new URL(request.url ?? "/", "http://localhost").searchParams;
+      const [status, body] = catalogPage(catalogRows(), query, query.get("offset") === "0" || !query.has("offset") ? catalog?.firstPage : {});
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(body));
+      return;
+    }
+    if (recorded.method === "GET" && path === "/api/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(catalogListing(catalogRows(), catalog?.aliases)));
       return;
     }
     if (recorded.method === "GET" && path === "/v1/models") {
@@ -226,7 +252,11 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
     setModels: (next) => {
       models = [...next];
     },
-    setRead: (path, body, status = 200) => { reads.set(path, { body, status }); },
+    setCatalog: (rows, firstPage = {}, aliases = {}) => { catalog = { rows: [...rows], firstPage, aliases }; },
+    setRead: (path, body, status = 200) => {
+      if (path === "/api/models" || path === "/api/v1/models") throw new Error(`Serve ${path} with setCatalog: its shape and paging must match production.`);
+      reads.set(path, { body, status });
+    },
     script: (next) => {
       turns = [...next];
     },

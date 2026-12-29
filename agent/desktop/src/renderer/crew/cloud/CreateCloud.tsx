@@ -88,7 +88,7 @@ export function CreateCloudDialog({ close, created, draft = {}, title, action }:
     </div>
     {mode === "scheduled" && <CloudScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} />}
     <Field label={t("cloud.create.model")}>
-      <Select label={t("cloud.create.model")} value={model || null} placeholder={t("cloud.create.loadingModels")} disabled={!models.length}
+      <Select label={t("cloud.create.model")} value={model || null} placeholder={t(store.modelsFailed ? "cloud.create.modelsFailed" : "cloud.create.loadingModels")} disabled={!models.length}
         onChange={setModel} options={models.map((entry) => ({ value: entry.slug, label: entry.name }))} />
     </Field>
   </Dialog>;

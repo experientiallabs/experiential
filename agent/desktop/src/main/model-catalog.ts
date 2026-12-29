@@ -2,6 +2,7 @@ import type { GatewayConfig } from "../../../src/gateway/config.js";
 import { fetchGatewayModels, type ListedModel } from "../../../src/gateway/models.js";
 import { tokenPrices, type TokenPrices } from "../../../src/gateway/token-prices.js";
 import { PlatformClient, platformOrigin } from "../../../src/platform/client.js";
+import { listingName, readModelListing, type ListingEntry } from "../../../src/platform/model-listing.js";
 import type { DesktopModel, PromotionStatus } from "../shared.js";
 import { AccountCredits } from "./account-usage.js";
 
@@ -20,15 +21,7 @@ interface Lane {
   cached_input_nano_usd_per_million?: number | null;
   cache_write_input_nano_usd_per_million?: number | null;
 }
-interface Entry {
-  model: {
-    slug: string; display_name?: string | null; owning_org_id?: string | null; context_window?: number | null;
-    /** What the model reads ("text", "image", "pdf"), and which request parameters it honors. */
-    input_modalities?: string[] | null; supported_params?: { tools?: boolean | null } | null;
-  };
-  providers: Lane[];
-  default_provider_ids?: string[];
-}
+type Entry = ListingEntry<Lane>;
 interface Offer {
   id?: string;
   slugs: string[];
@@ -44,13 +37,6 @@ interface Offer {
   providers?: string[];
   chip_label?: string | null;
 }
-interface CatalogPage {
-  models: Entry[];
-  promotions?: Offer[];
-  total: number;
-  viewer_plan?: unknown;
-  payment_eligible_promotion_ids?: string[] | null;
-}
 interface Catalog { entries: Map<string, Entry>; offers: Offer[]; tier?: Tier; unconfirmedModels?: Set<string> }
 
 function offerModelId(offer: Offer, slug: string): string {
@@ -62,51 +48,46 @@ function accountTier(value: unknown): Tier | undefined {
 }
 
 async function readCatalog(client: PlatformClient): Promise<Catalog> {
-  const entries = new Map<string, Entry>();
-  let offers: Offer[] = [];
-  let tier: Tier | undefined;
-  let unconfirmedModels: Set<string> | undefined;
-  let offset = 0;
-  while (true) {
-    const page = await client.get<CatalogPage>("/api/models", { limit: 1000, offset, include_viewer_plan: offset === 0 || undefined });
-    if (!Array.isArray(page?.models)) throw new Error("Missing model catalog.");
-    if (offset === 0) {
-      tier = accountTier(page.viewer_plan);
-      const confirmed = Array.isArray(page.payment_eligible_promotion_ids) ? new Set(page.payment_eligible_promotion_ids) : undefined;
-      const visible = (page.promotions ?? []).filter((offer) => !offer.display_only && Array.isArray(offer.slugs));
-      const gated = (offer: Offer) => offer.requires_payment || offer.requires_payment_method;
-      if (!confirmed) {
-        unconfirmedModels = new Set(visible.filter(gated).flatMap((offer) => offer.slugs.map((slug) => offerModelId(offer, slug))));
-      }
-      offers = visible.filter((offer) => !gated(offer) || (offer.id !== undefined && confirmed?.has(offer.id)))
-        .sort((a, b) => a.display_order - b.display_order);
-    }
-    for (const entry of page.models) {
-      const slug = entry.model?.slug;
-      if (slug && (!entries.has(slug) || entry.model.owning_org_id)) entries.set(slug, entry);
-    }
-    offset += page.models.length;
-    if (!page.models.length || offset >= page.total || !Number.isFinite(page.total)) return { entries, offers, tier, unconfirmedModels };
-  }
+  const { entries, first } = await readModelListing<Lane>((path, query) => client.get(path, query), { include_viewer_plan: true });
+  const tier = accountTier(first.viewer_plan);
+  const eligible = first.payment_eligible_promotion_ids;
+  const confirmed = Array.isArray(eligible) ? new Set(eligible) : undefined;
+  const visible = (Array.isArray(first.promotions) ? first.promotions as Offer[] : [])
+    .filter((offer) => !offer.display_only && Array.isArray(offer.slugs));
+  const gated = (offer: Offer) => offer.requires_payment || offer.requires_payment_method;
+  const unconfirmedModels = confirmed ? undefined
+    : new Set(visible.filter(gated).flatMap((offer) => offer.slugs.map((slug) => offerModelId(offer, slug))));
+  const offers = visible.filter((offer) => !gated(offer) || (offer.id !== undefined && confirmed?.has(offer.id)))
+    .sort((a, b) => a.display_order - b.display_order);
+  return { entries, offers, tier, unconfirmedModels };
 }
 
-interface AliasListing { aliases?: { name?: unknown; target_model_slug?: unknown; active?: unknown }[] }
+interface CallableListing { data?: { id?: unknown; canonical_slug?: unknown; name?: unknown }[] }
 
-/** What each of the organization's aliases (experiential-small, -medium, -large and named ones) points at right now. */
-async function readAliasTargets(client: PlatformClient): Promise<Map<string, string>> {
-  const listing = await client.get<AliasListing>("/api/aliases");
+/**
+ * What each alias the key can call (experiential-small, -medium, -large and named ones) points at
+ * right now. The OpenRouter-shaped listing names an alias by its own id with its TARGET's name
+ * ("experiential-large" listed as "GPT-6.2 Sol"); the catalog row carrying that display name is the
+ * target. (`/api/aliases` would say it outright but needs a provisioning key, which a desktop key is not.)
+ */
+async function readAliasTargets(client: PlatformClient, entries: ReadonlyMap<string, Entry>): Promise<Map<string, string>> {
+  const listing = await client.get<CallableListing>("/api/v1/models");
+  const byName = new Map<string, string[]>();
+  for (const [slug, entry] of entries) {
+    const name = displayName(entry);
+    if (name) byName.set(name, [...byName.get(name) ?? [], slug]);
+  }
   const targets = new Map<string, string>();
-  for (const alias of listing?.aliases ?? []) {
-    if (alias.active === false || typeof alias.name !== "string" || typeof alias.target_model_slug !== "string") continue;
-    targets.set(alias.name, alias.target_model_slug);
+  for (const row of listing?.data ?? []) {
+    const id = typeof row.canonical_slug === "string" ? row.canonical_slug : row.id;
+    if (typeof id !== "string" || entries.has(id) || typeof row.name !== "string") continue;
+    const slugs = byName.get(row.name.trim()) ?? [];
+    if (slugs.length === 1) targets.set(id, slugs[0]!);
   }
   return targets;
 }
 
-function displayName(entry: Entry | undefined): string | undefined {
-  const name = entry?.model.display_name?.trim();
-  return name || undefined;
-}
+const displayName = (entry: Entry | undefined) => listingName(entry);
 
 function servingLane(lane: Lane): boolean {
   return lane.billing_source !== "customer_managed" && lane.routable !== false
@@ -233,8 +214,8 @@ export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchG
   const origin = platformOrigin(gateway);
   if (!origin) return { models: pickerModels(await listing), status: "ready" };
   const client = new PlatformClient({ origin, apiKey: gateway.apiKey });
-  const [listed, catalog, aliasTargets] = await Promise.all([listing, readCatalog(client).catch(() => undefined),
-    readAliasTargets(client).catch(() => new Map<string, string>())]);
+  const [listed, catalog] = await Promise.all([listing, readCatalog(client).catch(() => undefined)]);
+  const aliasTargets = catalog ? await readAliasTargets(client, catalog.entries).catch(() => new Map<string, string>()) : new Map<string, string>();
   // Older gateways publish the account tier only in the credits response.
   let tier = catalog?.tier;
   if (catalog && !tier) {
