@@ -66,6 +66,9 @@ from exp.runtime.router.runtime_support import (
 )
 from exp.runtime.router.runtime_support import fallback_decision as _fallback_decision
 from exp.runtime.router.runtime_support import (
+    request_token_upper_bound as _request_token_upper_bound,
+)
+from exp.runtime.router.runtime_support import (
     runtime_provider_operation as _runtime_provider_operation,
 )
 from exp.runtime.router.runtime_support import (
@@ -461,7 +464,7 @@ class RouterRuntime:
                 episode_decision,
                 decision,
                 request_sha256=request_sha256,
-                feature=feature,
+                prompt_token_upper_bound=_request_token_upper_bound(request),
             )
             return self._publish_decision(
                 request=request,
@@ -866,7 +869,7 @@ class RouterRuntime:
         proposed: RoutingDecision,
         *,
         request_sha256: Sha256,
-        feature: str,
+        prompt_token_upper_bound: int,
     ) -> RoutingDecision:
         """Keep a fresh episode's proposal, or weigh it against the retained episode alias."""
         if episode_decision is None:
@@ -877,7 +880,7 @@ class RouterRuntime:
             episode_decision=episode_decision,
             proposed=proposed,
             request_sha256=request_sha256,
-            feature=feature,
+            prompt_token_upper_bound=prompt_token_upper_bound,
             candidate_prices=self._candidate_prices,
         )
 

@@ -63,6 +63,19 @@ def embedding_economics(
     )
 
 
+def request_token_upper_bound(request: ModelRequest) -> int:
+    """Return the conservative token ceiling of everything one request sends.
+
+    Args:
+        request: Provider-neutral request, with every message, tool result, and tool.
+
+    Returns:
+        A canonical byte-count upper bound with per-part framing allowance.
+    """
+    framing = 64 * (len(request.messages) + len(request.tools) + 1)
+    return len(canonical_json_bytes(request)) + framing
+
+
 def candidate_reservation_economics(
     request: ModelRequest,
     resolved: ResolvedModel,
@@ -83,9 +96,7 @@ def candidate_reservation_economics(
     )
     if maximum_output_tokens is None:
         return OperationEconomics()
-    request_bytes = len(canonical_json_bytes(request))
-    framing = 64 * (len(request.messages) + len(request.tools) + 1)
-    maximum_input_tokens = request_bytes + framing
+    maximum_input_tokens = request_token_upper_bound(request)
     usage = Usage(
         input_tokens=maximum_input_tokens,
         output_tokens=maximum_output_tokens,
@@ -497,7 +508,7 @@ def cache_aware_episode_decision(
     episode_decision: RoutingDecision,
     proposed: RoutingDecision,
     request_sha256: str,
-    feature: str,
+    prompt_token_upper_bound: int,
     candidate_prices: Mapping[str, CandidateTokenPrice],
 ) -> RoutingDecision:
     """Reconcile one fresh guarded proposal against a retained sticky episode alias.
@@ -516,7 +527,7 @@ def cache_aware_episode_decision(
         episode_decision: Retained first decision of the sticky episode.
         proposed: Fresh guarded selection computed for this turn.
         request_sha256: Canonical request-feature digest for this turn.
-        feature: Exact request-visible router feature for this turn.
+        prompt_token_upper_bound: Token ceiling of the whole request, not only its feature.
         candidate_prices: Frozen pricing-snapshot rows keyed by candidate alias.
 
     Returns:
@@ -535,7 +546,7 @@ def cache_aware_episode_decision(
         challenger_alias=proposed.selected_alias,
     )
     amortization = cache_switch_amortization_usd(
-        prompt_token_upper_bound=router_feature_token_upper_bound(feature),
+        prompt_token_upper_bound=prompt_token_upper_bound,
         sticky_price=candidate_prices.get(episode_decision.selected_alias),
         proposed_price=candidate_prices.get(proposed.selected_alias),
     )

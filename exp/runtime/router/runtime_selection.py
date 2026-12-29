@@ -11,7 +11,7 @@ from exp.common.core.artifacts import Sha256
 from exp.common.models import ModelRequest, OperationEconomics
 from exp.common.routing import RoutingDecision
 from exp.runtime.router.economics import RoutedSpendDisposition, zero_operation_economics
-from exp.runtime.router.runtime_support import sticky_decision
+from exp.runtime.router.runtime_support import request_token_upper_bound, sticky_decision
 
 if TYPE_CHECKING:
     from exp.runtime.router.runtime import RouterRuntime
@@ -118,7 +118,7 @@ def retained_selection(
                 episode_decision,
                 proposed,
                 request_sha256=request_sha256,
-                feature=feature,
+                prompt_token_upper_bound=request_token_upper_bound(request),
             )
             published = runtime._publish_decision(  # noqa: SLF001
                 request=request,

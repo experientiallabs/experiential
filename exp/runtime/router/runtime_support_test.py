@@ -10,6 +10,7 @@ import pytest
 
 from exp.common.models import (
     CandidateTokenPrice,
+    ModelMessage,
     ModelRequest,
     ModelResponse,
     NumericMeasurement,
@@ -28,12 +29,14 @@ from exp.runtime.router.runtime_support import (
     candidate_completion_economics,
     candidate_reservation_economics,
     decision_content_id,
+    fitted_quality_gain,
+    request_token_upper_bound,
     sticky_decision,
 )
 from exp.runtime.router.runtime_test import _DIGEST, _Catalog, _Client, _fixture, _request
 
 _REQUEST_SHA = "c" * 64
-_FEATURE = "feature " * 8
+_PROMPT_TOKENS = 68
 
 
 def _price() -> CandidateTokenPrice:
@@ -248,7 +251,7 @@ def test_same_alias_and_disabled_gate_keep_pure_sticky_behavior() -> None:
         episode_decision=episode,
         proposed=_decision(policy, alias="baseline", episode_id="episode-a"),
         request_sha256=_REQUEST_SHA,
-        feature=_FEATURE,
+        prompt_token_upper_bound=_PROMPT_TOKENS,
         candidate_prices={},
     )
 
@@ -268,7 +271,7 @@ def test_same_alias_and_disabled_gate_keep_pure_sticky_behavior() -> None:
         episode_decision=episode,
         proposed=_decision(disabled_policy, alias="cheap", episode_id="episode-a"),
         request_sha256=_REQUEST_SHA,
-        feature=_FEATURE,
+        prompt_token_upper_bound=_PROMPT_TOKENS,
         candidate_prices={
             "baseline": _cache_price("baseline", input_rate=0.5),
             "cheap": _cache_price("cheap", input_rate=0.1),
@@ -291,7 +294,7 @@ def test_large_fitted_gain_over_cleared_amortization_switches_and_is_recorded() 
         episode_decision=episode,
         proposed=proposed,
         request_sha256=_REQUEST_SHA,
-        feature=_FEATURE,
+        prompt_token_upper_bound=_PROMPT_TOKENS,
         candidate_prices={
             "baseline": _cache_price("baseline", input_rate=0.5),
             "cheap": _cache_price("cheap", input_rate=0.1),
@@ -326,7 +329,7 @@ def test_small_gain_or_unknown_economics_suppresses_the_switch() -> None:
         episode_decision=episode,
         proposed=proposed,
         request_sha256=_REQUEST_SHA,
-        feature=_FEATURE,
+        prompt_token_upper_bound=_PROMPT_TOKENS,
         candidate_prices=warm_prices,
     )
     unpriced = cache_aware_episode_decision(
@@ -335,7 +338,7 @@ def test_small_gain_or_unknown_economics_suppresses_the_switch() -> None:
         episode_decision=_decision(policy, alias="baseline", episode_id="episode-a"),
         proposed=_decision(policy, alias="cheap", episode_id="episode-a"),
         request_sha256=_REQUEST_SHA,
-        feature=_FEATURE,
+        prompt_token_upper_bound=_PROMPT_TOKENS,
         candidate_prices={},
     )
 
@@ -343,3 +346,41 @@ def test_small_gain_or_unknown_economics_suppresses_the_switch() -> None:
         assert decision.selected_alias == "baseline"
         assert decision.switch_outcome == "switch_suppressed_cache"
         assert decision.decision_id == decision_content_id(decision)
+
+
+def test_later_messages_raise_the_switch_threshold() -> None:
+    """The forfeited cache covers the whole request, so a long history can keep the alias."""
+    policy, _, bank, _, _ = _fixture()
+    short = _request()
+    history = ModelMessage(role="user", content="earlier turn " * 400)
+    long = short.model_copy(update={"messages": (*short.messages, history)})
+    prices = {
+        "baseline": _cache_price("baseline", input_rate=0.5, cached=0.05),
+        "cheap": _cache_price("cheap", input_rate=0.1, write=1.0),
+    }
+    gain = fitted_quality_gain(bank, incumbent_alias="baseline", challenger_alias="cheap")
+    short_cost = cache_switch_amortization_usd(
+        prompt_token_upper_bound=request_token_upper_bound(short),
+        sticky_price=prices["baseline"],
+        proposed_price=prices["cheap"],
+    )
+    assert gain is not None and gain > 0 and short_cost is not None
+    gate = CacheSwitchGuard(switch_gain_per_amortized_usd=gain / (2 * short_cost))
+    gated = policy.model_copy(
+        update={"guard": policy.guard.model_copy(update={"cache_switch": gate})}
+    )
+
+    outcomes = [
+        cache_aware_episode_decision(
+            policy=gated,
+            bank=bank,
+            episode_decision=_decision(gated, alias="baseline", episode_id="episode-a"),
+            proposed=_decision(gated, alias="cheap", episode_id="episode-a"),
+            request_sha256=_REQUEST_SHA,
+            prompt_token_upper_bound=request_token_upper_bound(request),
+            candidate_prices=prices,
+        ).switch_outcome
+        for request in (short, long)
+    ]
+
+    assert outcomes == ["switched", "switch_suppressed_cache"]
