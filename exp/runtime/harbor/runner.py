@@ -85,11 +85,13 @@ def _result(path: Path) -> TrialResult:
     raw = json.loads(path.read_bytes(), object_pairs_hook=reject_duplicate_json_keys)
     if not isinstance(raw, dict):
         raise ValueError("Expected a Harbor trial receipt.")
-    if raw.get("exception_info"):
-        return TrialResult(status="error", error_code="trial_failed")
     verifier = raw.get("verifier_result")
     rewards = verifier.get("rewards") if isinstance(verifier, dict) else None
     if not rewards or (isinstance(rewards, dict) and rewards.get("scored") == 0):
+        # Harbor still verifies a trial whose agent timed out, so a recorded
+        # reward below is kept; only a receipt with no reward is a failure.
+        if raw.get("exception_info"):
+            return TrialResult(status="error", error_code="trial_failed")
         return TrialResult(status="unscored", error_code="verifier_unscored")
     if not isinstance(rewards, dict) or set(rewards) != {"reward"}:
         return TrialResult(status="error", error_code="invalid_reward")
