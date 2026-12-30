@@ -26,6 +26,7 @@ from exp.common.routing import KnnRouterPolicy, RoutingDecision, router_feature_
 from exp.common.routing.bank import KnnEvidenceBank
 from exp.common.routing.decision import fitted_quality_gain, policy_content_sha256
 from exp.common.routing.policy import SwitchOutcome
+from exp.runtime.gateway.attempt_tokens import media_input_tokens
 from exp.runtime.models import ResolvedModel
 from exp.runtime.router.economics import (
     RoutedProviderComponent,
@@ -70,10 +71,11 @@ def request_token_upper_bound(request: ModelRequest) -> int:
         request: Provider-neutral request, with every message, tool result, and tool.
 
     Returns:
-        A canonical byte-count upper bound with per-part framing allowance.
+        A canonical byte-count upper bound with per-part framing allowance, plus the
+        gateway's planning tokens for media, which the canonical bytes leave out.
     """
     framing = 64 * (len(request.messages) + len(request.tools) + 1)
-    return len(canonical_json_bytes(request)) + framing
+    return len(canonical_json_bytes(request)) + framing + media_input_tokens(request.messages)
 
 
 def candidate_reservation_economics(

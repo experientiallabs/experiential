@@ -17,10 +17,12 @@ from exp.common.models import (
     OperationEconomics,
     Usage,
 )
+from exp.common.models.content import ImageContentPart, MessageContentPart, TextContentPart
 from exp.common.models.pricing_test import tiered_prices
 from exp.common.models.token_cost import schedule_maximum_cost_nano_usd
 from exp.common.routing import CacheSwitchGuard, KnnRouterPolicy, RoutingDecision
 from exp.common.routing.decision import policy_content_sha256
+from exp.runtime.gateway.attempt_tokens import IMAGE_TOKENS
 from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.router import RouterRuntime
 from exp.runtime.router.runtime_support import (
@@ -384,3 +386,17 @@ def test_later_messages_raise_the_switch_threshold() -> None:
     ]
 
     assert outcomes == ["switched", "switch_suppressed_cache"]
+
+
+def test_request_token_bound_counts_media_left_out_of_serialization() -> None:
+    """Each image adds its planning tokens, while text parts are not counted twice."""
+
+    def bound(*parts: MessageContentPart) -> int:
+        message = ModelMessage(role="user", content="route me", content_parts=parts)
+        return request_token_upper_bound(ModelRequest(messages=(message,)))
+
+    text = TextContentPart(text="route me")
+    image = ImageContentPart(url="https://example.com/a.png")
+
+    assert bound(text) == bound()
+    assert bound(text, image, image) == bound() + 2 * IMAGE_TOKENS
