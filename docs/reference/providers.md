@@ -156,6 +156,26 @@ enters the replay identity of a structured completion plan only once it is decla
 The gateway decides forced tool choice on its own wire path, by its capability-preservation
 policy described under Claude Sonnet 5.5.
 
+## JSON-object output on lanes that refuse it
+
+Some Chat Completions lanes refuse `response_format: {"type": "json_object"}` and accept only
+`json_schema` (Novita's qwen4-35b-a3b answers "does not support 'json_object' response format.
+Supported formats: json_schema."). The catalog declares that per lane:
+
+```toml
+[models.qwen.capabilities]
+supports_structured_output = true
+supports_json_object = false
+```
+
+With `false`, a caller's JSON-object request reaches that lane as a permissive non-strict schema,
+`{"type": "json_schema", "json_schema": {"name": "json_object", "schema": {"type": "object",
+"additionalProperties": true}, "strict": false}}`, when the lane also declares
+`supports_structured_output`. Otherwise the request carries no `response_format`, only the
+JSON-only system instruction every compatible payload already sends. Unset or `true` sends
+`json_object` unchanged. The field does not change the model's identity digest and stays out of
+serialization while unset.
+
 ## Plan connections (ChatGPT, Claude and Antigravity)
 
 A connection may dispatch on a consumer plan instead of an API key: `subscription = "chatgpt"`

@@ -522,6 +522,14 @@ class ModelCapabilities(ContractModel):
             to ``auto``. Like the other wire declarations it stays out of the identity digest, and
             an unset value stays out of serialization, so a structured completion profile that
             binds these capabilities changes only when a catalog declares the fact.
+        supports_json_object: Whether this rung accepts ``response_format: {"type":
+            "json_object"}``. ``None`` is unknown and sends the caller's spelling; only an explicit
+            ``False`` changes the wire. A Chat Completions rung then carries a JSON-object request
+            as a permissive non-strict ``json_schema`` (an open object) when it declares
+            ``supports_structured_output``, else with the JSON-only system instruction alone and
+            no ``response_format``. Some lanes refuse ``json_object`` and accept only
+            ``json_schema``. Like the other wire declarations it stays out of the identity digest,
+            and an unset value stays out of serialization.
         cache_point_positions: Where this Bedrock rung accepts a Converse ``cachePoint`` block.
             ``None`` is unknown and keeps every checkpoint the caller's cache markers produce. A
             declared tuple names the only positions the model accepts; the Converse builder drops a
@@ -582,6 +590,7 @@ class ModelCapabilities(ContractModel):
     supports_forced_tool_choice: bool | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    supports_json_object: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     cache_point_positions: tuple[CachePointPosition, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -671,6 +680,7 @@ class ModelCapabilities(ContractModel):
             "reasoning_content_native",
             "system_messages_leading_only",
             "supports_forced_tool_choice",
+            "supports_json_object",
             "cache_point_positions",
             "chat_max_tokens_field",
             "minimum_temperature",
