@@ -45,6 +45,7 @@ export const connectorDirectory: readonly DirectoryConnector[] = [
   entry("gitlab", "GitLab", "https://gitlab.com/api/v4/mcp", "development", "Work with GitLab issues, merge requests, and pipelines."),
   entry("granola", "Granola", "https://mcp.granola.ai/mcp", "productivity", "Search meeting notes, transcripts, and action items."),
   entry("grafana", "Grafana", "https://mcp.grafana.com/mcp", "development", "Query Grafana dashboards, metrics, logs, and alerts."),
+  entry("health-vietnam", "Health Vietnam", "https://healthvietnam.com/mcp", "research", "Search medical guides, clinical calculators, health quizzes, and Vietnam facilities."),
   entry("hex", "Hex", "https://app.hex.tech/mcp", "business", "Query Hex projects and run data analyses."),
   entry("hugging-face", "Hugging Face", "https://huggingface.co/mcp", "research", "Search Hugging Face models, datasets, Spaces, and papers."),
   entry("intercom", "Intercom", "https://mcp.intercom.com/mcp", "business", "Search Intercom conversations, contacts, and help content."),

@@ -15,6 +15,7 @@ import exa from "./exa.svg";
 import gitlab from "./gitlab.svg";
 import grafana from "./grafana.svg";
 import granola from "./granola.svg";
+import healthVietnam from "./health-vietnam.svg";
 import hex from "./hex.svg";
 import huggingFace from "./hugging-face.svg";
 import intercom from "./intercom.svg";
@@ -63,6 +64,7 @@ export const connectorLogos: Readonly<Record<string, string>> = {
   "exa": exa,
   "gitlab": gitlab,
   "granola": granola,
+  "health-vietnam": healthVietnam,
   "grafana": grafana,
   "hex": hex,
   "hugging-face": huggingFace,
