@@ -8,11 +8,13 @@ on:
     paths:
       - "agent/**"
       - ".github/workflows/agent.yml"
+      - ".github/workflows/agent-release.yml"
       - ".github/workflows/desktop-release.yml"
   pull_request:
     paths:
       - "agent/**"
       - ".github/workflows/agent.yml"
+      - ".github/workflows/agent-release.yml"
       - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
 
@@ -53,18 +55,13 @@ jobs:
         run: |
           npm run build
           npm run bundle
-      - name: Smoke the built CLI and the self-contained runner bundle
+      - name: Smoke the built CLI and stage both release packages
         run: |
           set -euo pipefail
           node dist/cli.js --version
-          bundle_dir="$(mktemp -d)"
-          cp dist/runner.mjs "$bundle_dir/"
-          # Outside the package, with no node_modules: a usage error proves the bundle loads.
-          status=0
-          (cd "$bundle_dir" && node runner.mjs) || status=$?
-          test "$status" -eq 2
-      - name: Check the package contents
-        run: npm pack --dry-run
+          stage="$RUNNER_TEMP/exp-code-release"
+          bash scripts/stage-release.sh "$stage"
+          (cd "$stage" && sha256sum --check --strict exp-code-runner.mjs.sha256)
 
   desktop:
     timeout-minutes: 30
