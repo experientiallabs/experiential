@@ -601,3 +601,104 @@ def test_portable_relay_records_empty_final_answer_after_tool_null_stop() -> Non
 
     failed = _attach(TrialResult(status="error", error_code="sandbox_failure"), relay, 1.0)
     assert failed.final_answer is None
+
+
+@pytest.mark.parametrize("tool_calls", ["omitted", None, []])
+def test_portable_relay_rejects_post_tool_null_turn_with_tool_calls_finish(
+    tool_calls: object,
+) -> None:
+    """Mark a missing-tool-calls turn invalid instead of attaching an empty answer."""
+    relay, session = _portable_relay()
+    user = {"role": "user", "content": "Submit the report"}
+    call = {
+        "id": "submit-1",
+        "type": "function",
+        "function": {"name": "submit_report", "arguments": "{}"},
+    }
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                "finish_reason": "tool_calls",
+            }
+        ]
+    }
+    relay.complete({"model": "actor", "messages": [user]})
+    visible = [
+        user,
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "submit-1", "content": "Task complete."},
+    ]
+    broken: dict[str, object] = {"role": "assistant", "content": None, "refusal": None}
+    if tool_calls != "omitted":
+        broken["tool_calls"] = tool_calls
+    session.complete_chat.return_value = {
+        "choices": [{"message": broken, "finish_reason": "tool_calls"}]
+    }
+    relay.complete({"model": "actor", "messages": visible})
+    assert relay.error_code == "actor_invalid_response"
+    assert list(relay.messages) == visible
+
+    attached = _attach(TrialResult(status="error", error_code="sandbox_failure"), relay, 1.0)
+    assert attached.error_code == "actor_invalid_response"
+    assert attached.final_answer is None
+    assert attached.unavailable == ("answer",)
+
+
+def test_non_portable_trial_does_not_coerce_null_stop_to_empty_final_answer() -> None:
+    """Limit post-tool null-content empty final answers strictly to portable trials."""
+    model = GatewayModel(
+        identity="pinned",
+        kind="chat",
+        context_tokens=65536,
+        max_output_tokens=8192,
+        input_usd_per_million=1,
+        output_usd_per_million=1,
+    )
+    settings = GatewaySettings(models={"actor": model})
+    trial = Trial(
+        attempt_id="a" * 64,
+        task=TaskIdentity(slug="task", task_id="x", revision="b" * 64, package_sha256="c" * 64),
+        model="actor",
+        repeat=0,
+        agent="terminus-2",
+        max_turns=3,
+        timeout_seconds=60,
+        maximum_cost_usd=1,
+        gateway_revision=settings.fingerprint,
+    )
+    session = Mock(spec=GatewaySession, fingerprint=settings.fingerprint, last_charge_usd=0.0)
+    relay = TrialRelay(trial, session, settings)
+    user = {"role": "user", "content": "Run a command"}
+    call = {
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": "bash", "arguments": "{}"},
+    }
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                "finish_reason": "tool_calls",
+            }
+        ]
+    }
+    relay.complete({"model": "actor", "messages": [user]})
+    visible = [
+        user,
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "call-1", "content": "ok"},
+    ]
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": None},
+                "finish_reason": "stop",
+            }
+        ]
+    }
+    relay.complete({"model": "actor", "messages": visible})
+    attached = _attach(TrialResult(status="scored", reward=1), relay, 1.0)
+    assert not relay.partial
+    assert attached.final_answer is None
+    assert not attached.unavailable

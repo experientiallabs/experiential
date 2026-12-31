@@ -169,7 +169,8 @@ def _attach(result: TrialResult, relay: TrialRelay | None, elapsed: float) -> Tr
             elif last.get("role") == "assistant" and isinstance(answer, str):
                 changes["final_answer"] = answer
             elif (
-                last.get("role") == "assistant"
+                relay.trial.agent == "portable"
+                and last.get("role") == "assistant"
                 and answer is None
                 and result.status != "error"
                 and relay.stop_reason == "stop"

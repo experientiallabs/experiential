@@ -199,11 +199,20 @@ class Gateway:
         if len(raw) > _MAX_BYTES:
             raise ValueError("Oversized gateway response. Check the model limits.")
         rows = _rows(_decode(raw)["choices"])
-        if len(rows) != 1 or rows[0].get("finish_reason") not in ("stop", "tool_calls"):
+        if len(rows) != 1:
+            raise ValueError("Incomplete gateway response. Inspect the model limits.")
+        finish = rows[0].get("finish_reason")
+        if finish not in ("stop", "tool_calls"):
             raise ValueError("Incomplete gateway response. Inspect the model limits.")
         message = _object(rows[0]["message"])
         if message.get("role") != "assistant":
             raise ValueError("Invalid model message. Check the gateway protocol.")
+        if (
+            finish == "tool_calls"
+            and message.get("tool_calls") in (None, [])
+            and not isinstance(message.get("content"), str)
+        ):
+            raise ValueError("Incomplete gateway response. Inspect the model limits.")
         return message
 
 

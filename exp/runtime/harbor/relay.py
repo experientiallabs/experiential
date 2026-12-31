@@ -47,6 +47,16 @@ from exp.runtime.simulation.driver import (
 _MAX_BYTES = 8 * 1024 * 1024
 
 
+def _missing_tool_calls(finish: object, message: object) -> bool:
+    """Return True when finish_reason claims tool_calls without calls or text."""
+    return (
+        finish == "tool_calls"
+        and isinstance(message, dict)
+        and message.get("tool_calls") in (None, [])
+        and not isinstance(message.get("content"), str)
+    )
+
+
 def _grade_event(body: JsonObject) -> tuple[JsonObject, str | None] | None:
     """Read only the terminal rubric and a recognized episode stop from the current event."""
     history = body.get("messages")
@@ -202,8 +212,10 @@ class TrialRelay:
         self.stop_reason = (
             reason if reason in ("stop", "tool_calls", "length", "content_filter") else None
         )
-        if self.stop_reason not in ("stop", "tool_calls"):
-            # Never promote a truncated completion to a final answer.
+        if self.stop_reason not in ("stop", "tool_calls") or _missing_tool_calls(
+            self.stop_reason, message
+        ):
+            # Never promote a truncated or missing-tool-calls completion to a final answer.
             self._record_visible(history)
             return
         if self.trial.agent == "portable":
@@ -286,10 +298,11 @@ class TrialRelay:
         choices = response.get("choices")
         choice = choices[0] if isinstance(choices, list) and len(choices) == 1 else None
         finish = choice.get("finish_reason") if isinstance(choice, dict) else None
+        message = choice.get("message") if isinstance(choice, dict) else None
         self.error_code = None
         if finish == "length":
             self.error_code = f"{self.role}_output_limit"
-        elif finish not in ("stop", "tool_calls"):
+        elif finish not in ("stop", "tool_calls") or _missing_tool_calls(finish, message):
             self.error_code = f"{self.role}_invalid_response"
         if actor:
             self._record_actor(body, response)

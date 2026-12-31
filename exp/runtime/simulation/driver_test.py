@@ -1083,3 +1083,79 @@ def test_actor_refusal_never_coerced_to_empty_answer(
 
     with pytest.raises(ValueError, match="refused"):
         Episode(_task(), complete).run(actor="actor")
+
+
+@pytest.mark.parametrize("extra", [{}, {"tool_calls": None}, {"tool_calls": []}])
+def test_gateway_rejects_null_tool_calls_finish_without_calls(
+    monkeypatch: pytest.MonkeyPatch,
+    extra: Record,
+) -> None:
+    """Reject a finish_reason='tool_calls' turn with null content and no tool calls."""
+    monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
+    monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid/v1")
+    monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
+    null_tool_msg: Record = {"role": "assistant", "content": None, "refusal": None, **extra}
+    payloads = [
+        {
+            "choices": [
+                {
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call-1",
+                                "type": "function",
+                                "function": {"name": "search", "arguments": "{}"},
+                            }
+                        ],
+                    },
+                }
+            ]
+        },
+        {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": _message('{"observation":"Task complete."}'),
+                }
+            ]
+        },
+        {"choices": [{"finish_reason": "tool_calls", "message": null_tool_msg}]},
+    ]
+    responses = iter(payloads)
+    headers = {"x-gateway-alias-revision": "pinned", "x-gateway-alias": "world"}
+
+    with patch.object(driver, "HTTPSConnection", autospec=True) as connect:
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.getheader.side_effect = headers.get
+        response.read.side_effect = lambda _n: json.dumps(next(responses)).encode()
+        with pytest.raises(ValueError, match="Incomplete gateway response"):
+            Episode(_task(), Gateway()).run(actor="actor")
+    assert connect.call_count == 3
+
+
+def test_gateway_accepts_stop_null_and_tool_calls_with_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep finish_reason='stop' null turns and text-bearing tool_calls finishes valid."""
+    monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
+    monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid/v1")
+    monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
+    null_stop: Record = {"role": "assistant", "content": None, "refusal": None}
+    text_reply: Record = {"role": "assistant", "content": '{"results":{"name":true}}'}
+    payloads = iter(
+        [
+            {"choices": [{"finish_reason": "stop", "message": null_stop}]},
+            {"choices": [{"finish_reason": "tool_calls", "message": text_reply}]},
+        ]
+    )
+    with patch.object(driver, "HTTPSConnection", autospec=True) as connect:
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = lambda _n: json.dumps(next(payloads)).encode()
+        gateway = Gateway()
+        assert gateway({"model": "actor"}) == null_stop
+        assert gateway({"model": "world"}) == text_reply
