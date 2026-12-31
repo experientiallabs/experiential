@@ -31,6 +31,7 @@ from exp.common.models.usage_observability import (
 )
 from exp.common.traces.ingest.json_strict import reject_duplicate_json_keys
 from exp.runtime.gateway.images_contracts import ImagesRequest
+from exp.runtime.gateway.json_object import JsonObjectFormat, json_object_response_format
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
@@ -63,6 +64,7 @@ from exp.runtime.models.providers.instruction_turns import (
     fold_trailing_instruction_turns,
 )
 from exp.runtime.models.providers.json_prefix import incomplete_json_object_prefix
+from exp.runtime.models.providers.openai_payloads import instruct_json_object
 from exp.runtime.models.providers.openrouter_routing import (
     OPENROUTER_PROVIDER_ID,
     openrouter_cache_writes_within_reads,
@@ -100,6 +102,7 @@ def openai_compatible_request(
     sampling_requires_reasoning_none: bool = False,
     deepseek_reasoning_history: bool = False,
     system_messages_leading_only: bool = False,
+    json_object_format: JsonObjectFormat = "json_object",
 ) -> JsonObject:
     """Convert a EXP request into one non-streaming Chat Completions payload.
 
@@ -121,6 +124,9 @@ def openai_compatible_request(
         system_messages_leading_only: Fold non-leading instruction turns into user text,
             matching ``fold_instruction_turns_after_the_first`` in the streaming builder.
         sampling_requires_reasoning_none: Whether sampling controls require disabling reasoning.
+        json_object_format: How this route carries a JSON-object request; any spelling other
+            than ``json_object`` also adds the JSON-only system instruction, matching the
+            streaming builder.
 
     Returns:
         A JSON object for ``/chat/completions``.
@@ -134,12 +140,17 @@ def openai_compatible_request(
         messages = fold_trailing_instruction_turns(messages)
     if system_messages_leading_only:
         messages = fold_instruction_turns_after_the_first(messages)
+    wire_messages: list[JsonObject] = [
+        _openai_message(message, deepseek_reasoning_history=deepseek_reasoning_history)
+        for message in messages
+    ]
+    if request.json_object_output and json_object_format != "json_object":
+        # The route refuses the json_object spelling, so the instruction
+        # states the contract (alone, or beside the permissive schema).
+        instruct_json_object(wire_messages)
     payload: JsonObject = {
         "model": model_id,
-        "messages": [
-            _openai_message(message, deepseek_reasoning_history=deepseek_reasoning_history)
-            for message in messages
-        ],
+        "messages": cast("JsonValue", wire_messages),
         "stream": False,
     }
     if request.tools:
@@ -183,8 +194,10 @@ def openai_compatible_request(
     del supports_logprobs
     if request.maximum_output_tokens is not None:
         payload[token_limit_key] = request.maximum_output_tokens
-    if request.json_object_output:
-        payload["response_format"] = {"type": "json_object"}
+    if request.json_object_output and (
+        response_format := json_object_response_format(json_object_format)
+    ):
+        payload["response_format"] = response_format
     if supports_reasoning and effective_reasoning_effort is not None:
         if reasoning_wire_format == "reasoning":
             payload["reasoning"] = {"effort": effective_reasoning_effort}
@@ -597,6 +610,7 @@ class OpenAICompatibleClient(OpenAIEmbeddingMixin):
         reasoning_content_native: bool = False,
         system_messages_leading_only: bool = False,
         supports_forced_tool_choice: bool | None = None,
+        json_object_format: JsonObjectFormat = "json_object",
     ) -> None:
         """Create one compatible client with explicit model wire capabilities.
 
@@ -619,6 +633,7 @@ class OpenAICompatibleClient(OpenAIEmbeddingMixin):
         ``supports_forced_tool_choice = False`` declares that this origin
         refuses a ``required`` or named ``tool_choice``; the rung then declines
         a forced choice before dispatch (``None`` forces as requested).
+        ``json_object_format`` is how it carries a JSON-object request.
         """
         super().__init__(
             model=model,
@@ -661,6 +676,7 @@ class OpenAICompatibleClient(OpenAIEmbeddingMixin):
         self._deepseek_reasoning_history = is_deepseek_base_url(self._base_url)
         self._system_messages_leading_only = system_messages_leading_only
         self._refuses_forced_tool_choice = supports_forced_tool_choice is False
+        self._json_object_format: JsonObjectFormat = json_object_format
 
     def gateway_wire_profile(self) -> GatewayWireProfile:
         """Return the Chat Completions wire profile for this connection."""
@@ -702,6 +718,7 @@ class OpenAICompatibleClient(OpenAIEmbeddingMixin):
             deepseek_reasoning_history=self._deepseek_reasoning_history,
             system_messages_leading_only=self._system_messages_leading_only,
             refuses_forced_tool_choice=self._refuses_forced_tool_choice,
+            json_object_format=self._json_object_format,
             # Tencent's prefix cache is per node behind its load balancer;
             # prompt_cache_key pins a session to one node (verified live
             # 2026-09-05). The hint stays host-keyed: a rung declaring
@@ -737,6 +754,7 @@ class OpenAICompatibleClient(OpenAIEmbeddingMixin):
             sampling_requires_reasoning_none=self._sampling_requires_reasoning_none,
             deepseek_reasoning_history=self._deepseek_reasoning_history,
             system_messages_leading_only=self._system_messages_leading_only,
+            json_object_format=self._json_object_format,
         )
 
     def _parse_response(self, payload: JsonObject, *, latency_seconds: float) -> ModelResponse:

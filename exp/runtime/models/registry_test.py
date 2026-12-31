@@ -855,12 +855,46 @@ def test_resolution_threads_a_forced_tool_choice_refusal_to_compatible_rungs(
     assert resolved.client.gateway_wire_profile().refuses_forced_tool_choice is refuses
 
 
+@pytest.mark.parametrize(
+    ("declared", "structured", "expected"),
+    [
+        (None, False, "json_object"),
+        (True, True, "json_object"),
+        (False, True, "json_schema"),
+        (False, False, "instruction"),
+    ],
+)
+def test_resolution_threads_the_json_object_spelling_to_compatible_rungs(
+    declared: bool | None, structured: bool, expected: str
+) -> None:
+    """Only an explicit ``supports_json_object = False`` changes how json_object rides the wire."""
+    catalog = RuntimeModelCatalog(
+        _catalog(
+            provider="openai-compatible",
+            base_url="https://relay.example.test/v1",
+            capabilities=ModelCapabilities(
+                supports_json_object=declared, supports_structured_output=structured
+            ),
+        ),
+        environment={"FIXTURE_API_KEY": "fixture-key"},
+        transport_factory=ScriptedJsonTransport,
+    )
+    resolved = catalog.resolve("fixture-model")
+    assert isinstance(resolved.client, OpenAICompatibleClient)
+    assert resolved.client.gateway_wire_profile().json_object_format == expected
+
+
 @pytest.mark.parametrize("surface", ("azure_openai", "azure_foundry", "vertex_maas"))
 def test_forced_tool_choice_refusal_reaches_azure_and_vertex_compatible_clients(
     surface: str,
 ) -> None:
-    """Azure Chat, Foundry and Vertex Model Garden MaaS clients carry the declaration too."""
-    capabilities = ModelCapabilities(supports_completions=True, supports_forced_tool_choice=False)
+    """Azure Chat, Foundry and Vertex Model Garden MaaS clients carry the declarations too."""
+    capabilities = ModelCapabilities(
+        supports_completions=True,
+        supports_forced_tool_choice=False,
+        supports_json_object=False,
+        supports_structured_output=True,
+    )
     match surface:
         case "vertex_maas":
             catalog = _catalog(
@@ -891,6 +925,7 @@ def test_forced_tool_choice_refusal_reaches_azure_and_vertex_compatible_clients(
     client = runtime.resolve("fixture-model").client
     assert isinstance(client, OpenAICompatibleClient)
     assert client.gateway_wire_profile().refuses_forced_tool_choice is True
+    assert client.gateway_wire_profile().json_object_format == "json_schema"
 
 
 def test_anthropic_connection_geography_reaches_both_client_paths() -> None:

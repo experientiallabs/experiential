@@ -846,6 +846,7 @@ def dialect_stream_payload(
             reasoning_output_exposed=profile.reasoning_output_exposed,
             deepseek_reasoning_history=profile.deepseek_reasoning_history,
             system_messages_leading_only=profile.system_messages_leading_only,
+            json_object_format=profile.json_object_format,
             forwards_service_tier=profile.forwards_tier(provider_request.service_tier),
             forwards_prompt_cache_key=profile.forwards_prompt_cache_key,
             forwards_cache_control=profile.forwards_cache_control,

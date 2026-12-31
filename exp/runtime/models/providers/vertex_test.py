@@ -628,6 +628,29 @@ def test_vertex_openapi_client_posts_chat_completions_with_a_bearer_token() -> N
     assert payload["stream"] is False
 
 
+def test_vertex_openapi_buffered_completion_honors_the_json_object_spelling() -> None:
+    """A MaaS rung declared schema-only sends the permissive schema on buffered calls too."""
+    transport = ScriptedJsonTransport(
+        [JsonHttpResponse(status_code=200, body=_chat_completion_response())]
+    )
+    client = VertexOpenAIClient(
+        model=_snapshot("vertex", "deepseek-ai/deepseek-v3.2-maas"),
+        api_key='{"placeholder": true}',
+        base_url=_GLOBAL_BASE_URL,
+        transport=transport,
+        token_provider=lambda: "fixture-bearer-token",
+        json_object_format="json_schema",
+    )
+
+    client.complete(_request().model_copy(update={"json_object_output": True}))
+
+    payload = transport.requests[0][2]
+    response_format = payload["response_format"]
+    assert isinstance(response_format, dict)
+    assert response_format["type"] == "json_schema"
+    assert client.gateway_wire_profile().json_object_format == "json_schema"
+
+
 def test_vertex_openapi_profile_is_the_compatible_dialect_on_the_vertex_host() -> None:
     """The native profile speaks openai_compatible at the openapi route with the MaaS id."""
     provider = _StatefulTokenProvider("token-first")

@@ -13,6 +13,7 @@ from exp.common.models.azure_endpoints import (
     infer_azure_api_surface,
     strip_model_inference_root,
 )
+from exp.runtime.gateway.json_object import JsonObjectFormat
 from exp.runtime.models.credentials import ModelCredentialError
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
@@ -238,6 +239,7 @@ class AzureClient(OpenAICompatibleClient):
         chat_max_tokens_field: ChatMaxTokensField | None = None,
         sampling_requires_reasoning_none: bool = False,
         supports_forced_tool_choice: bool | None = None,
+        json_object_format: JsonObjectFormat = "json_object",
     ) -> None:
         """Create a client bound to one endpoint, key, API version, and deployment.
 
@@ -253,6 +255,8 @@ class AzureClient(OpenAICompatibleClient):
                 requested maximum output tokens.
             supports_forced_tool_choice: ``False`` declares the deployment refuses a forced
                 ``tool_choice``, so the rung declines one before dispatch.
+            json_object_format: How the rung carries a JSON-object request
+                (``exp.runtime.gateway.json_object.json_object_format``).
             chat_max_tokens_field: Name of the Chat output token parameter on this endpoint.
             reasoning_effort: Requested reasoning level when supported by the model.
             sampling_requires_reasoning_none: Whether sampling controls require disabling
@@ -308,6 +312,7 @@ class AzureClient(OpenAICompatibleClient):
             chat_max_tokens_field=chat_max_tokens_field,
             sampling_requires_reasoning_none=sampling_requires_reasoning_none,
             supports_forced_tool_choice=supports_forced_tool_choice,
+            json_object_format=json_object_format,
         )
         self._api_version = api_version
         self._api_surface = api_surface
