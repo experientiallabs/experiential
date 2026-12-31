@@ -206,7 +206,10 @@ def test_precommit_and_synthesized_output_is_inspected_before_settlement(
         assert "withhold-marker" not in response.text
         assert "blocked by a gateway guardrail" in response.text
         blocked_input = path.endswith("-input")
-        assert len(provider_requests) == (0 if blocked_input else 1)
+        # A zero-token `stop` is an empty completion: the single rung is
+        # redialed once before the exhausted ladder's output is inspected.
+        dials = 2 if path == "empty-search" else 1
+        assert len(provider_requests) == (0 if blocked_input else dials)
         if blocked_input:
             assert any(
                 "withhold-marker" in request.model_dump_json() for request in policy.requests
@@ -216,7 +219,11 @@ def test_precommit_and_synthesized_output_is_inspected_before_settlement(
         with sqlite3.connect(components.ledger.database_path) as connection:
             assert connection.execute(
                 "select state, failure_class from gateway_attempts"
-            ).fetchall() == ([] if blocked_input else [("failed", "guardrail")])
+            ).fetchall() == (
+                []
+                if blocked_input
+                else [("failed", "empty_completion")] * (dials - 1) + [("failed", "guardrail")]
+            )
             assert connection.execute(
                 "select terminal_state, terminal_at is not null from gateway_requests"
             ).fetchall() == [("failed", 1)]
