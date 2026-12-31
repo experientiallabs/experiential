@@ -1,6 +1,7 @@
 """Exercise deterministic, corpus-scoped preparation redaction."""
 
 import json
+from typing import Literal
 
 import pytest
 
@@ -88,3 +89,45 @@ def test_detected_identifiers_survive_sentence_boundaries_as_single_tokens() -> 
         token, count = redact(value)
         assert count == 1
         assert redact(f"{prefix}{value}.") == (f"{prefix}{token}.", 1)
+
+
+@pytest.mark.parametrize("mode", ["C", "D"])
+def test_function_name_without_parameters_stays_readable(mode: Literal["C", "D"]) -> None:
+    """Keep a declared function name while masking people in similar records."""
+    redact = CorpusRedactor(RedactionPolicy(mode=mode), "a" * 64)
+    tool: JsonObject = {
+        "type": "function",
+        "function": {"name": "list_open_tickets", "description": "List open tickets."},
+    }
+    trace: JsonObject = {
+        "spans": [
+            {"attributes": {"exp.request.tools": [tool]}},
+            {"attributes": {"gen_ai.tool.definitions": json.dumps([tool])}},
+        ]
+    }
+    assert redact(trace) == (trace, 0)
+    records: tuple[JsonObject, ...] = (
+        {"name": "jsmith", "description": "Customer"},
+        {"function": {"name": "jsmith", "description": "Customer"}},
+        {"type": "customer", "function": {"name": "jsmith"}},
+        {"type": "function", "function": {"owner": {"name": "jsmith"}}},
+        {"type": "function", "function": {"name": "John Smith"}},
+    )
+    for record in records:
+        clean, count = redact(record)
+        assert count == 1
+        assert "jsmith" not in str(clean) and "John Smith" not in str(clean)
+
+
+@pytest.mark.parametrize("mode", ["C", "D"])
+def test_person_name_is_masked_in_recorded_completion(mode: Literal["C", "D"]) -> None:
+    """Mask a person in a completion even when the record resembles a tool declaration."""
+    redact = CorpusRedactor(RedactionPolicy(mode=mode), "a" * 64)
+    record = {"type": "function", "function": {"name": "jsmith"}, "team": "billing"}
+    trace: JsonObject = {"spans": [{"attributes": {"gen_ai.completion": json.dumps(record)}}]}
+
+    clean, count = redact(trace)
+
+    assert count == 1
+    assert "jsmith" not in str(clean)
+    assert "billing" in str(clean)

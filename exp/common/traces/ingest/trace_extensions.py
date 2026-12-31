@@ -33,6 +33,8 @@ OUTCOME_FAILURE_CODE_KEY = "exp.outcome.failure.code"
 OUTCOME_FAILURE_MESSAGE_KEY = "exp.outcome.failure.message"
 OUTCOME_FAILURE_RETRYABLE_KEY = "exp.outcome.failure.retryable"
 
+_SCHEMALESS_FUNCTION_FIELDS = frozenset({"name", "description", "strict"})
+
 _NONFAILURE_STATUSES: dict[str, Literal["success", "abandoned", "unknown"]] = {
     "success": "success",
     "abandoned": "abandoned",
@@ -260,6 +262,10 @@ def collect_tools(
 def _tool_schema(raw_tool: JsonValue, *, error_type: type[ValueError]) -> ToolSchema:
     """Convert one declared function tool definition to the canonical tool contract.
 
+    A chat function that omits its schema takes no arguments, so it reads as an empty schema.
+    The empty default requires the standard chat function shape. An extra field on
+    the tool or function could contain a misplaced schema.
+
     Args:
         raw_tool: One declared tool definition.
         error_type: Source-specific validation exception type.
@@ -269,16 +275,26 @@ def _tool_schema(raw_tool: JsonValue, *, error_type: type[ValueError]) -> ToolSc
 
     Raises:
         ValueError: The declared ``error_type`` when the definition is not an object with a
-            name and an object input schema.
+            name, or its input schema is invalid or missing without a defined meaning.
     """
     if not isinstance(raw_tool, dict):
         raise error_type("tool definitions must be objects")
-    candidate = raw_tool.get("function") if raw_tool.get("type") == "function" else raw_tool
+    is_function = raw_tool.get("type") == "function"
+    candidate = raw_tool.get("function") if is_function else raw_tool
     if not isinstance(candidate, dict):
         raise error_type("function tool definitions need a function object")
     name = required_text(candidate.get("name"), "tool definition name", error_type=error_type)
     description = candidate.get("description")
-    schema = candidate.get("input_schema", candidate.get("parameters", candidate.get("schema")))
+    omitted: JsonObject | None = (
+        {}
+        if is_function
+        and raw_tool.keys() == {"type", "function"}
+        and candidate.keys() <= _SCHEMALESS_FUNCTION_FIELDS
+        else None
+    )
+    schema = candidate.get(
+        "input_schema", candidate.get("parameters", candidate.get("schema", omitted))
+    )
     if not isinstance(schema, dict):
         raise error_type(f"tool {name!r} needs an object input schema")
     return ToolSchema(

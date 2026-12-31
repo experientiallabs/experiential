@@ -17,6 +17,7 @@ from exp.common.core.artifacts import (
     redact_recorded_json,
     sha256_json,
 )
+from exp.common.traces.ingest.trace_extensions import REQUEST_TOOLS_KEY
 
 type Category = Literal["email", "phone", "name", "order", "account", "ip", "address"]
 
@@ -62,6 +63,12 @@ _PATTERNS: dict[Category, re.Pattern[str]] = {
         r"(?i)\b\d{1,6} (?:[\w.-]+ ){1,5}(?:street|st|road|rd|drive|dr|avenue|ave|lane|ln)\b"
     ),
 }
+
+
+_TOOL_DECLARATION_PATHS = frozenset(
+    ("spans", None, "attributes", key, None)
+    for key in (REQUEST_TOOLS_KEY, "gen_ai.tool.definitions")
+)
 
 
 class RedactionPolicy(ContractModel):
@@ -137,9 +144,30 @@ class CorpusRedactor:
         parts.append(value[offset:])
         return "".join(parts), count
 
-    def _scrub(self, value: JsonValue, category: Category | None = None) -> tuple[JsonValue, int]:
-        """Apply detectors to nested payloads, including JSON-encoded tool arguments."""
+    def _scrub(
+        self,
+        value: JsonValue,
+        category: Category | None = None,
+        *,
+        path: tuple[str | None, ...] = (),
+        is_function: bool = False,
+    ) -> tuple[JsonValue, int]:
+        """Apply detectors to nested payloads, including JSON-encoded tool arguments.
+
+        Args:
+            value: JSON payload to scrub.
+            category: Identifier category implied by the containing field.
+            path: Position in the trace, with ``None`` marking a list element.
+            is_function: Whether this object defines a function in the declared tools.
+
+        Returns:
+            Scrubbed payload and the number of replacements.
+
+        Raises:
+            ValueError: Redaction would merge two object keys.
+        """
         if isinstance(value, dict):
+            is_tool = path in _TOOL_DECLARATION_PATHS and value.get("type") == "function"
             result: JsonObject = {}
             count = 0
             for key, item in value.items():
@@ -149,27 +177,36 @@ class CorpusRedactor:
                         "redaction would merge object keys, review the selected categories"
                     )
                 field = _FIELDS.get(key.casefold())
-                if key == "name" and not any(
-                    k in value
-                    for k in (
-                        "role",
-                        "arguments",
-                        "parameters",
-                        "input_schema",
-                        "span_id",
-                        "type",
-                        "properties",
+                if (
+                    key == "name"
+                    and not is_function
+                    and not any(
+                        k in value
+                        for k in (
+                            "role",
+                            "arguments",
+                            "parameters",
+                            "input_schema",
+                            "span_id",
+                            "type",
+                            "properties",
+                        )
                     )
                 ):
                     field = "name"
-                result[label], changed = self._scrub(item, field)
+                result[label], changed = self._scrub(
+                    item,
+                    field,
+                    path=(*path, key),
+                    is_function=is_tool and key == "function",
+                )
                 count += changes + changed
             return result, count
         if isinstance(value, list):
             items: list[JsonValue] = []
             count = 0
             for child in value:
-                cleaned, changed = self._scrub(child, category)
+                cleaned, changed = self._scrub(child, category, path=(*path, None))
                 items.append(cleaned)
                 count += changed
             return items, count
@@ -185,7 +222,7 @@ class CorpusRedactor:
             except (ValueError, RecursionError):
                 decoded = None
             if isinstance(decoded, dict | list):
-                clean, count = self._scrub(decoded)
+                clean, count = self._scrub(decoded, path=path)
                 if count:
                     return canonical_json_bytes(clean).decode(), count
                 return value, 0

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -153,3 +154,42 @@ def test_mixed_checkpoint_retains_both_drafts_and_tool_evidence(tmp_path: Path) 
     assert replay.draft_count == evidence.counts.unanswered == 2
     assert replay.replayable_count == evidence.counts.replayable == 2
     assert [e.reason for e in replay.exclusions] == ["tool_call"]
+
+
+@pytest.mark.parametrize("mode", ["B", "C", "D"])
+def test_function_without_parameters_survives_preparation(
+    tmp_path: Path, mode: Literal["B", "C", "D"]
+) -> None:
+    """Keep a conversation and its tool name when one function declares no parameters."""
+    omitted = {"name": "list_open_tickets", "description": "List open tickets."}
+    full = {"name": "close_ticket", "parameters": {"type": "object"}}
+    call = {
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": "list_open_tickets", "arguments": "{}"},
+    }
+    path = tmp_path / "chat.json"
+    path.write_text(
+        json.dumps(
+            {
+                "id": "request-7",
+                "tools": [{"type": "function", "function": tool} for tool in (omitted, full)],
+                "messages": [
+                    {"role": "user", "content": "What is open?"},
+                    {"role": "assistant", "content": None, "tool_calls": [call]},
+                    {"role": "tool", "tool_call_id": "call-1", "content": "2 open"},
+                    {"role": "assistant", "content": "Two tickets are open."},
+                ],
+            }
+        )
+    )
+    store = ProjectStore(tmp_path / "root", "work")
+    inputs = PrepareInput(path=path, source="chat-json", redaction=RedactionPolicy(mode=mode))
+    preview = plan_prepare(store, inputs)
+    assert preview.report.accepted_traces == 1 and not preview.report.issues
+    graph = load_prepared_evidence(store, execute_prepare(store, inputs, preview))
+    assert [action.name for item in graph.calls for action in item.actions] == ["list_open_tickets"]
+    for item in graph.inputs:
+        assert isinstance(item.tools, list)
+        functions = [tool["function"] for tool in item.tools if isinstance(tool, dict)]
+        assert functions == [omitted, full]
