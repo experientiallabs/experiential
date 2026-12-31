@@ -26,6 +26,15 @@ from exp.runtime.models.spend_ceiling import observed_token_usage
 _MAX_BYTES = 8 * 1024 * 1024
 
 
+def _same_turn(recorded: JsonObject, replayed: JsonObject) -> bool:
+    """Allow a driver to omit the gateway's null refusal on assistant turns."""
+    if recorded == replayed:
+        return True
+    if recorded.get("role") != "assistant":
+        return False
+    return {"refusal": None, **recorded} == {"refusal": None, **replayed}
+
+
 class TrialRelay:
     """One serial admission boundary that records the visible side of a trial."""
 
@@ -81,7 +90,12 @@ class TrialRelay:
             self.messages = ()
             return
         ordered = tuple(m for m in cleaned if isinstance(m, dict))
-        if len(ordered) != len(cleaned) or ordered[: len(self.messages)] != self.messages:
+        replay = zip(self.messages, ordered, strict=False)
+        if (
+            len(ordered) != len(cleaned)
+            or len(history) < len(self.messages)
+            or not all(_same_turn(old, new) for old, new in replay)
+        ):
             self.partial = True
         self.messages = ordered
 
