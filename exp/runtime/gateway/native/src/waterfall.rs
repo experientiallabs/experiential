@@ -902,7 +902,8 @@ pub use wire::{DeploymentWire, RoutePolicy, WaterfallContext};
 mod empty;
 use empty::settle_output_less;
 pub(crate) use empty::{
-    billed_empty_completion, empty_completion_failure, unreported_empty_completion,
+    billed_empty_completion, committed_empty_completion, empty_completion_failure,
+    reported_empty_completion, unreported_empty_completion,
 };
 
 mod dispatch;
@@ -922,6 +923,8 @@ mod admission_timing_tests;
 mod buffered_ladder_tests;
 #[cfg(test)]
 mod content_filter_ladder_tests;
+#[cfg(test)]
+mod empty_ladder_tests;
 #[cfg(test)]
 mod gemini_signature_ladder_tests;
 #[cfg(test)]

@@ -308,7 +308,7 @@ fn a_billed_stop_with_no_output_is_an_empty_completion() {
 
 #[test]
 fn honest_output_less_endings_are_not_empty_completions() {
-    // A zero-token stop is the provider saying nothing, not billing for it.
+    // A zero-token stop is the reported twin's case, not the billed one.
     assert!(!billed_empty_completion(
         &Event::Completed,
         Some(&usage(Some(0), None))
@@ -346,6 +346,60 @@ fn a_stop_with_no_usage_report_and_no_output_is_an_unreported_empty_completion()
         None
     ));
     assert!(!unreported_empty_completion(&Event::PausedTurn, None));
+}
+
+#[test]
+fn a_stop_reporting_zero_tokens_and_no_output_is_a_reported_empty_completion() {
+    // The provider reports zero output and zero reasoning for a `stop` that
+    // delivered nothing: still an empty completion that takes the ladder.
+    assert!(reported_empty_completion(
+        &Event::Completed,
+        Some(&usage(Some(0), None))
+    ));
+    assert!(reported_empty_completion(
+        &Event::Completed,
+        Some(&usage(Some(0), Some(0)))
+    ));
+    assert!(reported_empty_completion(
+        &Event::Completed,
+        Some(&usage(None, None))
+    ));
+    // Billed and unreported stops are their twins' cases, never this one.
+    assert!(!reported_empty_completion(
+        &Event::Completed,
+        Some(&usage(Some(1), None))
+    ));
+    assert!(!reported_empty_completion(
+        &Event::Completed,
+        Some(&usage(Some(0), Some(30)))
+    ));
+    assert!(!reported_empty_completion(&Event::Completed, None));
+    // Truncation, a stop sequence and a paused turn keep their own shapes.
+    let zero = usage(Some(0), None);
+    assert!(!reported_empty_completion(&Event::Incomplete, Some(&zero)));
+    assert!(!reported_empty_completion(
+        &Event::StoppedAtSequence("END".to_string()),
+        Some(&zero)
+    ));
+    assert!(!reported_empty_completion(&Event::PausedTurn, Some(&zero)));
+}
+
+#[test]
+fn a_committed_stop_that_rendered_nothing_is_empty_whatever_its_usage_says() {
+    for reported in [
+        None,
+        Some(usage(Some(0), None)),
+        Some(usage(Some(4), None)),
+        Some(usage(Some(0), Some(9))),
+    ] {
+        assert!(committed_empty_completion(
+            &Event::Completed,
+            reported.as_ref()
+        ));
+    }
+    let zero = usage(Some(0), None);
+    assert!(!committed_empty_completion(&Event::Incomplete, Some(&zero)));
+    assert!(!committed_empty_completion(&Event::PausedTurn, None));
 }
 
 #[test]
