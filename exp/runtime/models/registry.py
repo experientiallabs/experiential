@@ -433,6 +433,7 @@ class RuntimeModelCatalog:
                     chat_max_tokens_field=capabilities.chat_max_tokens_field,
                     sampling_requires_reasoning_none=capabilities.sampling_requires_reasoning_none,
                     supports_forced_tool_choice=capabilities.supports_forced_tool_choice,
+                    json_object_format=json_object_format(capabilities),
                 )
                 return ResolvedModel(
                     alias,
@@ -605,6 +606,7 @@ class RuntimeModelCatalog:
                 chat_max_tokens_field=capabilities.chat_max_tokens_field,
                 sampling_requires_reasoning_none=capabilities.sampling_requires_reasoning_none,
                 supports_forced_tool_choice=capabilities.supports_forced_tool_choice,
+                json_object_format=json_object_format(capabilities),
             )
             return ResolvedModel(
                 alias,
