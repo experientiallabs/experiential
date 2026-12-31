@@ -80,6 +80,7 @@ from exp.runtime.models.providers.errors import (
     ProviderParameterError,
 )
 from exp.runtime.models.providers.generation_route_compat import plaintext_reasoning_lead_order
+from exp.runtime.models.providers.native_translation import admission_scope
 from exp.runtime.models.providers.prompt_cache_options import honors_markers
 from exp.runtime.models.providers.protocol import NativeWireClient
 from exp.runtime.models.providers.schema_closing import responses_schema_disclosures
@@ -91,6 +92,7 @@ _logger = logging.getLogger(__name__)
 _ResolvedWires = tuple[tuple[GatewayWireProfile, NativeWireClient], ...]
 
 
+@admission_scope()
 def admitted_route_requests(
     route: GatewayRoute,
     resolved_wires: _ResolvedWires,
@@ -248,6 +250,7 @@ PRIORITY_TIER_UNAVAILABLE_DISCLOSURE = "service_tier->default(priority_unavailab
 """Disclosure recorded when no rung offers the priority tier and the request runs at standard."""
 
 
+@admission_scope()
 def prepare_route_requests(
     route: GatewayRoute,
     resolved_wires: _ResolvedWires,

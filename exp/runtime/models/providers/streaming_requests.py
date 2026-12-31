@@ -12,8 +12,6 @@ from exp.runtime.gateway.contracts import (
     GatewayRequest,
 )
 from exp.runtime.gateway.surfaces import prompt_parameter, reasoning_carrier_parameter
-from exp.runtime.gateway.tool_contracts import GatewayCustomToolChoice
-from exp.runtime.gateway.tool_search.contracts import gateway_tool_search_name
 from exp.runtime.models.providers.allowed_tools import (
     ALLOWED_TOOLS_CLEARED,
     ALLOWED_TOOLS_DISCLOSURE,
@@ -22,11 +20,6 @@ from exp.runtime.models.providers.allowed_tools import (
 )
 from exp.runtime.models.providers.anthropic_annotations import anthropic_annotation_disclosures
 from exp.runtime.models.providers.bedrock_requests import disclose_cache_point_drops
-from exp.runtime.models.providers.codex_tools import (
-    convert_native_history,
-    translate_native_tools,
-    translated_tool_choice,
-)
 from exp.runtime.models.providers.dialect_dispatch import (
     CACHE_CONTROL_NOT_FORWARDED_SUFFIX,
     THINKING_HISTORY_DROP_DISCLOSURE,
@@ -92,6 +85,10 @@ from exp.runtime.models.providers.messages_payloads import (
     gemini_generate_content_stream_payload as gemini_generate_content_stream_payload,
 )
 from exp.runtime.models.providers.mistral import pin_greedy_top_p
+from exp.runtime.models.providers.native_translation import (
+    apply_native_translation,
+    native_translation,
+)
 from exp.runtime.models.providers.openai_payloads import (
     openai_compatible_stream_payload as openai_compatible_stream_payload,
 )
@@ -788,41 +785,16 @@ def route_generation_parameter_requests(
     if (request.provider_native_tools or native_history_present) and not all(
         profile.dialect == "openai_responses" for profile in profiles
     ):
-        translation = translate_native_tools(request)
-        native_mapping = translation.mapping
-        if request.provider_native_tools:
-            provider_updates["tools"] = translation.tools
-            provider_updates["provider_native_tools"] = ()
-            current_choice = provider_updates.get("tool_choice", request.tool_choice)
-            if isinstance(current_choice, GatewayCustomToolChoice):
-                provider_updates["tool_choice"] = translated_tool_choice(
-                    current_choice, native_mapping
-                )
-            for disclosure in translation.disclosures:
-                if disclosure not in ignored:
-                    ignored.append(disclosure)
-            if not translation.tools and (
-                request.tool_choice == "required"
-                or isinstance(request.tool_choice, GatewayNamedToolChoice)
-            ):
-                provider_updates["tool_choice"] = None
-                if "tool_choice->cleared(no_serviceable_tool)" not in ignored:
-                    ignored.append("tool_choice->cleared(no_serviceable_tool)")
-        if native_history_present:
-            current_messages = cast(
-                "Sequence[GatewayMessage]", provider_updates.get("messages", request.messages)
-            )
-            converted, history_disclosures = convert_native_history(
-                current_messages,
-                native_mapping,
-                tool_search_name=gateway_tool_search_name(tool.name for tool in request.tools),
-            )
-            provider_updates["messages"] = converted
-            for disclosure in history_disclosures:
-                if disclosure not in ignored:
-                    ignored.append(disclosure)
-        if native_mapping:
-            provider_updates["native_tool_translation"] = native_mapping.as_dict()
+        # One translation per admission (native_translation.py): ranking, the
+        # route and every re-shape reuse it while the request is the same object.
+        current_messages = provider_updates.get("messages", request.messages)
+        translation = native_translation(
+            request,
+            cast("Sequence[GatewayMessage]", current_messages),
+            provider_updates.get("tool_choice", request.tool_choice),
+            history=native_history_present,
+        )
+        apply_native_translation(translation, provider_updates, ignored)
 
     if any(profile.dialect == "anthropic_messages" for profile in profiles) and any(
         message.role == "user"
