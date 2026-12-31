@@ -25,6 +25,7 @@ struct MeterFields {
 pub(in crate::dialects) struct StreamState {
     pub(super) finish: Option<Event>,
     pub(super) finished_at: Option<Instant>,
+    pub(super) fallback_call_token: Option<String>,
     fields: MeterFields,
     // Largest publishable reported cache count; kept apart from the published
     // meter, whose read leg may be lowered by this attempt's own cache writes.

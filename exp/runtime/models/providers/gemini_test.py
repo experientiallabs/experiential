@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import cast
 
 import pytest
 from pydantic import JsonValue
@@ -24,14 +26,18 @@ from exp.common.models import (
 )
 from exp.common.models.catalog_prices import GatewayTokenPrices
 from exp.common.models.token_cost import schedule_usage_cost_nano_usd
+from exp.runtime.google_protocol.requests import decode_generate_content
 from exp.runtime.models.providers.errors import (
     ProviderRefusalError,
     ProviderRefusalSignal,
     ProviderResponseError,
 )
 from exp.runtime.models.providers.gemini import GeminiClient, gemini_generate_response
+from exp.runtime.models.providers.gemini_requests import gemini_generate_request
+from exp.runtime.models.providers.messages_payloads import gemini_generate_content_stream_payload
 from exp.runtime.models.providers.openai_compatible_test import _request
 from exp.runtime.models.providers.openai_compatible_test import _snapshot as _provider_snapshot
+from exp.runtime.openai_protocol.requests import decode_chat
 from exp.runtime.transport.contracts import JsonHttpResponse
 from exp.runtime.transport.factory import run_then_close_pooled_client
 from exp.runtime.transport.scripted import ScriptedJsonTransport
@@ -470,3 +476,368 @@ def test_gemini_prompt_block_reason_must_be_text() -> None:
                 configured_model=_provider_snapshot("gemini", "gemini-fixture"),
                 latency_seconds=0.1,
             )
+
+
+_FALLBACK_CALL_ID_RE = re.compile(r"^gemini-call-([0-9a-f]+)-(\d+)$")
+
+
+def _parse_fallback_call_id(call_id: str) -> tuple[str, int]:
+    """Split a synthesized Gemini fallback tool-call ID into its token and index.
+
+    Args:
+        call_id: Synthesized ``gemini-call-<token>-<index>`` identifier.
+
+    Returns:
+        The per-response hex token and integer part or tool index.
+    """
+    match = _FALLBACK_CALL_ID_RE.fullmatch(call_id)
+    assert match is not None, f"expected gemini-call-<hex>-<index>, got {call_id!r}"
+    return match.group(1), int(match.group(2))
+
+
+def test_gemini_missing_call_id_produces_unique_per_response_fallback_ids() -> None:
+    """Two separate Gemini responses omitting functionCall.id never collide on gemini-call-0."""
+    first = gemini_generate_response(
+        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "a", "args": {}}}]}}]},
+        configured_model=_snapshot(),
+        latency_seconds=0.1,
+    )
+    second = gemini_generate_response(
+        {
+            "candidates": [
+                {"content": {"parts": [{"functionCall": {"id": "", "name": "b", "args": {}}}]}}
+            ]
+        },
+        configured_model=_snapshot(),
+        latency_seconds=0.1,
+    )
+    first_id = first.output.tool_calls[0].call_id
+    second_id = second.output.tool_calls[0].call_id
+    first_token, first_index = _parse_fallback_call_id(first_id)
+    second_token, second_index = _parse_fallback_call_id(second_id)
+    assert len(first_token) == 12
+    assert len(second_token) == 12
+    assert (first_index, second_index) == (0, 0)
+    assert first_token != second_token
+    assert first_id != second_id
+    assert first_id != "gemini-call-0"
+    assert second_id != "gemini-call-0"
+
+
+def test_gemini_parallel_tool_calls_share_response_token_with_distinct_indices() -> None:
+    """Parallel calls in one response share one per-response token with distinct indices."""
+    response = gemini_generate_response(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"functionCall": {"name": "first", "args": {"x": 1}}},
+                            {"functionCall": {"name": "second", "args": {"x": 2}}},
+                        ]
+                    }
+                }
+            ]
+        },
+        configured_model=_snapshot(),
+        latency_seconds=0.1,
+    )
+    calls = response.output.tool_calls
+    assert len(calls) == 2
+    token_0, index_0 = _parse_fallback_call_id(calls[0].call_id)
+    token_1, index_1 = _parse_fallback_call_id(calls[1].call_id)
+    assert token_0 == token_1
+    assert (index_0, index_1) == (0, 1)
+    assert calls[0].call_id != calls[1].call_id
+
+
+def test_gemini_explicit_call_id_is_preserved_verbatim() -> None:
+    """An upstream functionCall.id stays untouched while omitted siblings get fallback IDs."""
+    response = gemini_generate_response(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "functionCall": {
+                                    "id": "upstream-call-99",
+                                    "name": "first",
+                                    "args": {},
+                                }
+                            },
+                            {"functionCall": {"name": "second", "args": {}}},
+                        ]
+                    }
+                }
+            ]
+        },
+        configured_model=_snapshot(),
+        latency_seconds=0.1,
+    )
+    calls = response.output.tool_calls
+    assert calls[0].call_id == "upstream-call-99"
+    token, index = _parse_fallback_call_id(calls[1].call_id)
+    assert len(token) == 12
+    assert index == 1
+
+
+def test_gemini_fallback_call_ids_replay_cleanly_across_turns() -> None:
+    """Minted per-response fallback IDs round-trip cleanly across multi-turn replays."""
+    turn_1 = gemini_generate_response(
+        {
+            "candidates": [
+                {"content": {"parts": [{"functionCall": {"name": "lookup", "args": {"k": "1"}}}]}}
+            ]
+        },
+        configured_model=_snapshot(),
+        latency_seconds=0.1,
+    )
+    turn_2 = gemini_generate_response(
+        {
+            "candidates": [
+                {"content": {"parts": [{"functionCall": {"name": "fetch", "args": {"k": "2"}}}]}}
+            ]
+        },
+        configured_model=_snapshot(),
+        latency_seconds=0.1,
+    )
+    call_1 = turn_1.output.tool_calls[0]
+    call_2 = turn_2.output.tool_calls[0]
+    assert call_1.call_id != call_2.call_id
+
+    # Direct Python client replay through gemini_generate_request (both replay_call_ids modes).
+    model_request = ModelRequest(
+        messages=(
+            ModelMessage(role="user", content="start"),
+            ModelMessage(role="assistant", assistant_action=turn_1.output),
+            ModelMessage(role="tool", content="val-1", tool_call_id=call_1.call_id),
+            ModelMessage(role="assistant", assistant_action=turn_2.output),
+            ModelMessage(role="tool", content="val-2", tool_call_id=call_2.call_id),
+        )
+    )
+    for replay_ids in (False, True):
+        built = gemini_generate_request("gemini-2.5-pro", model_request, replay_call_ids=replay_ids)
+        contents = cast("list[JsonObject]", built["contents"])
+        assert len(contents) == 5
+        turn_1_resp = cast(
+            "JsonObject", cast("list[JsonObject]", contents[2]["parts"])[0]["functionResponse"]
+        )
+        turn_2_resp = cast(
+            "JsonObject", cast("list[JsonObject]", contents[4]["parts"])[0]["functionResponse"]
+        )
+        assert turn_1_resp["name"] == "lookup"
+        assert turn_1_resp["response"] == {"content": "val-1"}
+        assert turn_2_resp["name"] == "fetch"
+        assert turn_2_resp["response"] == {"content": "val-2"}
+        if replay_ids:
+            assert turn_1_resp["id"] == call_1.call_id
+            assert turn_2_resp["id"] == call_2.call_id
+        else:
+            assert "id" not in turn_1_resp
+            assert "id" not in turn_2_resp
+
+    # OpenAI Chat multi-turn replay through decode_chat and Gemini stream payload builder.
+    chat_decoded = decode_chat(
+        {
+            "model": "gemini-alias",
+            "messages": [
+                {"role": "user", "content": "start"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": call_1.call_id,
+                            "type": "function",
+                            "function": {"name": "lookup", "arguments": '{"k":"1"}'},
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": call_1.call_id, "content": "val-1"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": call_2.call_id,
+                            "type": "function",
+                            "function": {"name": "fetch", "arguments": '{"k":"2"}'},
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": call_2.call_id, "content": "val-2"},
+            ],
+        }
+    )
+    chat_stream_payload = gemini_generate_content_stream_payload(
+        "gemini-2.5-pro", chat_decoded.request
+    )
+    chat_contents = cast("list[JsonObject]", chat_stream_payload["contents"])
+    assert len(chat_contents) == 5
+
+    # Google generateContent multi-turn replay echoing gateway-minted fallback IDs.
+    google_decoded = decode_generate_content(
+        {
+            "contents": [
+                {"role": "user", "parts": [{"text": "start"}]},
+                {
+                    "role": "model",
+                    "parts": [
+                        {
+                            "functionCall": {
+                                "id": call_1.call_id,
+                                "name": "lookup",
+                                "args": {"k": "1"},
+                            }
+                        }
+                    ],
+                },
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "functionResponse": {
+                                "id": call_1.call_id,
+                                "name": "lookup",
+                                "response": {"content": "val-1"},
+                            }
+                        }
+                    ],
+                },
+                {
+                    "role": "model",
+                    "parts": [
+                        {
+                            "functionCall": {
+                                "id": call_2.call_id,
+                                "name": "fetch",
+                                "args": {"k": "2"},
+                            }
+                        }
+                    ],
+                },
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "functionResponse": {
+                                "id": call_2.call_id,
+                                "name": "fetch",
+                                "response": {"content": "val-2"},
+                            }
+                        }
+                    ],
+                },
+            ]
+        },
+        model="gemini-alias",
+        stream=False,
+    )
+    replayed_ids = [
+        message.tool_call_id
+        for message in google_decoded.request.messages
+        if message.role == "tool"
+    ]
+    assert replayed_ids == [call_1.call_id, call_2.call_id]
+    google_stream_payload = gemini_generate_content_stream_payload(
+        "gemini-2.5-pro", google_decoded.request
+    )
+    google_contents = cast("list[JsonObject]", google_stream_payload["contents"])
+    assert (
+        cast(
+            "JsonObject",
+            cast("list[JsonObject]", google_contents[2]["parts"])[0]["functionResponse"],
+        )["id"]
+        == call_1.call_id
+    )
+    assert (
+        cast(
+            "JsonObject",
+            cast("list[JsonObject]", google_contents[4]["parts"])[0]["functionResponse"],
+        )["id"]
+        == call_2.call_id
+    )
+
+
+def test_native_gemini_stream_mints_distinct_fallback_ids_that_replay_cleanly() -> None:
+    """Two native Rust Gemini streams without functionCall.id produce distinct replayable IDs."""
+    native = pytest.importorskip("exp_gateway_native")
+
+    def _stream_call_id(name: str) -> str:
+        """Decode one native Gemini SSE tool-call turn omitting functionCall.id.
+
+        Args:
+            name: Function name emitted in the single tool call part.
+
+        Returns:
+            The ``call_id`` minted by the native stream normalizer.
+        """
+        frame = (
+            "data: "
+            + json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "content": {"parts": [{"functionCall": {"name": name, "args": {}}}]},
+                            "finishReason": "STOP",
+                        }
+                    ],
+                    "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 2},
+                }
+            )
+            + "\n\n"
+        )
+        result: JsonObject = json.loads(
+            native.normalize_stream_fixture("gemini_generate_content", json.dumps([frame]))
+        )
+        assert result["failure"] is None
+        events = cast("list[JsonObject]", result["events"])
+        started = next(event for event in events if event.get("kind") == "tool_call_started")
+        call_id = started["call_id"]
+        assert isinstance(call_id, str)
+        return call_id
+
+    id_1 = _stream_call_id("first_tool")
+    id_2 = _stream_call_id("second_tool")
+    token_1, index_1 = _parse_fallback_call_id(id_1)
+    token_2, index_2 = _parse_fallback_call_id(id_2)
+    assert (index_1, index_2) == (0, 0)
+    assert token_1 != token_2
+    assert id_1 != id_2
+    assert id_1 != "gemini-call-0"
+
+    decoded = decode_chat(
+        {
+            "model": "gemini-alias",
+            "messages": [
+                {"role": "user", "content": "run both"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": id_1,
+                            "type": "function",
+                            "function": {"name": "first_tool", "arguments": "{}"},
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": id_1, "content": "r1"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": id_2,
+                            "type": "function",
+                            "function": {"name": "second_tool", "arguments": "{}"},
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": id_2, "content": "r2"},
+            ],
+        }
+    )
+    payload = gemini_generate_content_stream_payload("gemini-2.5-pro", decoded.request)
+    assert len(cast("list[JsonObject]", payload["contents"])) == 5
