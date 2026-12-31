@@ -137,8 +137,26 @@ class CorpusRedactor:
         parts.append(value[offset:])
         return "".join(parts), count
 
-    def _scrub(self, value: JsonValue, category: Category | None = None) -> tuple[JsonValue, int]:
-        """Apply detectors to nested payloads, including JSON-encoded tool arguments."""
+    def _scrub(
+        self,
+        value: JsonValue,
+        category: Category | None = None,
+        *,
+        is_function: bool = False,
+    ) -> tuple[JsonValue, int]:
+        """Apply detectors to nested payloads, including JSON-encoded tool arguments.
+
+        Args:
+            value: JSON payload to scrub.
+            category: Identifier category implied by the containing field.
+            is_function: Whether the value is a chat function, whose ``name`` is no person.
+
+        Returns:
+            Scrubbed payload and the number of replacements.
+
+        Raises:
+            ValueError: Redaction would merge two object keys.
+        """
         if isinstance(value, dict):
             result: JsonObject = {}
             count = 0
@@ -149,20 +167,28 @@ class CorpusRedactor:
                         "redaction would merge object keys, review the selected categories"
                     )
                 field = _FIELDS.get(key.casefold())
-                if key == "name" and not any(
-                    k in value
-                    for k in (
-                        "role",
-                        "arguments",
-                        "parameters",
-                        "input_schema",
-                        "span_id",
-                        "type",
-                        "properties",
+                if (
+                    key == "name"
+                    and not is_function
+                    and not any(
+                        k in value
+                        for k in (
+                            "role",
+                            "arguments",
+                            "parameters",
+                            "input_schema",
+                            "span_id",
+                            "type",
+                            "properties",
+                        )
                     )
                 ):
                     field = "name"
-                result[label], changed = self._scrub(item, field)
+                result[label], changed = self._scrub(
+                    item,
+                    field,
+                    is_function=key == "function" and value.get("type") == "function",
+                )
                 count += changes + changed
             return result, count
         if isinstance(value, list):

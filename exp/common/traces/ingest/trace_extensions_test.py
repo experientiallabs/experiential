@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.traces.ingest.trace_extensions import consistent_text
+from exp.common.traces.ingest.trace_extensions import collect_tools, consistent_text
 
 
 class _FormatError(ValueError):
@@ -37,3 +37,39 @@ def test_consistent_text_lenient_skips_invalid_values_and_falls_back() -> None:
     )
 
     assert value == "conv-1"
+
+
+def test_function_tool_without_parameters_takes_no_arguments() -> None:
+    """An omitted schema on a chat function reads the same as an empty one."""
+    function: JsonObject = {
+        "name": "list_open_tickets",
+        "description": "List open tickets.",
+        "strict": False,
+    }
+    omitted: JsonObject = {"tools": [{"type": "function", "function": function}]}
+    empty: JsonObject = {
+        "tools": [{"type": "function", "function": {**function, "parameters": {}}}]
+    }
+
+    (tool,) = collect_tools((omitted, empty), keys=("tools",), error_type=_FormatError)
+
+    assert tool.name == "list_open_tickets"
+    assert tool.input_schema == {}
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        {"type": "function", "function": {"name": "lookup", "parameters": None}},
+        {"type": "function", "function": {"name": "lookup", "parameters": "{}"}},
+        {"type": "function", "function": {"name": "lookup", "input_schema": None}},
+        {"type": "function", "function": {"name": "lookup", "inputSchema": {"type": "object"}}},
+        {"type": "custom", "name": "lookup"},
+        {"name": "lookup"},
+    ],
+)
+def test_invalid_or_unspecified_tool_schema_is_rejected(tool: JsonObject) -> None:
+    """Only an omitted chat function schema has a defined meaning."""
+    attributes: JsonObject = {"tools": [tool]}
+    with pytest.raises(_FormatError, match="'lookup' needs an object input schema"):
+        collect_tools((attributes,), keys=("tools",), error_type=_FormatError)
