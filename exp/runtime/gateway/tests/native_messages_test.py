@@ -2418,6 +2418,40 @@ def test_chat_uncapped_silent_stop_is_a_typed_empty_completion(
     ]
 
 
+def test_chat_zero_token_stop_is_a_typed_empty_completion(engine: _ServingEngine) -> None:
+    """A ``stop`` that REPORTS zero output tokens and delivered nothing is an empty completion.
+
+    The provider accounted for "nothing", but nothing reached the caller, so the
+    attempt takes the ladder like its billed and unreported twins: the single rung
+    is redialed once, both dispatches settle ``failed`` as ``empty_completion``,
+    and the exhausted ladder answers a 200 ``stop`` under the warning header with
+    the reported usage intact. A zero-token ``length`` keeps its truncation shape.
+    """
+    response = httpx.post(
+        f"{engine.base}/v1/chat/completions",
+        headers={"authorization": f"Bearer {engine.raw_key}"},
+        json={"model": "coding", "messages": [{"role": "user", "content": "empty-token"}]},
+        timeout=30.0,
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["x-gateway-warning"] == "empty_completion"
+    assert response.json()["choices"][0]["finish_reason"] == "stop"
+    assert _latest_attempt_states(engine) == [
+        (0, "failed", "empty_completion"),
+        (1, "failed", "empty_completion"),
+    ]
+    truncated = httpx.post(
+        f"{engine.base}/v1/chat/completions",
+        headers={"authorization": f"Bearer {engine.raw_key}"},
+        json={"model": "coding", "messages": [{"role": "user", "content": "truncated-token"}]},
+        timeout=30.0,
+    )
+    assert truncated.status_code == 200, truncated.text
+    assert "x-gateway-warning" not in truncated.headers
+    assert truncated.json()["choices"][0]["finish_reason"] == "length"
+    assert _latest_attempt_states(engine) == [(0, "incomplete", None)]
+
+
 def test_responses_uncapped_silent_stop_is_a_typed_empty_completion(
     engine: _ServingEngine,
 ) -> None:

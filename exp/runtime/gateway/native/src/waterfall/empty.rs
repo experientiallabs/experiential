@@ -25,9 +25,9 @@ pub(crate) fn empty_completion_failure(wire: &DeploymentWire) -> Failure {
 /// Whether a successful terminal with no semantic output is a billed empty
 /// completion: the turn ended `Completed` (the provider's plain `stop`) while
 /// its reported usage counts at least one output or reasoning token. A budget
-/// truncation (`Incomplete`), a stop sequence, a paused turn, an unreported
-/// usage, or a zero-token stop are honest output-less endings and stay
-/// settled as they are; only a paid-for `stop` that delivered nothing fails.
+/// truncation (`Incomplete`), a stop sequence, a paused turn and an
+/// unreported usage are not this case (see [`unreported_empty_completion`]
+/// and [`reported_empty_completion`] for the other two `stop` shapes).
 pub(crate) fn billed_empty_completion(terminal: &Event, usage: Option<&Usage>) -> bool {
     if !matches!(terminal, Event::Completed) {
         return false;
@@ -41,15 +41,39 @@ pub(crate) fn billed_empty_completion(terminal: &Event, usage: Option<&Usage>) -
 
 /// Whether a successful terminal with no semantic output is an unreported
 /// empty completion: the turn ended `Completed` while the provider sent no
-/// usage report at all. A zero-token stop WITH a report is the provider
-/// saying "nothing" and accounting for it; no report and no output means the
-/// gateway cannot tell an empty answer from a budget the provider's hidden
-/// reasoning exhausted (Meta muse-spark, 2026-09-15: role delta, empty delta
+/// usage report at all. No report and no output means the gateway cannot
+/// tell an empty answer from a budget the provider's hidden reasoning
+/// exhausted (Meta muse-spark, 2026-09-15: role delta, empty delta
 /// `finish_reason: stop`, `[DONE]`, no usage frame, whenever `max_tokens` is
 /// below the model's private reasoning), so the caller must not receive a
 /// completed empty answer either way.
 pub(crate) fn unreported_empty_completion(terminal: &Event, usage: Option<&Usage>) -> bool {
     matches!(terminal, Event::Completed) && usage.is_none()
+}
+
+/// Whether a successful terminal with no semantic output is a reported empty
+/// completion: the turn ended `Completed` and the provider's usage report
+/// counts no output and no reasoning token. The provider accounted for
+/// "nothing", but it is still a `stop` that delivered no text, no tool call
+/// and no reasoning. Relays answer some requests this way intermittently
+/// while another rung answers the same prompt, so like its billed twin it is
+/// a pre-commit failure that redials and fails over, never an empty success. A truncation (`Incomplete`)
+/// keeps its shape: the exhausted ladder answers a `stop`, which would erase
+/// the caller's `length` signal.
+pub(crate) fn reported_empty_completion(terminal: &Event, usage: Option<&Usage>) -> bool {
+    matches!(terminal, Event::Completed)
+        && usage.is_some()
+        && !billed_empty_completion(terminal, usage)
+}
+
+/// Whether a `Completed` terminal that rendered nothing is an empty
+/// completion once the request is committed (no ladder is left, so the cap
+/// reading of [`unreported_empty_completion`] does not apply): every
+/// `stop` that delivered nothing is, whatever its usage report says.
+pub(crate) fn committed_empty_completion(terminal: &Event, usage: Option<&Usage>) -> bool {
+    billed_empty_completion(terminal, usage)
+        || unreported_empty_completion(terminal, usage)
+        || reported_empty_completion(terminal, usage)
 }
 
 /// Settle one output-less terminal (`Completed` or `Incomplete`) reached
