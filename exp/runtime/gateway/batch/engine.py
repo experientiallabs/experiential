@@ -110,7 +110,13 @@ class BatchEngine:
         return self._catalog.batch_deployment(model=model) is not None
 
     def upload_file(
-        self, *, organization_id: str, filename: str, purpose: str, content: bytes
+        self,
+        *,
+        organization_id: str,
+        identity_id: str,
+        filename: str,
+        purpose: str,
+        content: bytes,
     ) -> BatchFile:
         """Store one batch input file after validating its JSONL shape.
 
@@ -123,6 +129,7 @@ class BatchEngine:
         record = BatchFile(
             file_id=_new_id("file"),
             organization_id=organization_id,
+            identity_id=identity_id,
             filename=filename or "batch.jsonl",
             purpose="batch",
             size_bytes=len(content),
@@ -131,13 +138,19 @@ class BatchEngine:
         self._files.store(file=record, content=content)
         return record
 
-    def file_metadata(self, *, organization_id: str, file_id: str) -> BatchFile | None:
+    def file_metadata(
+        self, *, organization_id: str, identity_id: str, file_id: str
+    ) -> BatchFile | None:
         """Return one owned file's metadata, or None when absent."""
-        return self._files.load_metadata(file_id=file_id, organization_id=organization_id)
+        return self._files.load_metadata(
+            file_id=file_id, organization_id=organization_id, identity_id=identity_id
+        )
 
-    def file_content(self, *, organization_id: str, file_id: str) -> bytes | None:
+    def file_content(self, *, organization_id: str, identity_id: str, file_id: str) -> bytes | None:
         """Return one owned file's raw content, or None when absent."""
-        return self._files.load_content(file_id=file_id, organization_id=organization_id)
+        return self._files.load_content(
+            file_id=file_id, organization_id=organization_id, identity_id=identity_id
+        )
 
     def submit(
         self,
@@ -164,7 +177,9 @@ class BatchEngine:
                 f"endpoint {endpoint!r} is not batchable; use one of {', '.join(BATCH_SURFACES)}"
             )
         surface = next(candidate for candidate in BATCH_SURFACES if candidate == endpoint)
-        content = self._files.load_content(file_id=input_file_id, organization_id=organization_id)
+        content = self._files.load_content(
+            file_id=input_file_id, organization_id=organization_id, identity_id=identity_id
+        )
         if content is None:
             raise BatchSubmitError(f"input file {input_file_id!r} does not exist")
         raw_lines = parse_input_jsonl(content)
@@ -200,7 +215,9 @@ class BatchEngine:
             # job, so only a job that reads back absent gives up its holds. A failed
             # read proves nothing: it propagates and the holds stay.
             stored = self._store.load_job(
-                batch_id=job.batch_id, organization_id=job.organization_id
+                batch_id=job.batch_id,
+                organization_id=job.organization_id,
+                identity_id=job.identity_id,
             )
             if stored is None:
                 self._release_lines(job, job.lines, reason="submit_failed")
@@ -425,14 +442,21 @@ class BatchEngine:
                 len(lines),
             )
 
-    def retrieve(self, *, organization_id: str, batch_id: str) -> BatchJob | None:
+    def retrieve(self, *, organization_id: str, identity_id: str, batch_id: str) -> BatchJob | None:
         """Return one owned job, or None when absent."""
-        return self._store.load_job(batch_id=batch_id, organization_id=organization_id)
+        return self._store.load_job(
+            batch_id=batch_id, organization_id=organization_id, identity_id=identity_id
+        )
 
     def list_jobs(
-        self, *, organization_id: str, limit: int = 20, after: str | None = None
+        self,
+        *,
+        organization_id: str,
+        identity_id: str,
+        limit: int = 20,
+        after: str | None = None,
     ) -> BatchJobPage:
-        """Return one page of the organization's jobs, newest first.
+        """Return one page of the owner's jobs, newest first.
 
         The store is asked for one job beyond the page, so ``has_more`` is
         the truth of whether a further page exists rather than a guess from
@@ -440,18 +464,23 @@ class BatchEngine:
         """
         bounded = max(1, min(limit, _LIST_LIMIT_MAXIMUM))
         fetched = self._store.list_jobs(
-            organization_id=organization_id, limit=bounded + 1, after=after
+            organization_id=organization_id,
+            identity_id=identity_id,
+            limit=bounded + 1,
+            after=after,
         )
         return BatchJobPage(jobs=tuple(fetched[:bounded]), has_more=len(fetched) > bounded)
 
-    async def cancel(self, *, organization_id: str, batch_id: str) -> BatchJob:
+    async def cancel(self, *, organization_id: str, identity_id: str, batch_id: str) -> BatchJob:
         """Request cancellation of one owned, non-terminal job.
 
         Raises:
             BatchSubmitError: When the job is unknown, terminal, or served by
                 a provider without cancellation.
         """
-        job = self._store.load_job(batch_id=batch_id, organization_id=organization_id)
+        job = self._store.load_job(
+            batch_id=batch_id, organization_id=organization_id, identity_id=identity_id
+        )
         if job is None:
             raise BatchSubmitError(f"batch {batch_id!r} does not exist", code="not_found")
         if job.status in TERMINAL_STATUSES:
@@ -511,7 +540,11 @@ class BatchEngine:
         """
         if job.status is BatchStatus.CANCELLING:
             return True
-        current = self._store.load_job(batch_id=job.batch_id, organization_id=job.organization_id)
+        current = self._store.load_job(
+            batch_id=job.batch_id,
+            organization_id=job.organization_id,
+            identity_id=job.identity_id,
+        )
         return current is not None and current.status is BatchStatus.CANCELLING
 
     async def poll_once(self) -> int:
@@ -549,7 +582,9 @@ class BatchEngine:
                 # resolved the job (a cancel that won the claim, a dispatch
                 # that persisted its id, or a completed settlement).
                 current = self._store.load_job(
-                    batch_id=job.batch_id, organization_id=job.organization_id
+                    batch_id=job.batch_id,
+                    organization_id=job.organization_id,
+                    identity_id=job.identity_id,
                 )
                 if (
                     current is None
@@ -667,7 +702,11 @@ class BatchEngine:
 
     async def _settle(self, job: BatchJob) -> None:
         """Settle results per line idempotently, then mark the job settled."""
-        current = self._store.load_job(batch_id=job.batch_id, organization_id=job.organization_id)
+        current = self._store.load_job(
+            batch_id=job.batch_id,
+            organization_id=job.organization_id,
+            identity_id=job.identity_id,
+        )
         if current is not None and current.settled:
             return
         if job.settled:
@@ -746,6 +785,7 @@ class BatchEngine:
                 file=BatchFile(
                     file_id=output_file_id,
                     organization_id=job.organization_id,
+                    identity_id=job.identity_id,
                     filename=f"{job.batch_id}_output.jsonl",
                     purpose="batch_output",
                     size_bytes=len("\n".join(output_lines).encode("utf-8")),
@@ -759,6 +799,7 @@ class BatchEngine:
                 file=BatchFile(
                     file_id=error_file_id,
                     organization_id=job.organization_id,
+                    identity_id=job.identity_id,
                     filename=f"{job.batch_id}_errors.jsonl",
                     purpose="batch_output",
                     size_bytes=len("\n".join(error_lines).encode("utf-8")),

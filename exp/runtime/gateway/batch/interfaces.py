@@ -30,16 +30,18 @@ class BatchStore(Protocol):
         """
         ...
 
-    def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:
-        """Return one job owned by the organization, or None when absent."""
+    def load_job(self, *, batch_id: str, organization_id: str, identity_id: str) -> BatchJob | None:
+        """Return one job owned by the identity in the organization, or None when absent."""
         ...
 
     def save_job(self, *, job: BatchJob) -> None:
         """Persist the updated state of one existing job."""
         ...
 
-    def list_jobs(self, *, organization_id: str, limit: int, after: str | None) -> list[BatchJob]:
-        """Return the organization's jobs, newest first, paged by batch id.
+    def list_jobs(
+        self, *, organization_id: str, identity_id: str, limit: int, after: str | None
+    ) -> list[BatchJob]:
+        """Return the identity's jobs, newest first, paged by batch id.
 
         ``after`` names the last job of the previous page; the result starts
         strictly after it in the same newest-first order. The engine asks for
@@ -74,12 +76,14 @@ class BatchFileStore(Protocol):
         """Persist one file's metadata and content atomically."""
         ...
 
-    def load_metadata(self, *, file_id: str, organization_id: str) -> BatchFile | None:
-        """Return one file's metadata owned by the organization, or None."""
+    def load_metadata(
+        self, *, file_id: str, organization_id: str, identity_id: str
+    ) -> BatchFile | None:
+        """Return one file's metadata owned by the identity in the organization, or None."""
         ...
 
-    def load_content(self, *, file_id: str, organization_id: str) -> bytes | None:
-        """Return one file's raw content owned by the organization, or None."""
+    def load_content(self, *, file_id: str, organization_id: str, identity_id: str) -> bytes | None:
+        """Return one file's raw content owned by the identity in the organization, or None."""
         ...
 
 

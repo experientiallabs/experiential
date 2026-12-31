@@ -33,18 +33,30 @@ class MemoryStore:
         """Persist one new job."""
         self.jobs[job.batch_id] = job
 
-    def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:
+    def load_job(self, *, batch_id: str, organization_id: str, identity_id: str) -> BatchJob | None:
         """Return one owned job."""
         job = self.jobs.get(batch_id)
-        return job if job is not None and job.organization_id == organization_id else None
+        if (
+            job is not None
+            and job.organization_id == organization_id
+            and job.identity_id == identity_id
+        ):
+            return job
+        return None
 
     def save_job(self, *, job: BatchJob) -> None:
         """Overwrite one job."""
         self.jobs[job.batch_id] = job
 
-    def list_jobs(self, *, organization_id: str, limit: int, after: str | None) -> list[BatchJob]:
+    def list_jobs(
+        self, *, organization_id: str, identity_id: str, limit: int, after: str | None
+    ) -> list[BatchJob]:
         """Return owned jobs newest first, starting strictly after ``after``."""
-        owned = [job for job in self.jobs.values() if job.organization_id == organization_id]
+        owned = [
+            job
+            for job in self.jobs.values()
+            if job.organization_id == organization_id and job.identity_id == identity_id
+        ]
         owned.sort(key=lambda job: (job.created_at, job.batch_id), reverse=True)
         if after is not None:
             position = next(
@@ -77,17 +89,27 @@ class MemoryFiles:
         """Persist one file."""
         self.records[file.file_id] = (file, content)
 
-    def load_metadata(self, *, file_id: str, organization_id: str) -> BatchFile | None:
+    def load_metadata(
+        self, *, file_id: str, organization_id: str, identity_id: str
+    ) -> BatchFile | None:
         """Return one owned file's metadata."""
         entry = self.records.get(file_id)
-        if entry is None or entry[0].organization_id != organization_id:
+        if (
+            entry is None
+            or entry[0].organization_id != organization_id
+            or entry[0].identity_id != identity_id
+        ):
             return None
         return entry[0]
 
-    def load_content(self, *, file_id: str, organization_id: str) -> bytes | None:
+    def load_content(self, *, file_id: str, organization_id: str, identity_id: str) -> bytes | None:
         """Return one owned file's content."""
         entry = self.records.get(file_id)
-        if entry is None or entry[0].organization_id != organization_id:
+        if (
+            entry is None
+            or entry[0].organization_id != organization_id
+            or entry[0].identity_id != identity_id
+        ):
             return None
         return entry[1]
 
@@ -232,10 +254,17 @@ def _engine(
     return engine, store, files, bound_ledger, bound_client
 
 
-def _upload(engine: BatchEngine, lines: list[str]) -> str:
+def _upload(
+    engine: BatchEngine,
+    lines: list[str],
+    *,
+    organization_id: str = "org_a",
+    identity_id: str = "id_a",
+) -> str:
     """Upload one JSONL input built from raw line strings."""
     record = engine.upload_file(
-        organization_id="org_a",
+        organization_id=organization_id,
+        identity_id=identity_id,
         filename="input.jsonl",
         purpose="batch",
         content="\n".join(lines).encode("utf-8"),
@@ -406,11 +435,15 @@ class FailingStore(MemoryStore):
             super().create_job(job=job)
         raise RuntimeError("create failed")
 
-    def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:
+    def load_job(self, *, batch_id: str, organization_id: str, identity_id: str) -> BatchJob | None:
         """Read the job back, or raise when unreadable."""
         if not self._readable:
             raise RuntimeError("read failed")
-        return super().load_job(batch_id=batch_id, organization_id=organization_id)
+        return super().load_job(
+            batch_id=batch_id,
+            organization_id=organization_id,
+            identity_id=identity_id,
+        )
 
 
 class FlakyReleaseLedger(MemoryLedger):
@@ -525,7 +558,9 @@ def test_poller_submits_polls_and_settles_idempotently() -> None:
     assert ledger.released == [("b", "completed")]
     assert settled.output_file_id is not None
     assert settled.error_file_id is not None
-    output = files.load_content(file_id=settled.output_file_id, organization_id="org_a")
+    output = files.load_content(
+        file_id=settled.output_file_id, organization_id="org_a", identity_id="id_a"
+    )
     assert output is not None and b'"custom_id": "a"' in output
     before = (len(ledger.settled), len(ledger.released))
     asyncio.run(engine.poll_once())
@@ -562,7 +597,9 @@ def test_cancel_before_dispatch_terminalizes_and_releases() -> None:
         input_file_id=file_id,
         endpoint="/v1/chat/completions",
     )
-    cancelled = asyncio.run(engine.cancel(organization_id="org_a", batch_id=job.batch_id))
+    cancelled = asyncio.run(
+        engine.cancel(organization_id="org_a", identity_id="id_a", batch_id=job.batch_id)
+    )
     assert cancelled.status is BatchStatus.CANCELLED
     assert ledger.released == [("a", "cancelled")]
     assert client.cancelled == 0
@@ -573,21 +610,42 @@ def test_cancel_of_unknown_job_is_not_found() -> None:
     """An unknown batch id maps to the not_found code."""
     engine, _, _, _, _ = _engine()
     with pytest.raises(BatchSubmitError, match="does not exist"):
-        asyncio.run(engine.cancel(organization_id="org_a", batch_id="batch_missing"))
+        asyncio.run(
+            engine.cancel(organization_id="org_a", identity_id="id_a", batch_id="batch_missing")
+        )
 
 
 def test_list_jobs_is_owner_scoped() -> None:
-    """Another organization's listing never sees the job."""
+    """Another organization or another identity in the same organization never sees the job."""
     engine, _, _, _, _ = _engine()
     file_id = _upload(engine, [_chat_line("a")])
-    engine.submit(
+    job = engine.submit(
         organization_id="org_a",
         identity_id="id_a",
         input_file_id=file_id,
         endpoint="/v1/chat/completions",
     )
-    assert len(engine.list_jobs(organization_id="org_a").jobs) == 1
-    assert engine.list_jobs(organization_id="org_b").jobs == ()
+    assert len(engine.list_jobs(organization_id="org_a", identity_id="id_a").jobs) == 1
+    assert engine.list_jobs(organization_id="org_a", identity_id="id_b").jobs == ()
+    assert engine.list_jobs(organization_id="org_b", identity_id="id_a").jobs == ()
+    assert (
+        engine.retrieve(organization_id="org_a", identity_id="id_b", batch_id=job.batch_id) is None
+    )
+    assert (
+        engine.file_metadata(organization_id="org_a", identity_id="id_b", file_id=file_id) is None
+    )
+    assert engine.file_content(organization_id="org_a", identity_id="id_b", file_id=file_id) is None
+    with pytest.raises(BatchSubmitError, match="does not exist"):
+        engine.submit(
+            organization_id="org_a",
+            identity_id="id_b",
+            input_file_id=file_id,
+            endpoint="/v1/chat/completions",
+        )
+    with pytest.raises(BatchSubmitError, match="does not exist"):
+        asyncio.run(
+            engine.cancel(organization_id="org_a", identity_id="id_b", batch_id=job.batch_id)
+        )
 
 
 def test_list_jobs_reports_has_more_and_pages_by_cursor() -> None:
@@ -607,7 +665,7 @@ def test_list_jobs_reports_has_more_and_pages_by_cursor() -> None:
     after: str | None = None
     flags: list[bool] = []
     for _ in range(4):
-        page = engine.list_jobs(organization_id="org_a", limit=1, after=after)
+        page = engine.list_jobs(organization_id="org_a", identity_id="id_a", limit=1, after=after)
         if not page.jobs:
             break
         assert len(page.jobs) == 1
@@ -616,7 +674,7 @@ def test_list_jobs_reports_has_more_and_pages_by_cursor() -> None:
         after = page.jobs[0].batch_id
     assert seen == list(reversed(submitted))
     assert flags == [True, True, False]
-    whole = engine.list_jobs(organization_id="org_a", limit=3)
+    whole = engine.list_jobs(organization_id="org_a", identity_id="id_a", limit=3)
     assert len(whole.jobs) == 3 and whole.has_more is False
 
 
@@ -845,7 +903,9 @@ def test_cancel_during_inflight_dispatch_keeps_reservations() -> None:
         endpoint="/v1/chat/completions",
     )
     assert store.begin_dispatch(batch_id=job.batch_id)
-    cancelled = asyncio.run(engine.cancel(organization_id="org_a", batch_id=job.batch_id))
+    cancelled = asyncio.run(
+        engine.cancel(organization_id="org_a", identity_id="id_a", batch_id=job.batch_id)
+    )
     assert cancelled.status is BatchStatus.CANCELLING
     assert ledger.released == []
     assert client.cancelled == 0
@@ -1124,7 +1184,9 @@ def test_poller_with_stale_snapshot_never_overwrites_a_cancelled_job() -> None:
         endpoint="/v1/chat/completions",
     )
     stale_snapshot = store.jobs[job.batch_id]
-    cancelled = asyncio.run(engine.cancel(organization_id="org_a", batch_id=job.batch_id))
+    cancelled = asyncio.run(
+        engine.cancel(organization_id="org_a", identity_id="id_a", batch_id=job.batch_id)
+    )
     assert cancelled.status is BatchStatus.CANCELLED and cancelled.settled
     releases_after_cancel = list(ledger.released)
     asyncio.run(engine._advance(stale_snapshot))
@@ -1175,7 +1237,9 @@ def test_failed_provider_cancel_keeps_the_intent_and_retries() -> None:
     )
     asyncio.run(engine.poll_once())
     with pytest.raises(BatchSubmitError):
-        asyncio.run(engine.cancel(organization_id="org_a", batch_id=job.batch_id))
+        asyncio.run(
+            engine.cancel(organization_id="org_a", identity_id="id_a", batch_id=job.batch_id)
+        )
     assert store.jobs[job.batch_id].status is BatchStatus.CANCELLING
     asyncio.run(engine.poll_once())
     assert client.cancel_attempts == 2
@@ -1198,7 +1262,9 @@ def test_direct_cancel_on_an_unsupported_provider_refuses_honestly() -> None:
     )
     asyncio.run(engine.poll_once())
     with pytest.raises(BatchSubmitError, match="cannot be cancelled"):
-        asyncio.run(engine.cancel(organization_id="org_a", batch_id=job.batch_id))
+        asyncio.run(
+            engine.cancel(organization_id="org_a", identity_id="id_a", batch_id=job.batch_id)
+        )
     unchanged = store.jobs[job.batch_id]
     assert unchanged.status is BatchStatus.IN_PROGRESS
     assert ledger.released == []
