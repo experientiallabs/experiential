@@ -144,3 +144,24 @@ def test_measurement_links_require_matching_identifier_fields_and_types() -> Non
     )
     state = _freeze(packet, receipt, {}, SampleInput()).initialization.initial_state
     assert "prior_measurements" not in state and "witness_sources" not in state
+
+
+def test_final_prompt_specifies_flat_results_and_top_level_reason() -> None:
+    """Clarify that results maps check IDs directly to scalar verdicts and reason is top-level."""
+    c = candidate(1)
+    recording = source((1, action(1, "read_file", {"path": "x"}, "private file")))
+    inventory = collect(c, {c.request_id: recording}, {"read_file"})
+    actor = ActorDefinition(messages=recording.item.messages, request="Inspect order 1", tools=())
+    packet = Packet(c, actor, inventory, {}, 0, None, 2, 2)
+    receipt = Receipt(
+        key="e" * 64,
+        request_id=c.request_id,
+        operation="sample-test",
+        decision=proposal("E1"),
+        calls=1,
+        charged_usd=0.001,
+    )
+    prompt = _freeze(packet, receipt, {}, SampleInput()).grading.final_prompt
+    assert "top-level results object" in prompt
+    assert "never a nested object" in prompt
+    assert "top-level reason" in prompt

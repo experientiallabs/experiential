@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from typer.testing import CliRunner
@@ -13,14 +14,15 @@ from exp.build.sample.service import load_suite
 from exp.build.sample.service_test import sampled_project
 from exp.cli.app import app
 from exp.eval.evidence import read_rollouts
-from exp.eval.harbor import execute_harbor, plan_harbor, read_comparison
+from exp.eval.harbor import execute_harbor, execute_trial, plan_harbor, read_comparison
 from exp.eval.judge import plan_judging, read_judgments
 from exp.runtime.harbor.contracts import Trial, TrialResult
 from exp.runtime.harbor.relay import TrialRelay
 from exp.runtime.harbor.runner import _attach
-from exp.runtime.harbor.tasks import TaskSnapshot
+from exp.runtime.harbor.tasks import TaskIdentity, TaskSnapshot
 from exp.runtime.models.gateway import GatewayModel, GatewaySession, GatewaySettings
 from exp.runtime.simulation.driver import Episode, Record
+from exp.runtime.simulation.driver_test import _task as episode_task
 from exp.runtime.transport.contracts import JsonHttpResponse
 from exp.runtime.transport.scripted import ScriptedJsonTransport
 
@@ -190,3 +192,129 @@ def test_export_to_offline_grading_preserves_each_finding(
     broken.write_text("{}")
     with pytest.raises(ValueError, match="manifest"):
         plan_judging(directory, rollouts)
+
+
+@pytest.mark.parametrize("hit_turn_limit", [False, True])
+def test_reused_tool_ids_and_null_post_tool_stop_validate_in_recorded_rollout(
+    *, hit_turn_limit: bool
+) -> None:
+    """Disambiguated cross-turn tool IDs and post-tool null stops survive RecordedRollout checks."""
+    model = GatewayModel(
+        identity="pinned",
+        kind="chat",
+        context_tokens=65536,
+        max_output_tokens=2048,
+        input_usd_per_million=1.0,
+        output_usd_per_million=1.0,
+    )
+    gateway = GatewaySettings(models={"actor": model, "world": model})
+    raw_task = episode_task()
+    raw_task["max_turns"] = 2 if hit_turn_limit else 3
+    raw_task["max_actions"] = 4
+    raw_task["rubric"] = {
+        "checks": [
+            {"check_id": "name", "label": "Name", "question": "Correct name?", "role": "deciding"},
+            {
+                "check_id": "lookup",
+                "label": "Lookup",
+                "question": "Used lookup?",
+                "role": "deciding",
+            },
+        ]
+    }
+    task = TaskSnapshot(
+        TaskIdentity(
+            slug="portable-tool-test",
+            task_id="portable-tool-test",
+            revision="a" * 64,
+            package_sha256="b" * 64,
+            simulator="world",
+            simulator_revision="pinned",
+            turns=int(raw_task["max_turns"]),
+            actions=4,
+        ),
+        (("tests/task.json", json.dumps(raw_task).encode(), 0o600),),
+    )
+    trial = Trial(
+        attempt_id="c" * 64,
+        task=task.identity,
+        model="actor",
+        repeat=0,
+        agent="portable",
+        max_turns=int(raw_task["max_turns"]),
+        timeout_seconds=60,
+        maximum_cost_usd=1.0,
+        gateway_revision=gateway.fingerprint,
+        simulator_revision="pinned",
+    )
+    tool_reply = {
+        "choices": [
+            {
+                "finish_reason": "tool_calls",
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "refusal": None,
+                    "tool_calls": [
+                        {
+                            "id": "gemini-call-0",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": "{}"},
+                        }
+                    ],
+                },
+            }
+        ],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+    }
+    sim_reply = {
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": '{"observation":"Task complete."}'},
+            }
+        ]
+    }
+    null_stop_reply = {
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": None, "refusal": None},
+            }
+        ],
+        "usage": {"prompt_tokens": 12, "completion_tokens": 1},
+    }
+    grade_reply = {
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {
+                    "role": "assistant",
+                    "content": '{"results":{"name":true,"lookup":true},"reason":"verified"}',
+                },
+            }
+        ]
+    }
+    scripted = [tool_reply, sim_reply, tool_reply, sim_reply]
+    if not hit_turn_limit:
+        scripted.append(null_stop_reply)
+    scripted.append(grade_reply)
+    session = Mock(spec=GatewaySession, fingerprint=gateway.fingerprint, last_charge_usd=0.0)
+    session.complete_chat.side_effect = scripted
+    record = execute_trial(trial, task, _Verifier(session, gateway))
+    assert record.status == "completed" and record.reward == 1.0
+    assistant_ids = [
+        call["id"]
+        for msg in record.messages
+        if msg.get("role") == "assistant" and isinstance(raw := msg.get("tool_calls"), list)
+        for call in raw
+        if isinstance(call, dict)
+    ]
+    assert assistant_ids == ["gemini-call-0", "gemini-call-0#2"]
+    if hit_turn_limit:
+        assert record.unavailable == ("tools", "answer")
+        assert record.final_answer is None
+    else:
+        assert record.unavailable == ()
+        assert record.final_answer == ""
+        assert record.answer == ""

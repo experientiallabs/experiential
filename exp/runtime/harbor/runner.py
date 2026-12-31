@@ -168,6 +168,15 @@ def _attach(result: TrialResult, relay: TrialRelay | None, elapsed: float) -> Tr
                 changes["unavailable"] = ["tools", "answer"]
             elif last.get("role") == "assistant" and isinstance(answer, str):
                 changes["final_answer"] = answer
+            elif (
+                last.get("role") == "assistant"
+                and answer is None
+                and result.status != "error"
+                and relay.stop_reason == "stop"
+                and relay.actor_calls >= 2
+                and any(m.get("role") == "tool" for m in relay.messages[:-1])
+            ):
+                changes["final_answer"] = ""
         else:
             changes["unavailable"] = ["messages", "tools", "answer"]
     return TrialResult.model_validate({**result.model_dump(mode="json"), **changes})

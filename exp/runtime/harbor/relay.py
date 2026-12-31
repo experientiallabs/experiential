@@ -35,7 +35,14 @@ from exp.runtime.models.gateway import (
     GatewaySettings,
 )
 from exp.runtime.models.spend_ceiling import observed_token_usage
-from exp.runtime.simulation.driver import Episode, Record, grade_response
+from exp.runtime.simulation.driver import (
+    Episode,
+    Record,
+    disambiguate_tool_calls,
+    grade_response,
+    grade_response_format,
+    used_tool_call_ids,
+)
 
 _MAX_BYTES = 8 * 1024 * 1024
 
@@ -62,58 +69,13 @@ def _grade_event(body: JsonObject) -> tuple[JsonObject, str | None] | None:
     return rubric, stop if stop in ("maximum_turns", "maximum_actions", "completed") else None
 
 
-def _grade_format(rubric: JsonObject) -> JsonObject:
-    """Require a flat verdict map and keep the private explanation outside it."""
-    checks = rubric.get("checks")
-    if not isinstance(checks, list) or not checks:
-        raise ValueError("Invalid trial checks. Verify the exported rubric.")
-    results: JsonObject = {}
-    supporting_only = True
-    for check in checks:
-        if not isinstance(check, dict):
-            raise ValueError("Malformed trial check. Verify the exported rubric.")
-        key = check.get("check_id")
-        if not isinstance(key, str) or not key or key in results:
-            raise ValueError("Expected unique check IDs. Verify the exported rubric.")
-        results[key] = {"type": ["boolean", "null"]}
-        supporting_only &= check.get("role") == "supporting"
-    # Large key sets can exceed provider schema budgets. Keep their existing
-    # JSON contract in the grading event and verify the complete map locally.
-    if len(results) > 64 or sum(len(k.encode()) for k in results) > 4096:
-        return {"type": "json_object"}
-    properties: JsonObject = {
-        "results": {
-            "type": "object",
-            "properties": results,
-            "required": list(results),
-            "additionalProperties": False,
-        },
-        "reason": {"type": "string"},
-    }
-    if supporting_only:
-        properties["overall"] = {"type": ["boolean", "null"]}
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "trial_grade",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": properties,
-                "required": list(properties),
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
 class GradeCapacityError(ValueError):
     """The authorized verdict request cannot fit before dispatch to the judge."""
 
 
 def _grade_request(body: JsonObject, rubric: JsonObject, model: GatewayModel) -> JsonObject:
     """Reserve room for all verdicts and refuse an oversized request before dispatch."""
-    request: JsonObject = {**body, "response_format": _grade_format(rubric)}
+    request: JsonObject = {**body, "response_format": grade_response_format(rubric)}
     checks = rubric["checks"]
     assert isinstance(checks, list)
     results = {c["check_id"]: False for c in checks if isinstance(c, dict)}
@@ -247,8 +209,22 @@ class TrialRelay:
         if self.trial.agent == "portable":
             # The portable actor sees only these fields on its next turn.
             visible: JsonObject = {"role": message.get("role"), "content": message.get("content")}
-            if message.get("tool_calls"):
-                visible["tool_calls"] = message["tool_calls"]
+            raw_calls = message.get("tool_calls")
+            if isinstance(raw_calls, list) and raw_calls:
+                call_rows = [c for c in raw_calls if isinstance(c, dict)]
+                if len(call_rows) == len(raw_calls):
+                    prior_messages = [m for m in history if isinstance(m, dict)]
+                    used = used_tool_call_ids(prior_messages)
+                    try:
+                        normalized: list[JsonValue] = list(disambiguate_tool_calls(call_rows, used))
+                    except ValueError:
+                        visible["tool_calls"] = raw_calls
+                    else:
+                        visible["tool_calls"] = normalized
+                else:
+                    visible["tool_calls"] = raw_calls
+            elif raw_calls:
+                visible["tool_calls"] = raw_calls
             message = visible
         self._record_visible([*history, message])
 

@@ -11,7 +11,13 @@ import pytest
 
 from exp.common.core.artifacts import sha256_json
 from exp.runtime.simulation import driver
-from exp.runtime.simulation.driver import Episode, Gateway, Record
+from exp.runtime.simulation.driver import (
+    Episode,
+    Gateway,
+    Record,
+    disambiguate_tool_calls,
+    grade_response_format,
+)
 
 
 def _task() -> Record:
@@ -711,3 +717,369 @@ def test_embedded_episode_returns_private_grade_once(
     with pytest.raises(ValueError, match="fresh"):
         episode.run(actor="actor")
     assert calls == [("actor", None), ("world", "pinned"), ("actor", None), ("review", "judge-v2")]
+
+
+def test_grade_request_uses_strict_json_schema_and_action_keeps_json_object() -> None:
+    """Send strict json_schema for grading with fallback bounds, keeping json_object for actions."""
+    task = _task()
+    observed_formats: list[tuple[str, Record]] = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Record response_format for each simulator and grader dispatch."""
+        if body["model"] == "actor":
+            if not observed_formats:
+                return {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": "{}"},
+                        }
+                    ],
+                }
+            return _message("done")
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        event = json.loads(str(messages[-1]["content"]))
+        fmt = body["response_format"]
+        assert isinstance(fmt, dict)
+        observed_formats.append((str(event["operation"]), fmt))
+        if event["operation"] == "action":
+            return _message('{"observation":"Jordan"}')
+        return _message(
+            '{"results":{"name":true,"lookup":true,"length":true},"reason":"all verified"}'
+        )
+
+    assert Episode(task, complete).run(actor="actor") == 1.0
+    assert observed_formats[0] == ("action", {"type": "json_object"})
+    operation, grade_format = observed_formats[1]
+    assert operation == "grade"
+    assert grade_format == {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "trial_grade",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "results": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": ["boolean", "null"]},
+                            "lookup": {"type": ["boolean", "null"]},
+                            "length": {"type": ["boolean", "null"]},
+                        },
+                        "required": ["name", "lookup", "length"],
+                        "additionalProperties": False,
+                    },
+                    "reason": {"type": "string"},
+                },
+                "required": ["results", "reason"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+    supporting_task = _task()
+    supporting_task["rubric"] = {
+        "checks": [
+            {"check_id": "s1", "role": "supporting"},
+            {"check_id": "s2", "role": "supporting"},
+        ]
+    }
+    supporting_preview = Episode(supporting_task, complete).grading_preview()
+    supporting_fmt = supporting_preview["response_format"]
+    assert isinstance(supporting_fmt, dict)
+    supporting_spec = supporting_fmt["json_schema"]
+    assert isinstance(supporting_spec, dict)
+    supporting_schema = supporting_spec["schema"]
+    assert isinstance(supporting_schema, dict)
+    assert supporting_schema["required"] == ["results", "reason", "overall"]
+    supporting_props = supporting_schema["properties"]
+    assert isinstance(supporting_props, dict)
+    assert supporting_props["overall"] == {"type": ["boolean", "null"]}
+
+    at_limit: Record = {"checks": [{"check_id": f"c{i}"} for i in range(64)]}
+    over_count: Record = {"checks": [{"check_id": f"c{i}"} for i in range(65)]}
+    assert grade_response_format(at_limit)["type"] == "json_schema"
+    assert grade_response_format(over_count) == {"type": "json_object"}
+
+    over_count_task = _task()
+    over_count_task["rubric"] = over_count
+    assert Episode(over_count_task, complete).grading_preview()["response_format"] == {
+        "type": "json_object"
+    }
+
+    at_bytes: Record = {"checks": [{"check_id": "a" * 4096}]}
+    over_bytes: Record = {"checks": [{"check_id": "a" * 4097}]}
+    assert grade_response_format(at_bytes)["type"] == "json_schema"
+    assert grade_response_format(over_bytes) == {"type": "json_object"}
+
+    bad_rubrics: tuple[Record, ...] = (
+        {"checks": []},
+        {"checks": [{"check_id": "dup"}, {"check_id": "dup"}]},
+        {"checks": [{"check_id": "   "}]},
+        {"checks": ["not-a-dict"]},
+    )
+    for bad in bad_rubrics:
+        with pytest.raises(ValueError):
+            grade_response_format(bad)
+
+
+def test_cross_turn_reused_tool_call_ids_are_disambiguated_without_mutating_replies() -> None:
+    """Disambiguate reused tool-call IDs across turns and initial history without mutation."""
+    task = _task()
+    task["max_turns"] = 4
+    task["max_actions"] = 3
+    first_reply: Record = {
+        "role": "assistant",
+        "tool_calls": [
+            {
+                "id": "gemini-call-0",
+                "type": "function",
+                "function": {"name": "search", "arguments": '{"q":"one"}'},
+            }
+        ],
+    }
+    second_reply: Record = {
+        "role": "assistant",
+        "tool_calls": [
+            {
+                "id": "gemini-call-0",
+                "type": "function",
+                "function": {"name": "search", "arguments": '{"q":"two"}'},
+            }
+        ],
+    }
+    actor_turn = 0
+    action_ids: list[str] = []
+    final_actor_messages: list[Record] = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Emit identical tool-call IDs on turns 1 and 2 and inspect propagated history."""
+        nonlocal actor_turn
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        if body["model"] == "actor":
+            actor_turn += 1
+            if actor_turn == 1:
+                return first_reply
+            if actor_turn == 2:
+                return second_reply
+            final_actor_messages.extend(m for m in messages if isinstance(m, dict))
+            return _message("Jordan moved")
+        last = messages[-1]
+        assert isinstance(last, dict)
+        event = json.loads(str(last["content"]))
+        if event["operation"] == "action":
+            action_ids.append(str(event["action"]["id"]))
+            return _message('{"observation":"Jordan"}')
+        return _message('{"results":{"name":true,"lookup":true,"length":true},"reason":"ok"}')
+
+    assert Episode(task, complete).run(actor="actor") == 1.0
+    assert action_ids == ["gemini-call-0", "gemini-call-0#2"]
+    first_calls = first_reply["tool_calls"]
+    second_calls = second_reply["tool_calls"]
+    assert isinstance(first_calls, list) and isinstance(first_calls[0], dict)
+    assert isinstance(second_calls, list) and isinstance(second_calls[0], dict)
+    assert first_calls[0]["id"] == "gemini-call-0"
+    assert second_calls[0]["id"] == "gemini-call-0"
+    assistant_ids = [
+        call["id"]
+        for msg in final_actor_messages
+        if msg.get("role") == "assistant" and isinstance(raw := msg.get("tool_calls"), list)
+        for call in raw
+        if isinstance(call, dict)
+    ]
+    tool_ids = [msg["tool_call_id"] for msg in final_actor_messages if msg.get("role") == "tool"]
+    assert assistant_ids == ["gemini-call-0", "gemini-call-0#2"]
+    assert tool_ids == ["gemini-call-0", "gemini-call-0#2"]
+
+    seeded = _task()
+    seeded["actor_messages"] = [
+        {"role": "user", "content": "Prior question"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "gemini-call-0",
+                    "type": "function",
+                    "function": {"name": "search", "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "gemini-call-0", "content": "prior"},
+        {"role": "user", "content": "Follow-up"},
+    ]
+    seeded_turn = 0
+    seeded_action_ids: list[str] = []
+
+    def complete_seeded(body: Record, *, revision: str | None = None) -> Record:
+        """Reuse an ID already present in initial actor_messages on turn 1."""
+        nonlocal seeded_turn
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        if body["model"] == "actor":
+            seeded_turn += 1
+            if seeded_turn == 1:
+                return first_reply
+            last = messages[-1]
+            assert isinstance(last, dict)
+            assert last["tool_call_id"] == "gemini-call-0#2"
+            return _message("Done")
+        last = messages[-1]
+        assert isinstance(last, dict)
+        event = json.loads(str(last["content"]))
+        if event["operation"] == "action":
+            seeded_action_ids.append(str(event["action"]["id"]))
+            return _message('{"observation":"ok"}')
+        return _message('{"results":{"name":true,"lookup":true,"length":true},"reason":"ok"}')
+
+    assert Episode(seeded, complete_seeded).run(actor="actor") == 1.0
+    assert seeded_action_ids == ["gemini-call-0#2"]
+
+
+def test_duplicate_tool_call_ids_within_same_turn_are_rejected() -> None:
+    """Duplicate tool-call IDs inside one parallel turn remain a protocol error."""
+    simulator_called = False
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Emit two parallel tool calls with the same ID on one turn."""
+        nonlocal simulator_called
+        if body["model"] == "actor":
+            return {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "gemini-call-0",
+                        "type": "function",
+                        "function": {"name": "search", "arguments": "{}"},
+                    },
+                    {
+                        "id": "gemini-call-0",
+                        "type": "function",
+                        "function": {"name": "search", "arguments": "{}"},
+                    },
+                ],
+            }
+        simulator_called = True
+        return _message('{"observation":"unexpected"}')
+
+    with pytest.raises(ValueError, match="Duplicate action identity"):
+        Episode(_task(), complete).run(actor="actor")
+    assert not simulator_called
+
+    used = {"call"}
+    raw_batch: list[Record] = [{"id": "call"}, {"id": "call#2"}]
+    normalized = disambiguate_tool_calls(raw_batch, used)
+    assert [row["id"] for row in normalized] == ["call#3", "call#2"]
+    assert [row["id"] for row in raw_batch] == ["call", "call#2"]
+    assert used == {"call", "call#2", "call#3"}
+
+
+def test_null_content_terminal_stop_after_tool_calls_grades_empty_answer() -> None:
+    """An assistant turn with null content after tool execution proceeds to grading."""
+    grade_events: list[Record] = []
+    actor_turn = 0
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Run one tool action, then stop cleanly with content None and refusal None."""
+        nonlocal actor_turn
+        if body["model"] == "actor":
+            actor_turn += 1
+            if actor_turn == 1:
+                return {
+                    "role": "assistant",
+                    "content": None,
+                    "refusal": None,
+                    "tool_calls": [
+                        {
+                            "id": "submit-1",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": "{}"},
+                        }
+                    ],
+                }
+            return {"role": "assistant", "content": None, "refusal": None}
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        event = json.loads(str(messages[-1]["content"]))
+        if event["operation"] == "action":
+            return _message('{"observation":"Task complete."}')
+        grade_events.append(event)
+        return _message('{"results":{"name":true,"lookup":true,"length":true},"reason":"ok"}')
+
+    assert Episode(_task(), complete).run(actor="actor") == 1.0
+    assert len(grade_events) == 1
+    assert grade_events[0]["final_answer"] == ""
+    assert grade_events[0]["stop"] == "completed"
+
+
+def test_null_content_without_episode_tool_calls_still_raises() -> None:
+    """Null content on turn 1 fails even when initial actor_messages had prior tools."""
+    for with_history in (False, True):
+        task = _task()
+        if with_history:
+            task["actor_messages"] = [
+                {"role": "user", "content": "Prior"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "prior-1",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": "{}"},
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": "prior-1", "content": "done"},
+                {"role": "user", "content": "Now finish"},
+            ]
+
+        def complete(body: Record, *, revision: str | None = None) -> Record:
+            """Return null content immediately without executing a tool in this episode."""
+            assert body["model"] == "actor"
+            return {"role": "assistant", "content": None, "refusal": None}
+
+        with pytest.raises(ValueError, match="Missing actor response text"):
+            Episode(task, complete).run(actor="actor")
+
+
+@pytest.mark.parametrize("after_tool", [False, True])
+@pytest.mark.parametrize("content", [None, "cannot comply"])
+def test_actor_refusal_never_coerced_to_empty_answer(
+    *, after_tool: bool, content: str | None
+) -> None:
+    """Explicit actor refusals always raise even after tool calls."""
+    turn = 0
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Optionally execute one tool call, then return an explicit refusal."""
+        nonlocal turn
+        if body["model"] == "actor":
+            turn += 1
+            if after_tool and turn == 1:
+                return {
+                    "role": "assistant",
+                    "content": None,
+                    "refusal": None,
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": "{}"},
+                        }
+                    ],
+                }
+            return {"role": "assistant", "content": content, "refusal": "cannot comply"}
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        event = json.loads(str(messages[-1]["content"]))
+        assert event["operation"] == "action"
+        return _message('{"observation":"ok"}')
+
+    with pytest.raises(ValueError, match="refused"):
+        Episode(_task(), complete).run(actor="actor")

@@ -501,3 +501,103 @@ def test_runtime_grade_capacity_is_local_to_the_trial(
             assert result.cost_usd == 0.1 and result.final_answer == "done"
             assert result.reward is None and result.grade is None
     assert session.complete_chat.call_count == 1
+
+
+def test_portable_relay_disambiguates_cross_turn_tool_call_ids() -> None:
+    """Keep relay history aligned when a portable actor reuses tool-call IDs across turns."""
+    relay, session = _portable_relay()
+    user = {"role": "user", "content": "Look up the order"}
+    raw_call = {
+        "id": "gemini-call-0",
+        "type": "function",
+        "function": {"name": "search", "arguments": "{}"},
+    }
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": None, "tool_calls": [raw_call]},
+                "finish_reason": "tool_calls",
+            }
+        ]
+    }
+    relay.complete({"model": "actor", "messages": [user]})
+    turn2_history = [
+        user,
+        {"role": "assistant", "content": None, "tool_calls": [raw_call]},
+        {"role": "tool", "tool_call_id": "gemini-call-0", "content": "first-result"},
+    ]
+    relay.complete({"model": "actor", "messages": turn2_history})
+    assert not relay.partial
+    turn3_history = [
+        *turn2_history,
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [{**raw_call, "id": "gemini-call-0#2"}],
+        },
+        {"role": "tool", "tool_call_id": "gemini-call-0#2", "content": "second-result"},
+    ]
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": "All done"},
+                "finish_reason": "stop",
+            }
+        ]
+    }
+    relay.complete({"model": "actor", "messages": turn3_history})
+    assert not relay.partial
+    assert raw_call["id"] == "gemini-call-0"
+    attached = _attach(TrialResult(status="scored", reward=1), relay, 1.0)
+    assert attached.final_answer == "All done"
+    assert not attached.unavailable
+    assistant_ids = [
+        call["id"]
+        for msg in attached.messages
+        if msg.get("role") == "assistant" and isinstance(raw := msg.get("tool_calls"), list)
+        for call in raw
+        if isinstance(call, dict)
+    ]
+    assert assistant_ids == ["gemini-call-0", "gemini-call-0#2"]
+
+
+def test_portable_relay_records_empty_final_answer_after_tool_null_stop() -> None:
+    """Attach an empty final answer for a post-tool null-content stop, never for a failed run."""
+    relay, session = _portable_relay()
+    user = {"role": "user", "content": "Submit the report"}
+    call = {
+        "id": "submit-1",
+        "type": "function",
+        "function": {"name": "submit_report", "arguments": "{}"},
+    }
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                "finish_reason": "tool_calls",
+            }
+        ]
+    }
+    relay.complete({"model": "actor", "messages": [user]})
+    visible = [
+        user,
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "submit-1", "content": "Task complete."},
+    ]
+    session.complete_chat.return_value = {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": None, "refusal": None},
+                "finish_reason": "stop",
+            }
+        ]
+    }
+    relay.complete({"model": "actor", "messages": visible})
+    scored = _attach(TrialResult(status="scored", reward=1), relay, 1.0)
+    assert not relay.partial
+    assert scored.final_answer == ""
+    assert not scored.unavailable
+    assert list(scored.messages) == [*visible, {"role": "assistant", "content": None}]
+
+    failed = _attach(TrialResult(status="error", error_code="sandbox_failure"), relay, 1.0)
+    assert failed.final_answer is None

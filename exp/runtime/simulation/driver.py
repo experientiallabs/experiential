@@ -15,7 +15,7 @@ import os
 import re
 import stat
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
@@ -351,6 +351,123 @@ class EpisodeResult:
     judge_revision: str | None
 
 
+def grade_response_format(rubric: Record) -> Record:
+    """Require a flat verdict map and keep the private explanation outside it.
+
+    Args:
+        rubric: Wire rubric declaring one or more unique check IDs and optional roles.
+
+    Returns:
+        Strict JSON schema response format, or json_object when check IDs exceed
+        provider schema size limits.
+
+    Raises:
+        ValueError: Missing, malformed or duplicate rubric checks.
+    """
+    checks = rubric.get("checks")
+    if not isinstance(checks, list) or not checks:
+        raise ValueError("Invalid trial checks. Verify the exported rubric.")
+    results: Record = {}
+    supporting_only = True
+    for check in checks:
+        if not isinstance(check, dict):
+            raise ValueError("Malformed trial check. Verify the exported rubric.")
+        key = check.get("check_id")
+        if not isinstance(key, str) or not key.strip() or key in results:
+            raise ValueError("Expected unique check IDs. Verify the exported rubric.")
+        results[key] = {"type": ["boolean", "null"]}
+        supporting_only &= check.get("role") == "supporting"
+    # Large key sets can exceed provider schema budgets. Keep their existing
+    # JSON contract in the grading event and verify the complete map locally.
+    if len(results) > 64 or sum(len(k.encode()) for k in results) > 4096:
+        return {"type": "json_object"}
+    result_keys: list[Json] = list(results)
+    properties: Record = {
+        "results": {
+            "type": "object",
+            "properties": results,
+            "required": result_keys,
+            "additionalProperties": False,
+        },
+        "reason": {"type": "string"},
+    }
+    if supporting_only:
+        properties["overall"] = {"type": ["boolean", "null"]}
+    top_keys: list[Json] = list(properties)
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "trial_grade",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": properties,
+                "required": top_keys,
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def used_tool_call_ids(messages: Sequence[Record]) -> set[str]:
+    """Collect nonblank tool-call IDs already present in prior conversation messages.
+
+    Args:
+        messages: Ordered chat messages preceding the current actor turn.
+
+    Returns:
+        Tool-call IDs seen in assistant tool_calls or tool result messages.
+    """
+    used: set[str] = set()
+    for message in messages:
+        prior = message.get("tool_calls")
+        if isinstance(prior, list):
+            for item in prior:
+                if isinstance(item, dict):
+                    key = item.get("id")
+                    if isinstance(key, str) and key.strip():
+                        used.add(key)
+        link = message.get("tool_call_id")
+        if isinstance(link, str) and link.strip():
+            used.add(link)
+    return used
+
+
+def disambiguate_tool_calls(calls: Sequence[Record], used: set[str]) -> list[Record]:
+    """Ensure episode-unique tool-call IDs while rejecting duplicates within one turn.
+
+    Args:
+        calls: Raw tool calls emitted on a single assistant turn.
+        used: Tool-call IDs already present in earlier turns or initial messages.
+            Updated in place with the resolved IDs when validation succeeds.
+
+    Returns:
+        Shallow copies of the calls with deterministic episode-unique IDs.
+
+    Raises:
+        ValueError: Missing tool-call ID or duplicate ID within the same turn.
+    """
+    batch: set[str] = set()
+    raw_keys: list[str] = []
+    for call in calls:
+        key = _text(call.get("id"))
+        if key in batch:
+            raise ValueError("Duplicate action identity. Check the actor protocol.")
+        batch.add(key)
+        raw_keys.append(key)
+    resolved: list[Record] = []
+    for call, key in zip(calls, raw_keys, strict=True):
+        unique = key
+        if unique in used:
+            suffix = 2
+            while f"{key}#{suffix}" in used or f"{key}#{suffix}" in batch:
+                suffix += 1
+            unique = f"{key}#{suffix}"
+        used.add(unique)
+        resolved.append({**call, "id": unique})
+    return resolved
+
+
 def grade_response(
     rubric: Record, grade: Record, *, judge_model: str, judge_revision: str | None
 ) -> EpisodeResult:
@@ -485,14 +602,17 @@ class Episode:
         """Use the judge only for the explicit final event and preserve the private history."""
         sent = {**event, "guidance": guidance} if guidance is not None else event
         current: Record = {"role": "user", "content": _encode(sent)}
+        grading = event["operation"] == "grade"
         return {
-            "model": self._judge
-            if event["operation"] == "grade"
-            else _text(self._task["simulator_model"]),
+            "model": self._judge if grading else _text(self._task["simulator_model"]),
             "messages": [*self._history, current],
             "temperature": 0,
             "seed": self._task["seed"],
-            "response_format": {"type": "json_object"},
+            "response_format": (
+                grade_response_format(_object(event["rubric"]))
+                if grading
+                else {"type": "json_object"}
+            ),
         }
 
     def _simulate(self, event: Record, *, guidance: Record | None = None) -> Record:
@@ -572,28 +692,31 @@ class Episode:
         messages = _rows(task["actor_messages"])
         tools = _rows(task["tools"])
         remaining = _limit(task["max_actions"])
-        used: set[str] = set()
+        used = used_tool_call_ids(messages)
+        acted = False
         for _ in range(_limit(task["max_turns"])):
             body: Record = {"model": actor, "messages": list(messages)}
             if tools:
                 body["tools"] = list(tools)
             reply = self._complete(body)
             if reply.get("tool_calls") in (None, []):
+                if reply.get("refusal") is not None:
+                    raise ValueError("Actor refused the request.")
                 answer = reply.get("content")
+                if answer is None and acted:
+                    return "", "completed"
                 if not isinstance(answer, str):
                     raise ValueError("Missing actor response text. Check the gateway protocol.")
                 return answer, "completed"
-            calls = _rows(reply["tool_calls"])
+            calls = disambiguate_tool_calls(_rows(reply["tool_calls"]), used)
             messages.append(
                 {"role": "assistant", "content": reply.get("content"), "tool_calls": list(calls)}
             )
             for index, call in enumerate(calls):
                 key = _text(call["id"])
-                if key in used:
-                    raise ValueError("Duplicate action identity. Check the actor protocol.")
-                used.add(key)
                 # Preserve a statement once, before the first action in a parallel batch.
                 observation = self._action(call, reply.get("content") if index == 0 else None)
+                acted = True
                 messages.append(
                     {
                         "role": "tool",
