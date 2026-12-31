@@ -3,9 +3,9 @@
 use super::{
     attribute_header_timeout, billed_empty_completion, commit, customer_owned, dispatch_headers,
     empty_completion_failure, fallback_rules, first_byte_allowance, first_token_allowance,
-    is_semantic, open_phase_bound, settle_output_less, unreported_empty_completion, AttemptEnd,
-    CommittedAttempt, DeploymentWire, WaterfallContext, MAXIMUM_WITHHELD_REFUSAL_BYTES,
-    MAXIMUM_WITHHELD_REFUSAL_EVENTS,
+    is_semantic, open_phase_bound, reported_empty_completion, settle_output_less,
+    unreported_empty_completion, AttemptEnd, CommittedAttempt, DeploymentWire, WaterfallContext,
+    MAXIMUM_WITHHELD_REFUSAL_BYTES, MAXIMUM_WITHHELD_REFUSAL_EVENTS,
 };
 use crate::dialects::Dialect;
 use crate::errors::{Failure, FailureClass};
@@ -645,12 +645,15 @@ pub(super) async fn run_attempt(
                             tool_names,
                         };
                     }
-                    if billed_empty_completion(&event, usage.as_ref()) {
-                        // A `stop` that billed output tokens yet carried no
-                        // semantic event is the provider's fault, not an answer
-                        // (a reasoning-only turn on a rung whose reasoning the
-                        // gateway strips): it takes the ladder like any other
-                        // pre-commit failure instead of settling an empty success.
+                    if billed_empty_completion(&event, usage.as_ref())
+                        || reported_empty_completion(&event, usage.as_ref())
+                    {
+                        // A `stop` that carried no semantic event is the
+                        // provider's fault, not an answer, whether it billed
+                        // output tokens (a reasoning-only turn on a rung whose
+                        // reasoning the gateway strips) or reported zero: it
+                        // takes the ladder like any other pre-commit failure
+                        // instead of settling an empty success.
                         return AttemptEnd::Ladder {
                             failure: empty_completion_failure(wire),
                             refusal_eligible: false,
@@ -700,9 +703,9 @@ pub(super) async fn run_attempt(
                             encrypted_reasoning_stripped,
                         };
                     }
-                    // A successful terminal with no semantic output and nothing
-                    // billed for it (a budget exhausted before the first delta,
-                    // a zero-token stop): retain the output-less continuation
+                    // A successful terminal with no semantic output that is not
+                    // a `stop` (a budget exhausted before the first delta, a
+                    // stop sequence, a paused turn): retain the output-less continuation
                     // while the attempt is still in flight, settle, then answer
                     // with the tracked usage ahead of the terminal so the
                     // encoders keep the client-visible token accounting.

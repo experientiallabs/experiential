@@ -26,6 +26,7 @@ from exp.common.models import (
     normalize_gateway_catalog,
 )
 from exp.common.models.catalog_prices import GatewayTokenPrices
+from exp.runtime.gateway.json_object import json_object_format
 from exp.runtime.models.credentials import (
     DispatchCredentialReceipt,
     read_connection_api_key,
@@ -432,6 +433,7 @@ class RuntimeModelCatalog:
                     chat_max_tokens_field=capabilities.chat_max_tokens_field,
                     sampling_requires_reasoning_none=capabilities.sampling_requires_reasoning_none,
                     supports_forced_tool_choice=capabilities.supports_forced_tool_choice,
+                    json_object_format=json_object_format(capabilities),
                 )
                 return ResolvedModel(
                     alias,
@@ -604,6 +606,7 @@ class RuntimeModelCatalog:
                 chat_max_tokens_field=capabilities.chat_max_tokens_field,
                 sampling_requires_reasoning_none=capabilities.sampling_requires_reasoning_none,
                 supports_forced_tool_choice=capabilities.supports_forced_tool_choice,
+                json_object_format=json_object_format(capabilities),
             )
             return ResolvedModel(
                 alias,
@@ -674,6 +677,7 @@ class RuntimeModelCatalog:
                 capabilities, "system_messages_leading_only"
             )
             http_kwargs["supports_forced_tool_choice"] = capabilities.supports_forced_tool_choice
+            http_kwargs["json_object_format"] = json_object_format(capabilities)
         if provider == "anthropic":
             http_kwargs["inference_geo"] = connection.inference_geo
             http_kwargs["supports_forced_tool_choice"] = capabilities.supports_forced_tool_choice

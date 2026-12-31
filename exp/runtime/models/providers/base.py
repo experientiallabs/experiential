@@ -62,6 +62,7 @@ from exp.runtime.transport.retry import (
 )
 
 if TYPE_CHECKING:
+    from exp.runtime.gateway.json_object import JsonObjectFormat
     from exp.runtime.gateway.recovery import FrozenRecoveryBinding
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -230,6 +231,11 @@ class GatewayWireProfile:
             rung, never a hostname rule: the rung declines a forced choice as
             ``forced_tool_choice`` before dispatch, so admission prefers a rung that can force the
             tool and otherwise discloses the relaxation to ``auto``.
+        json_object_format: How this Chat Completions rung carries a caller's JSON-object request
+            (``exp.runtime.gateway.json_object.JsonObjectFormat``). A catalog stamp
+            (``ModelCapabilities.supports_json_object = False``) selects a permissive
+            ``json_schema`` or the JSON-only instruction alone on a rung that refuses
+            ``response_format: json_object``; every other rung sends ``json_object``.
         cache_point_positions: Where this Bedrock rung accepts a Converse ``cachePoint`` block. A
             catalog stamp (``ModelCapabilities.cache_point_positions``). ``None`` keeps every
             checkpoint; a declared set makes the Converse builder drop a checkpoint at any other
@@ -388,6 +394,8 @@ class GatewayWireProfile:
     system_messages_leading_only: bool = False
 
     refuses_forced_tool_choice: bool = False
+
+    json_object_format: JsonObjectFormat = "json_object"
 
     cache_point_positions: frozenset[CachePointPosition] | None = None
 

@@ -207,18 +207,18 @@ or tool-call semantic event commits the deployment, after which the gateway neve
 providers. Typed refusal fallback is disabled unless the active alias revision explicitly enables
 it. Opted-in refusal deltas are withheld only in a bounded in-memory buffer: a refusal-only terminal
 result can advance to the next certified deployment, while mixed semantic output or buffer overflow
-commits and flushes the original route. A `stop` that bills output or reasoning tokens yet carried no
-semantic event (a stripped reasoning-only turn, OpenAI's 4-token empty message) is a typed
-`empty_completion` failure ($0, outside the health circuit): it redials once, takes the ladder, and an exhausted
-ladder answers a typed 200 under `x-gateway-warning: empty_completion` (image-output rungs skip redial + ladder); a zero-token stop
-that REPORTS zero tokens and a budget truncation before the first delta stay honest output-less
-answers. A `stop` with no semantic event and NO usage report at all is read by the caller's own
-output cap (the admission carries `maximum_output_tokens`): on a capped request it is a budget the
-provider's private reasoning exhausted before the first visible token, mislabelled as a plain stop
-(Meta muse-spark under a small `max_tokens`), and answers `length` / `max_tokens` / `incomplete`
-with the ledger settled `incomplete`; on an uncapped request it is the provider delivering nothing
-and takes the same ladder as the billed empty stop. The Messages surface
-applies the same rule after commitment, when every committed event was one it cannot render.
+commits and flushes the original route. A `stop` with no semantic event (no text, tool call or
+reasoning) that bills output or reasoning tokens (a stripped reasoning-only turn, OpenAI's 4-token
+empty message) or reports zero of each (a relay answering a prompt with nothing) is a typed
+`empty_completion` failure ($0, outside the health circuit): it redials once, takes the ladder, and an
+exhausted ladder answers a typed 200 under `x-gateway-warning: empty_completion` (image-output rungs
+skip redial + ladder). It is decided before the first semantic event commits, so streams are covered
+too; a zero-token truncation stays an honest `length` answer. A `stop` with NO usage report at
+all is read by the caller's own output cap (`maximum_output_tokens`): capped, it is a budget the
+provider's private reasoning exhausted (Meta muse-spark under a small `max_tokens`) and answers
+`length` / `max_tokens` / `incomplete`, settled `incomplete`; uncapped, it takes the same ladder.
+The Messages surface applies the same rule after commitment, when every committed event was one it
+cannot render.
 Provider-internal retry layers are disabled so every
 possible billable dispatch is visible to the gateway ledger.
 See [graceful connection retirement](gateway-failover-rules.md#graceful-connection-retirement) for the health-only HTTP/2 hint.
@@ -629,7 +629,7 @@ the public request, its digests, and replay identity never carry it. Novita pins
 server holding its prefix cache by an `x-session-id` header instead (enabled on the house account
 2026-10-21; before it, a long DeepSeek conversation crossing Novita's context-length pools or a
 failover reprocessed up to 520,000 prompt tokens cold), so rungs on `api.novita.ai` also carry a
-`provider_session_id` there (`exp/runtime/gateway/native_rungs.py::with_session_affinity`). Its
+`provider_session_id` there (`exp/runtime/gateway/native_rungs.py::with_session_affinity`). A rung whose dispatch policy authors `upstream_session_id` carries the same id on any origin, as `x-session-id` and, on the OpenAI Chat Completions and Responses wires, a `session_id` body field; it always sends one, keying each request of an organization with prompt caching off, and a request with no user turn, on its request id (`native_rungs.py::upstream_session_id`). Its
 material separates conversations, unlike the stem key, which every session of one agent shares
 and which would pin them all to one server: the caller's `prompt_cache_key` when present,
 otherwise the conversation's opening (every message through the first user turn), namespaced

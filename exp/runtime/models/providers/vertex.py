@@ -29,6 +29,7 @@ from exp.common.models import (
     ModelSnapshot,
     ReasoningEffort,
 )
+from exp.runtime.gateway.json_object import JsonObjectFormat
 from exp.runtime.models.providers.anthropic import (
     anthropic_messages_request,
     anthropic_messages_response,
@@ -434,6 +435,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
         chat_max_tokens_field: ChatMaxTokensField | None = None,
         sampling_requires_reasoning_none: bool = False,
         supports_forced_tool_choice: bool | None = None,
+        json_object_format: JsonObjectFormat = "json_object",
     ) -> None:
         """Create one MaaS client with explicit generation gates for one Vertex endpoint root.
 
@@ -461,6 +463,8 @@ class VertexOpenAIClient(OpenAICompatibleClient):
                 with reasoning disabled.
             supports_forced_tool_choice: ``False`` declares the model refuses a forced
                 ``tool_choice``, so the rung declines one before dispatch.
+            json_object_format: How the rung carries a JSON-object request
+                (``exp.runtime.gateway.json_object.json_object_format``).
         """
         _require_vertex_host(base_url)
         super().__init__(
@@ -481,6 +485,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
             chat_max_tokens_field=chat_max_tokens_field,
             sampling_requires_reasoning_none=sampling_requires_reasoning_none,
             supports_forced_tool_choice=supports_forced_tool_choice,
+            json_object_format=json_object_format,
         )
         self._token_provider = token_provider or ServiceAccountTokenProvider(api_key)
         self._wire_model_id = vertex_openapi_model_id(model.model_id)
@@ -585,6 +590,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
             reasoning_effort=self._reasoning_effort,
             reasoning_wire_format=self.reasoning_wire_format,
             sampling_requires_reasoning_none=self._sampling_requires_reasoning_none,
+            json_object_format=self._json_object_format,
         )
 
 

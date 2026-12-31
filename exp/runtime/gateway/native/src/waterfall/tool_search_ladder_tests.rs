@@ -175,6 +175,7 @@ const ZERO_USAGE_FRAME: &str =
 const FINISH_TOOL_CALLS_FRAME: &str =
     "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}";
 const FINISH_STOP_FRAME: &str = "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+const FINISH_LENGTH_FRAME: &str = "{\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}";
 const TEXT_FRAME: &str = "{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}";
 
 /// A turn whose only output is one call to the gateway's search tool.
@@ -386,9 +387,10 @@ fn private_reasoning_does_not_hide_a_search_round() {
 fn a_round_followed_by_an_output_less_turn_settles_with_its_rounds() {
     block_on(async {
         let harness = SearchHarness::new();
+        // A zero-token truncation is an honest output-less ending.
         let rung = spawn_rung(vec![
             Answer::Stream(SEARCH_TURN),
-            Answer::Stream(&[ZERO_USAGE_FRAME, FINISH_STOP_FRAME]),
+            Answer::Stream(&[ZERO_USAGE_FRAME, FINISH_LENGTH_FRAME]),
         ])
         .await;
         harness
@@ -397,11 +399,12 @@ fn a_round_followed_by_an_output_less_turn_settles_with_its_rounds() {
         let route = [wire("a", &rung.url, 0)];
         let (won, _guard) = harness.run(&route, &admission(3)).await;
         let Won::Settled(settled) = won else {
-            panic!("a zero-token stop after the round settles output-less");
+            panic!("a zero-token truncation after the round settles output-less");
         };
         assert_eq!(settled.depth, 0);
         assert_eq!(settled.tool_search_rounds.len(), 1);
-        assert!(matches!(settled.events.last(), Some(Event::Completed)));
+        assert!(!settled.empty_completion);
+        assert!(matches!(settled.events.last(), Some(Event::Incomplete)));
         let story = harness.story().await;
         let settles = story["settles"].as_array().expect("settles");
         assert_eq!(settles.len(), 2);

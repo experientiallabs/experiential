@@ -15,7 +15,11 @@ from exp.common.core.artifacts import JsonObject, JsonValue
 from exp.common.models import ChatMaxTokensField
 from exp.common.models.known_models import canonical_model_id
 from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
-from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
+from exp.runtime.gateway.json_object import (
+    JSON_OBJECT_SYSTEM_INSTRUCTION,
+    JsonObjectFormat,
+    json_object_response_format,
+)
 from exp.runtime.models.providers.deepseek import is_deepseek_model_id
 from exp.runtime.models.providers.errors import (
     ProviderResponseError,
@@ -430,6 +434,7 @@ def openai_compatible_stream_payload(
     reasoning_output_exposed: bool = False,
     deepseek_reasoning_history: bool = False,
     system_messages_leading_only: bool = False,
+    json_object_format: JsonObjectFormat = "json_object",
     forwards_service_tier: bool = False,
     forwards_prompt_cache_key: bool = False,
     forwards_cache_control: bool = False,
@@ -481,6 +486,9 @@ def openai_compatible_stream_payload(
             system message only as the very first message (the official Qwen3.6+
             template raises otherwise), so every other instruction turn is folded
             into user text; see ``fold_instruction_turns_after_the_first``.
+        json_object_format: How this rung carries a JSON-object request: ``json_object``
+            as asked, a permissive non-strict ``json_schema``, or the JSON-only instruction
+            alone (see ``exp.runtime.gateway.json_object``).
         forwards_prompt_cache_options: Whether this origin carries
             ``prompt_cache_options.mode`` and ``prompt_cache_breakpoint``; caller
             breakpoints then re-emit in that spelling instead of ``cache_control``.
@@ -542,7 +550,7 @@ def openai_compatible_stream_payload(
             for message, wire in zip(messages, wire_messages, strict=True)
         ]
     if request.json_object_output:
-        _instruct_json_object(wire_messages)
+        instruct_json_object(wire_messages)
     payload: JsonObject = {
         "model": model_id,
         "messages": wire_messages,
@@ -567,8 +575,10 @@ def openai_compatible_stream_payload(
         if request.structured_text.description is not None:
             schema["description"] = request.structured_text.description
         payload["response_format"] = {"type": "json_schema", "json_schema": schema}
-    elif request.json_object_output:
-        payload["response_format"] = {"type": "json_object"}
+    elif request.json_object_output and (
+        response_format := json_object_response_format(json_object_format)
+    ):
+        payload["response_format"] = response_format
     if request.maximum_output_tokens is not None:
         payload[token_limit_key] = request.maximum_output_tokens
     effective_reasoning_effort = request.reasoning_effort or reasoning_effort
@@ -695,7 +705,7 @@ def _in_open_tool_loop(messages: Sequence[GatewayMessage]) -> bool:
     return False
 
 
-def _instruct_json_object(messages: list[JsonObject]) -> None:
+def instruct_json_object(messages: list[JsonObject]) -> None:
     """Add the JSON-mode instruction without a second system turn on strict templates."""
     if messages and messages[0].get("role") == "system":
         content = messages[0].get("content")

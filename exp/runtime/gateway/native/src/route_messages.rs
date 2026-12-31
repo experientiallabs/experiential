@@ -44,8 +44,7 @@ use crate::tool_search::{
     disclose_after_collection,
 };
 use crate::waterfall::{
-    billed_empty_completion, unreported_empty_completion, CommittedAttempt, Served, SettledAttempt,
-    WaterfallContext, Won,
+    committed_empty_completion, CommittedAttempt, Served, SettledAttempt, WaterfallContext, Won,
 };
 
 /// Anthropic-enveloped variant of `error_response` for the Messages surface,
@@ -499,9 +498,8 @@ async fn respond_from_messages_events(
 }
 
 /// Whether an aggregated Messages turn is an empty completion: its terminal
-/// is `Completed`, its usage either counts output or was never reported, and
-/// no content block survived aggregation (every committed event was one this
-/// surface drops).
+/// is `Completed` and no content block survived aggregation (every committed
+/// event was one this surface drops), whatever its usage report says.
 fn aggregated_empty_completion(
     events: &[Event],
     aggregated: &AggregatedMessage,
@@ -517,11 +515,9 @@ fn aggregated_empty_completion(
         .is_some_and(Vec::is_empty);
     let usage = aggregated.usage.as_ref().or(usage);
     // Post-commit there is no cap to read against: a committed turn that
-    // rendered no block is a failed attempt whether the provider billed it or
-    // sent no usage frame at all; only a report of zero tokens is honest.
-    content_empty
-        && (billed_empty_completion(terminal, usage)
-            || unreported_empty_completion(terminal, usage))
+    // rendered no block is a failed attempt whether the provider billed it,
+    // reported zero tokens or sent no usage frame at all.
+    content_empty && committed_empty_completion(terminal, usage)
 }
 
 fn encode_messages_sse(
@@ -813,8 +809,7 @@ async fn stream_messages(
                         }
                     }
                     if !encoder.has_content_blocks()
-                        && (billed_empty_completion(&event, usage.as_ref())
-                            || unreported_empty_completion(&event, usage.as_ref()))
+                        && committed_empty_completion(&event, usage.as_ref())
                     {
                         // The deployment committed on events this surface
                         // cannot render (an OpenAI empty message item, hidden

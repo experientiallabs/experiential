@@ -38,10 +38,12 @@ from exp.runtime.gateway.model_plan_test import catalog as staged_catalog
 from exp.runtime.gateway.native_admission_reply import shared_payload_route
 from exp.runtime.gateway.native_execution import select_route_deployments
 from exp.runtime.gateway.native_rungs import (
-    NOVITA_SESSION_HEADER,
+    SESSION_ID_BODY_FIELD,
+    SESSION_ID_HEADER,
     ZDR_CONSTRAINT_CAPABILITY,
     RungDispatch,
     build_rung_dispatch,
+    upstream_session_id,
     with_session_affinity,
 )
 from exp.runtime.gateway.routing import GatewayRoute
@@ -1148,12 +1150,12 @@ def test_a_novita_rung_names_the_conversation_in_x_session_id() -> None:
 
     assert with_session_affinity(_NOVITA_PROFILE, request, None) == {
         "Authorization": "Bearer k",
-        NOVITA_SESSION_HEADER: "xpls-abc",
+        SESSION_ID_HEADER: "xpls-abc",
     }
     composed = {"Authorization": "Bearer k", "anthropic-beta": "x"}
     assert with_session_affinity(_NOVITA_PROFILE, request, composed) == {
         **composed,
-        NOVITA_SESSION_HEADER: "xpls-abc",
+        SESSION_ID_HEADER: "xpls-abc",
     }
 
 
@@ -1178,7 +1180,168 @@ def test_the_session_header_reaches_the_frozen_wire_entry() -> None:
         public_request=request,
         authorization=route.snapshot.authorization,
     ).wire_entry
-    assert entry["headers"] == {"Authorization": "Bearer k", NOVITA_SESSION_HEADER: "xpls-abc"}
+    assert entry["headers"] == {"Authorization": "Bearer k", SESSION_ID_HEADER: "xpls-abc"}
+
+
+def _session_rung(deployment_id: str, *, authored: bool) -> ExactModelDeployment:
+    """A compatible rung whose authored dispatch policy sets ``upstream_session_id``."""
+    deployment = _deployment(deployment_id, "openai-compatible")
+    return deployment.model_copy(
+        update={
+            "gateway": deployment.gateway.model_copy(
+                update={"dispatch": GatewayRungDispatchPolicy(upstream_session_id=authored)}
+            )
+        }
+    )
+
+
+def _session_entry(
+    rung: ExactModelDeployment,
+    request: GatewayRequest,
+    *,
+    route: GatewayRoute | None = None,
+    profile: GatewayWireProfile | None = None,
+    authorization: AuthorizationSnapshot = _AUTHORIZATION,
+) -> JsonObject:
+    """The frozen wire entry one rung dispatches ``request`` with."""
+    return build_rung_dispatch(
+        _route((rung,)) if route is None else route,
+        rung,
+        _profile() if profile is None else profile,
+        _NoSigningClient(),
+        provider_request=request,
+        public_request=request,
+        authorization=authorization,
+    ).wire_entry
+
+
+def _turns(opening: str, *later: str) -> GatewayRequest:
+    """A chat request opening on ``opening`` and continuing with ``later`` turns."""
+    messages = [
+        GatewayMessage(role="system", content="agent"),
+        GatewayMessage(role="user", content=opening),
+    ]
+    for index, content in enumerate(later):
+        messages.append(
+            GatewayMessage(role="assistant" if index % 2 == 0 else "user", content=content)
+        )
+    return _request().model_copy(update={"messages": tuple(messages)})
+
+
+def test_an_authored_rung_names_the_conversation_in_header_and_body() -> None:
+    """The admission id rides as x-session-id and session_id; the next rung gets neither."""
+    authored = _session_rung("pinned", authored=True)
+    plain = _deployment("plain", "openai-compatible")
+    route = _route((authored, plain))
+    request = _request().model_copy(update={"provider_session_id": "xpls-abc"})
+
+    entry = _session_entry(authored, request, route=route)
+    payload = entry["upstream_payload"]
+    assert isinstance(payload, dict)
+    assert payload[SESSION_ID_BODY_FIELD] == "xpls-abc"
+    assert entry["headers"] == {
+        "Authorization": "Bearer k",
+        "X-Title": "experiential",
+        SESSION_ID_HEADER: "xpls-abc",
+    }
+
+    other = _session_entry(plain, request, route=route)
+    other_payload = other["upstream_payload"]
+    assert isinstance(other_payload, dict)
+    assert SESSION_ID_BODY_FIELD not in other_payload
+    assert other["headers"] == {"Authorization": "Bearer k", "X-Title": "experiential"}
+
+
+def test_equal_authored_rungs_share_one_tagged_payload() -> None:
+    """Two rungs that differ only by credential keep sharing one payload object."""
+    first = _session_rung("pinned-a", authored=True)
+    second = _session_rung("pinned-b", authored=True)
+    route = _route((first, second))
+    request = _request().model_copy(update={"provider_session_id": "xpls-abc"})
+    memo = AdmissionMemo()
+
+    def payload(rung: ExactModelDeployment) -> object:
+        """The frozen payload one rung dispatches under the shared memo."""
+        return build_rung_dispatch(
+            route,
+            rung,
+            _profile(),
+            _NoSigningClient(),
+            provider_request=request,
+            public_request=request,
+            authorization=_AUTHORIZATION,
+            memo=memo,
+        ).wire_entry["upstream_payload"]
+
+    assert payload(first) is payload(second)
+
+
+def test_an_unauthored_flag_sends_nothing() -> None:
+    """A policy that leaves the flag off dispatches no session id."""
+    rung = _session_rung("off", authored=False)
+    request = _request().model_copy(update={"provider_session_id": "xpls-abc"})
+    entry = _session_entry(rung, request)
+    payload = entry["upstream_payload"]
+    assert isinstance(payload, dict)
+    assert SESSION_ID_BODY_FIELD not in payload
+    assert entry["headers"] == {"Authorization": "Bearer k", "X-Title": "experiential"}
+
+
+def test_the_id_is_stable_across_turns_and_separates_conversations_and_tenants() -> None:
+    """Without an admission id the opening keys it, per organization."""
+    first = upstream_session_id(_turns("fix the bug"), _AUTHORIZATION)
+    later = upstream_session_id(_turns("fix the bug", "looking", "thanks"), _AUTHORIZATION)
+    other = upstream_session_id(_turns("write docs"), _AUTHORIZATION)
+    tenant = upstream_session_id(
+        _turns("fix the bug"), _AUTHORIZATION.model_copy(update={"organization_id": "org-two"})
+    )
+    assert first == later
+    assert first.startswith("xpls-")
+    assert len({first, other, tenant}) == 3
+    assert "fix the bug" not in first
+
+
+def test_a_request_without_an_opening_is_its_own_conversation() -> None:
+    """No user turn: a digest of the request id, never a missing header."""
+    request = _request().model_copy(
+        update={"messages": (GatewayMessage(role="assistant", content="hello"),)}
+    )
+    session_id = upstream_session_id(request, _AUTHORIZATION)
+    assert session_id.startswith("xplr-")
+    assert session_id == upstream_session_id(request, _AUTHORIZATION)
+    assert session_id != upstream_session_id(
+        request, _AUTHORIZATION.model_copy(update={"request_id": "request-two"})
+    )
+
+
+def test_caching_off_never_derives_conversation_affinity() -> None:
+    """Caching off: no cache key or opening reaches the upstream, only a per-request id."""
+    off = _AUTHORIZATION.model_copy(update={"prompt_caching_disabled": True})
+    request = _turns("fix the bug").model_copy(update={"prompt_cache_key": "caller-key"})
+    session_id = upstream_session_id(request, off)
+    assert session_id.startswith("xplr-")
+    assert session_id != upstream_session_id(
+        request, off.model_copy(update={"request_id": "request-two"})
+    )
+
+
+def test_a_non_openai_wire_gets_the_header_but_no_body_field() -> None:
+    """The Messages wire has no session_id field, so only the header is sent there."""
+    rung = _session_rung("messages", authored=True).model_copy(update={"provider": "anthropic"})
+    request = decode_messages(
+        {
+            "model": "public-model",
+            "max_tokens": 32,
+            "messages": [{"role": "user", "content": "hello"}],
+        }
+    ).request.model_copy(update={"provider_session_id": "xpls-abc"})
+    entry = _session_entry(rung, request, profile=_profile("anthropic_messages"))
+    payload = entry["upstream_payload"]
+    assert isinstance(payload, dict)
+    assert SESSION_ID_BODY_FIELD not in payload
+    headers = entry["headers"]
+    assert isinstance(headers, dict)
+    assert headers[SESSION_ID_HEADER] == "xpls-abc"
 
 
 def _extras_dispatch(

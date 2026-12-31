@@ -43,8 +43,7 @@ use crate::server::AppState;
 use crate::settlement::AttemptGuard;
 use crate::tool_search::{adopt_outcome, disclose_after_collection};
 use crate::waterfall::{
-    billed_empty_completion, unreported_empty_completion, CommittedAttempt, Served, SettledAttempt,
-    WaterfallContext, Won,
+    committed_empty_completion, CommittedAttempt, Served, SettledAttempt, WaterfallContext, Won,
 };
 
 /// The generation methods every served model answers on this surface.
@@ -586,7 +585,7 @@ async fn respond_from_events(
         && aggregated.empty
         && terminal.is_some_and(|terminal| {
             let usage = aggregated.usage.as_ref().or(usage.as_ref());
-            billed_empty_completion(terminal, usage) || unreported_empty_completion(terminal, usage)
+            committed_empty_completion(terminal, usage)
         });
     let settled = if empty_completion {
         // Nothing renderable: a typed 200 under `x-gateway-warning:
@@ -868,9 +867,7 @@ async fn stream_response(
                             Err(failure) => fail_stream!(failure),
                         }
                     }
-                    if !encoder.has_content()
-                        && (billed_empty_completion(&event, usage.as_ref())
-                            || unreported_empty_completion(&event, usage.as_ref()))
+                    if !encoder.has_content() && committed_empty_completion(&event, usage.as_ref())
                     {
                         empty_completion = true;
                     }
