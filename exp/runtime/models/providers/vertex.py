@@ -590,6 +590,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
             reasoning_effort=self._reasoning_effort,
             reasoning_wire_format=self.reasoning_wire_format,
             sampling_requires_reasoning_none=self._sampling_requires_reasoning_none,
+            json_object_format=self._json_object_format,
         )
 
 
