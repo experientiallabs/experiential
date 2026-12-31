@@ -17,6 +17,7 @@ from exp.common.core.artifacts import (
     redact_recorded_json,
     sha256_json,
 )
+from exp.common.traces.ingest.trace_extensions import REQUEST_TOOLS_KEY
 
 type Category = Literal["email", "phone", "name", "order", "account", "ip", "address"]
 
@@ -62,6 +63,12 @@ _PATTERNS: dict[Category, re.Pattern[str]] = {
         r"(?i)\b\d{1,6} (?:[\w.-]+ ){1,5}(?:street|st|road|rd|drive|dr|avenue|ave|lane|ln)\b"
     ),
 }
+
+
+_TOOL_DECLARATION_PATHS = frozenset(
+    ("spans", None, "attributes", key, None)
+    for key in (REQUEST_TOOLS_KEY, "gen_ai.tool.definitions")
+)
 
 
 class RedactionPolicy(ContractModel):
@@ -142,6 +149,7 @@ class CorpusRedactor:
         value: JsonValue,
         category: Category | None = None,
         *,
+        path: tuple[str | None, ...] = (),
         is_function: bool = False,
     ) -> tuple[JsonValue, int]:
         """Apply detectors to nested payloads, including JSON-encoded tool arguments.
@@ -149,7 +157,8 @@ class CorpusRedactor:
         Args:
             value: JSON payload to scrub.
             category: Identifier category implied by the containing field.
-            is_function: Whether the value is a chat function, whose ``name`` is no person.
+            path: Position in the trace, with ``None`` marking a list element.
+            is_function: Whether this object defines a function in the declared tools.
 
         Returns:
             Scrubbed payload and the number of replacements.
@@ -158,6 +167,7 @@ class CorpusRedactor:
             ValueError: Redaction would merge two object keys.
         """
         if isinstance(value, dict):
+            is_tool = path in _TOOL_DECLARATION_PATHS and value.get("type") == "function"
             result: JsonObject = {}
             count = 0
             for key, item in value.items():
@@ -187,7 +197,8 @@ class CorpusRedactor:
                 result[label], changed = self._scrub(
                     item,
                     field,
-                    is_function=key == "function" and value.get("type") == "function",
+                    path=(*path, key),
+                    is_function=is_tool and key == "function",
                 )
                 count += changes + changed
             return result, count
@@ -195,7 +206,7 @@ class CorpusRedactor:
             items: list[JsonValue] = []
             count = 0
             for child in value:
-                cleaned, changed = self._scrub(child, category)
+                cleaned, changed = self._scrub(child, category, path=(*path, None))
                 items.append(cleaned)
                 count += changed
             return items, count
@@ -211,7 +222,7 @@ class CorpusRedactor:
             except (ValueError, RecursionError):
                 decoded = None
             if isinstance(decoded, dict | list):
-                clean, count = self._scrub(decoded)
+                clean, count = self._scrub(decoded, path=path)
                 if count:
                     return canonical_json_bytes(clean).decode(), count
                 return value, 0

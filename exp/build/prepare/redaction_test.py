@@ -99,8 +99,13 @@ def test_function_name_without_parameters_stays_readable(mode: Literal["C", "D"]
         "type": "function",
         "function": {"name": "list_open_tickets", "description": "List open tickets."},
     }
-    assert redact(tool) == (tool, 0)
-    assert redact(json.dumps([tool])) == (json.dumps([tool]), 0)
+    trace: JsonObject = {
+        "spans": [
+            {"attributes": {"exp.request.tools": [tool]}},
+            {"attributes": {"gen_ai.tool.definitions": json.dumps([tool])}},
+        ]
+    }
+    assert redact(trace) == (trace, 0)
     records: tuple[JsonObject, ...] = (
         {"name": "jsmith", "description": "Customer"},
         {"function": {"name": "jsmith", "description": "Customer"}},
@@ -112,3 +117,17 @@ def test_function_name_without_parameters_stays_readable(mode: Literal["C", "D"]
         clean, count = redact(record)
         assert count == 1
         assert "jsmith" not in str(clean) and "John Smith" not in str(clean)
+
+
+@pytest.mark.parametrize("mode", ["C", "D"])
+def test_person_name_is_masked_in_recorded_completion(mode: Literal["C", "D"]) -> None:
+    """Mask a person in a completion even when the record resembles a tool declaration."""
+    redact = CorpusRedactor(RedactionPolicy(mode=mode), "a" * 64)
+    record = {"type": "function", "function": {"name": "jsmith"}, "team": "billing"}
+    trace: JsonObject = {"spans": [{"attributes": {"gen_ai.completion": json.dumps(record)}}]}
+
+    clean, count = redact(trace)
+
+    assert count == 1
+    assert "jsmith" not in str(clean)
+    assert "billing" in str(clean)

@@ -263,7 +263,8 @@ def _tool_schema(raw_tool: JsonValue, *, error_type: type[ValueError]) -> ToolSc
     """Convert one declared function tool definition to the canonical tool contract.
 
     A chat function that omits its schema takes no arguments, so it reads as an empty schema.
-    Any unrecognized field keeps it invalid, since that field could hold the schema.
+    The empty default requires the standard chat function shape. An extra field on
+    the tool or function could contain a misplaced schema.
 
     Args:
         raw_tool: One declared tool definition.
@@ -285,7 +286,11 @@ def _tool_schema(raw_tool: JsonValue, *, error_type: type[ValueError]) -> ToolSc
     name = required_text(candidate.get("name"), "tool definition name", error_type=error_type)
     description = candidate.get("description")
     omitted: JsonObject | None = (
-        {} if is_function and candidate.keys() <= _SCHEMALESS_FUNCTION_FIELDS else None
+        {}
+        if is_function
+        and raw_tool.keys() == {"type", "function"}
+        and candidate.keys() <= _SCHEMALESS_FUNCTION_FIELDS
+        else None
     )
     schema = candidate.get(
         "input_schema", candidate.get("parameters", candidate.get("schema", omitted))
