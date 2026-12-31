@@ -3,9 +3,17 @@
 import typer
 
 PROJECT = typer.Argument(..., metavar="PROJECT", help="Local project name.")
-TRACES = typer.Option(None, "--traces", help="Local UTF-8 JSON/JSONL export. Repeat per file.")
-SOURCE = typer.Option(
-    None, "--source", help="Format for each file in order, for example chat-json or otlp."
+TRACES = typer.Option(
+    None, "--traces", help="Local JSON/JSONL export (repeatable), or one gateway database."
+)
+SOURCE = typer.Option(None, "--source", help="Format per file, or gateway for retained traffic.")
+IDENTITY = typer.Option(
+    None,
+    "--identity",
+    help="Read retained traffic for this identity with --source gateway.",
+)
+IMPORT_ID = typer.Option(
+    None, "--import-id", help="Read a saved trace import associated with this project."
 )
 SOURCE_ID = typer.Option(
     None, "--source-id", help="Nonsecret label per file in order. Required for multiple files."
@@ -44,7 +52,7 @@ YES = typer.Option(
 OUT = typer.Option(None, "--out", help="Private Harbor dataset directory. Defaults to the project.")
 ARCHIVE = typer.Option(None, "--archive", help="Also write the private Harbor dataset as a ZIP.")
 SEED = typer.Option(None, "--seed", min=0, help="Override the configured seed.")
-LIMIT = typer.Option(None, "--limit", min=1, help="Maximum number of recorded requests to select.")
+LIMIT = typer.Option(None, "--limit", min=1, help="Maximum candidates per family (default 1).")
 REVIEW_MODE = typer.Option(None, "--review-mode", help="disabled (default), advisory or blocking.")
 SIMULATOR = typer.Option(None, "--simulator-model", help="Experiential chat alias for simulation.")
 FAMILY = typer.Option(None, "--family", help="Approved family ID. Repeat to select a subset.")

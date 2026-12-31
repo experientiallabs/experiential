@@ -391,3 +391,24 @@ def test_a_changed_payload_is_fully_reverified(
         with pytest.raises(ArtifactStoreError, match="secret boundary"):
             store.artifacts.read("task-set-v1")
     assert len(scanned) == 2
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'{\n"password":[\n\n]\n}',
+        b'{\n"rows":[\n{},\n{"password":"private-value"}\n]\n}',
+        b'{\n"rows":[\n1\n],\n"tail":[\n"sk-abcdefghijklmnopqrstuvwxyz"\n]\n}',
+    ],
+)
+def test_array_scanner_checks_fields_and_late_records(tmp_path: Path, data: bytes) -> None:
+    """Sharing a document among record streams must preserve the entire credential boundary."""
+    store = _store(tmp_path)
+    with pytest.raises(ArtifactStoreError, match="secret boundary"):
+        store.artifacts.write(
+            artifact_id="unsafe-array",
+            artifact_type="example",
+            envelope=_envelope(),
+            files={"index.json": data},
+        )
+    assert not store.artifacts.exists("unsafe-array")

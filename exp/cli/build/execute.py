@@ -17,7 +17,15 @@ from exp.build.prepare.bundle import (
     restore_prepare_bundle,
     write_prepare_bundle,
 )
-from exp.build.prepare.contracts import PrepareInput, PreparePlan, PrepareReport, PrepareSource
+from exp.build.prepare.contracts import (
+    GatewayInput,
+    ImportInput,
+    PreparationInput,
+    PrepareInput,
+    PreparePlan,
+    PrepareReport,
+    PrepareSource,
+)
 from exp.build.prepare.redaction import RedactionPolicy
 from exp.build.prepare.service import REPORT_PATH, load_prepared_corpus
 from exp.build.registry import BuildPlan
@@ -39,6 +47,50 @@ def prepare_inputs(
     namespace: str | None,
     mode: str | None,
     categories: list[str],
+    *,
+    identity: str | None = None,
+    import_id: str | None = None,
+) -> PreparationInput | None:
+    """Resolve one explicit source selection shared by Prepare and Run."""
+    try:
+        policy = RedactionPolicy.model_validate(
+            {"mode": mode if mode is not None else "B", "categories": categories}
+        )
+        if import_id is not None:
+            if paths or formats or labels or namespace is not None or identity is not None:
+                raise ValueError("Use --import-id without file or gateway selectors.")
+            return ImportInput(
+                import_id=import_id, redaction=policy if mode is not None or categories else None
+            )
+        if any(fmt.strip().casefold() == "gateway" for fmt in formats):
+            if not identity:
+                raise ValueError("Supply --identity ID for --source gateway.")
+            if len(formats) != 1 or len(paths) > 1 or labels or namespace is not None:
+                raise ValueError(
+                    "Use --source gateway with --identity and at most one --traces database. "
+                    "Omit file labels and namespaces."
+                )
+            return GatewayInput(
+                identity=identity, path=paths[0] if paths else None, redaction=policy
+            )
+        if identity is not None:
+            raise ValueError("Use --identity only with --source gateway.")
+        return _file_inputs(paths, formats, labels, namespace, policy, mode is not None)
+    except ValidationError as exc:
+        details = exc.errors(include_input=False, include_url=False)[0]
+        field = ".".join(map(str, details["loc"])) or "preparation options"
+        raise ValueError(
+            f"Invalid {field}. {details['msg']}. See exp build prepare --help."
+        ) from None
+
+
+def _file_inputs(
+    paths: list[Path],
+    formats: list[str],
+    labels: list[str],
+    namespace: str | None,
+    policy: RedactionPolicy,
+    explicit_mode: bool,
 ) -> PrepareInput | None:
     """Bind the nth file, format and label to one typed source declaration."""
     if len(paths) != len(formats):
@@ -48,30 +100,21 @@ def prepare_inputs(
     if len(labels) != len(paths):
         raise ValueError("supply one unique --source-id per file in --traces order")
     if not paths:
-        if namespace or mode or categories:
-            raise ValueError("provide --traces FILE and --source FORMAT with preparation options")
+        if namespace is not None or explicit_mode or policy.categories:
+            raise ValueError("Choose a source before specifying preparation options.")
         return None
-    try:
-        sources = tuple(
-            PrepareSource(path=path, source=fmt, source_id=label, namespace=namespace)
-            for path, fmt, label in zip(paths, formats, labels, strict=True)
-        )
-        return PrepareInput(
-            path=sources[0].path,
-            source=sources[0].source,
-            source_id=sources[0].source_id,
-            namespace=namespace,
-            additional_sources=sources[1:],
-            redaction=RedactionPolicy.model_validate(
-                {"mode": mode if mode is not None else "B", "categories": categories}
-            ),
-        )
-    except ValidationError as exc:
-        details = exc.errors(include_input=False, include_url=False)[0]
-        field = ".".join(map(str, details["loc"])) or "preparation options"
-        raise ValueError(
-            f"Invalid {field}. {details['msg']}. See exp build prepare --help."
-        ) from None
+    sources = tuple(
+        PrepareSource(path=path, source=fmt, source_id=label, namespace=namespace)
+        for path, fmt, label in zip(paths, formats, labels, strict=True)
+    )
+    return PrepareInput(
+        path=sources[0].path,
+        source=sources[0].source,
+        source_id=sources[0].source_id,
+        namespace=namespace,
+        additional_sources=sources[1:],
+        redaction=policy,
+    )
 
 
 def dispatch(
@@ -82,6 +125,8 @@ def dispatch(
     traces: list[Path] | None = None,
     source: list[str] | None = None,
     source_id: list[str] | None = None,
+    identity: str | None = None,
+    import_id: str | None = None,
     identity_namespace: str | None = None,
     redaction: str | None = None,
     redact: list[str] | None = None,
@@ -98,6 +143,8 @@ def dispatch(
         traces: Explicit local source files for prepare or run.
         source: Declared formats paired with those files.
         source_id: Opaque source labels in matching order.
+        identity: Explicit user scope for a gateway database.
+        import_id: Project-associated normalization receipt.
         identity_namespace: Optional shared authority for exact duplicate identities.
         redaction: Pseudonymization or removal mode.
         redact: Selected identifier categories for B.
@@ -107,7 +154,13 @@ def dispatch(
     """
     with usage_error(ValueError, ArtifactStoreError, ProjectStoreError, TraceStoreError):
         if restore is not None:
-            if any((traces, source, source_id, identity_namespace, redaction, redact, bundle_out)):
+            if (
+                identity is not None
+                or import_id is not None
+                or any(
+                    (traces, source, source_id, identity_namespace, redaction, redact, bundle_out)
+                )
+            ):
                 raise ValueError("use --restore alone with PROJECT, --root, --dry-run or --verbose")
             store = ProjectStore(root, project)
             if dry_run:
@@ -120,7 +173,14 @@ def dispatch(
             prepare_receipt(store, reference, verbose=verbose)
             return
         inputs = prepare_inputs(
-            traces or [], source or [], source_id or [], identity_namespace, redaction, redact or []
+            traces or [],
+            source or [],
+            source_id or [],
+            identity_namespace,
+            redaction,
+            redact or [],
+            identity=identity,
+            import_id=import_id,
         )
         if dry_run:
             plan = plan_build(project, root=root, stage=BuildStage.PREPARE, prepare_input=inputs)
@@ -239,6 +299,10 @@ def _render_prepare(report: PrepareReport, *, verbose: bool) -> None:
     }
     for label, value in labels.items():
         _console.print(Text(f"    {label}: {value}"))
+    if any(s.source_format in {"gateway", "experiential"} for s in report.sources):
+        _console.print(
+            "    Totals include submitted history, which can repeat. See --verbose for counts."
+        )
     if not report.redaction.effective_categories:
         _console.print(
             "    Only credentials are scrubbed. Personal and task identifiers may remain."

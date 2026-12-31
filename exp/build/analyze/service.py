@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import ClassVar
@@ -13,7 +14,6 @@ from exp.build.analyze.artifacts import (
     read_analysis,
     read_output,
 )
-from exp.build.analyze.base import Views
 from exp.build.analyze.calls import BoundModels, model_pins, operation_directory, progress
 from exp.build.analyze.contracts import (
     AnalysisBinding,
@@ -21,28 +21,22 @@ from exp.build.analyze.contracts import (
     AnalyzeInput,
     AnalyzePlan,
     AnalyzePreview,
-    RoleEstimate,
+    ModelPin,
 )
-from exp.build.analyze.engine import analyze_views
-from exp.build.analyze.families.review import estimate_review
-from exp.build.analyze.forecast import forecast_work
-from exp.build.analyze.tagging.service import (
-    CHAT_ROLES,
-    DECISION_ROLES,
-    batch_sizes,
-    estimate_tagging,
-    fixed_input_bytes,
-)
-from exp.build.analyze.verify import report_for, verify_analysis_inputs
-from exp.build.analyze.views import evidence_views
+from exp.build.analyze.engine import analyze
+from exp.build.analyze.errors.contracts import ErrorVocabulary
+from exp.build.analyze.errors.vocabulary import vocabulary as error_vocabulary
+from exp.build.analyze.forecast import estimate
+from exp.build.analyze.inventory import Corpus
+from exp.build.analyze.state.contracts import StateVocabulary
+from exp.build.analyze.state.vocabulary import vocabulary as state_vocabulary
+from exp.build.analyze.verify import report_for
 from exp.build.base.contracts import BuildStage, StagePlan
-from exp.build.base.costs import TokenForecast
 from exp.build.prepare.service import load_prepared_evidence
 from exp.common.core.artifacts import ArtifactInput, stable_id
 from exp.common.core.locks import file_write_lock
 from exp.common.project import ProjectStore, artifact_input
 from exp.common.release_revision import installed_execution_revision
-from exp.runtime.gateway.decisions_contracts import MAX_DECISION_QUESTIONS
 from exp.runtime.models.gateway import GatewaySession, ModelKind, read_gateway_spend
 from exp.runtime.models.gateway_local import local_gateway_settings
 from exp.runtime.transport.contracts import JsonHttpTransport
@@ -53,153 +47,86 @@ class _Preflight:
     """Private preview dependencies, never retained by the CLI.
 
     Attributes:
-        views: Exact sanitized units.
+        corpus: Index of the exact prepared input.
         binding: Pinned operation input.
         preview: Public approval and cost projection.
-        previous: Optional immutable result for selective recomputation.
         pending: Verified output to publish after an interrupted checkpoint write.
         settings: Resolved request including any local alias revisions.
     """
 
-    views: Views
+    corpus: Corpus
     binding: AnalysisBinding
     preview: AnalyzePreview
-    previous: AnalyzedCorpus | None
     pending: AnalyzedCorpus | None
     settings: AnalyzeInput
 
 
-def _estimate(
-    binding: AnalysisBinding,
-    views: Views,
-    inputs: AnalyzeInput,
-    completed: dict[str, int],
-    reused: dict[str, int],
-    baseline: AnalyzedCorpus | None,
-) -> tuple[RoleEstimate, ...]:
-    """Price the forecast separately from the maximum used for authorization."""
-    spec = inputs.clustering.request
-    if spec is None:
-        raise ValueError("Enable request clustering to produce reviewed families.")
-    requests = tuple(v for v in views if v.level == "request")
-    limits = BoundModels(binding)
-    options = inputs.tagging
-    verify_analysis_inputs(views, inputs)
-    authors: dict[str, TokenForecast] = {}
-    counts = estimate_tagging(
-        views, options, max_families=len(requests), models=limits, author_costs=authors
-    )
-    widths = batch_sizes(views, options, limits)
-    sizes = fixed_input_bytes(
-        views,
-        options,
-        aliases={role: pin.alias for role, pin in binding.models.items()},
-        gateway=inputs.gateway,
-    )
-    step = inputs.rerun_from
-    if step != "errors":
-        counts.update(estimate_review(requests, inputs.review, max_clusters=spec.max_clusters))
-    forecasts = forecast_work(
-        views, binding, limits, authors, baseline.result if baseline else None, step
-    )
-    estimates = []
-    for role, count in sorted(counts.items()):
-        if step in ("clustering", "review", "errors") and role.startswith(
-            ("discovery.", "tagging.")
-        ):
-            continue
-        if step == "tagging" and role.startswith("discovery."):
-            continue
-        if (
-            baseline
-            and step != "errors"
-            and role.startswith("errors.")
-            and options.mode == "fixed"
-            and options.bank
-            and all(q.family_id is None for q in options.bank.questions)
-        ):
-            continue
-        pin = binding.models[role]
-        remaining = max(0, count - completed.get(role, 0))
-        if pin.model.kind == "chat":
-            bound = pin.model.bound_usd() * 2
-        else:
-            bound = pin.model.bound_usd(
-                widths.get(role, MAX_DECISION_QUESTIONS), input_bytes=sizes.get(role)
-            )
-        if remaining:
-            work = forecasts.get(role, TokenForecast())
-            done = completed.get(role, 0) + reused.get(role, 0)
-            maximum = remaining * bound
-            estimates.append(
-                RoleEstimate(
-                    role=role,
-                    alias=pin.alias,
-                    calls=remaining,
-                    max_usd=maximum,
-                    expected_calls=min(remaining, max(0, work.calls - done)),
-                    expected_usd=min(maximum, work.cost_usd(pin.model, completed=done)),
-                )
-            )
-    return tuple(estimates)
-
-
-def _resolve_models(store: ProjectStore, inputs: AnalyzeInput) -> AnalyzeInput:
-    """Resolve capabilities locally even when preparation is still pending."""
-    if not inputs.gateway.models:
-        aliases: dict[str, ModelKind] = {
-            inputs.roles.get(role, inputs.llm_model): "chat" for role in CHAT_ROLES | {"review"}
-        }
-        for role in DECISION_ROLES:
-            aliases[inputs.roles.get(role, inputs.decision_model)] = "decision"
+def _resolve_models(
+    store: ProjectStore, inputs: AnalyzeInput, *, include_tools: bool
+) -> tuple[AnalyzeInput, dict[str, ModelPin]]:
+    """Validate only the roles required by the known evidence and selected decisions."""
+    aliases: dict[str, ModelKind] = {}
+    if include_tools:
+        aliases[inputs.embedding_model] = "embedding"
+    if inputs.decision_roles:
+        if inputs.decision_model in aliases:
+            raise ValueError("Use different embedding and decision aliases.")
+        aliases[inputs.decision_model] = "decision"
+    if aliases and not inputs.gateway.models:
         pins = local_gateway_settings(store.paths.root, inputs.gateway, aliases)
         inputs = inputs.model_copy(update={"gateway": pins})
-    return inputs
+    return inputs, model_pins(inputs, include_tools=include_tools)
+
+
+def _question_banks(inputs: AnalyzeInput) -> tuple[StateVocabulary | None, ErrorVocabulary | None]:
+    """Resolve only enabled banks, including when Prepare is still pending."""
+    state = (
+        state_vocabulary(
+            inputs.state_depth, inputs.state_route_threshold, path=inputs.state_vocabulary
+        )
+        if inputs.state_enabled
+        else None
+    )
+    errors = error_vocabulary(path=inputs.error_vocabulary) if inputs.errors == "decision" else None
+    return state, errors
 
 
 def _preflight(store: ProjectStore, upstream: ArtifactInput, inputs: AnalyzeInput) -> _Preflight:
     """Resolve the sole matching operation and verify every dependency without writes."""
+    state, errors = _question_banks(inputs)
+    # Decisions can be checked before loading a large corpus. Only actual
+    # declarations require an embedding deployment.
+    resolved, models = _resolve_models(store, inputs, include_tools=False)
     evidence = load_prepared_evidence(store, upstream)
-    views = evidence_views(evidence)
-    inputs = _resolve_models(store, inputs)
+    corpus = Corpus(evidence)
+    requests, groups = len(evidence.requests), len(evidence.groups)
+    del evidence
+    tools = len(corpus.available())
+    if tools:
+        resolved, models = _resolve_models(store, inputs, include_tools=True)
+    inputs = resolved
     binding = AnalysisBinding(
         upstream=upstream,
         producer=installed_execution_revision(),
         policy=inputs.policy,
         gateway_sha256=inputs.gateway.fingerprint,
-        models=model_pins(inputs),
+        models=models,
+        state_vocabulary=state,
+        error_vocabulary=errors,
     )
     key = binding.identity
     operation = stable_id("analysis", [key])
-    previous = None
-    baseline = None
     checkpoint = completed_reference(store, operation)
-    saved = read_analysis(store, checkpoint, upstream, views) if checkpoint else None
+    saved = read_analysis(store, checkpoint, upstream, corpus) if checkpoint else None
     if saved:
         if saved.binding != binding or saved.report.operation_id != operation:
             raise ValueError(
                 "Stored analysis differs from the planned inputs. Restore verified artifacts."
             )
-    if inputs.rerun_from:
-        if not checkpoint:
-            raise ValueError(
-                "No matching completed analysis. Run analyze once without --rerun-from."
-            )
-        previous = saved
-        baseline = checkpoint
-        index = 1
-        # A series has one possible incomplete successor. Never pick an arbitrary
-        # earlier analysis as a base for a paid recomputation.
-        while True:
-            operation = stable_id("analysis", [key, baseline.sha256, inputs.rerun_from, index])
-            if not completed_reference(store, operation):
-                break
-            index += 1
-        checkpoint = None
     ledger = operation_directory(store, operation) / "spend.db"
     spend = read_gateway_spend(ledger)
     calls, reused = progress(store, operation)
-    if not checkpoint and (calls or reused) and not spend:
+    if not checkpoint and calls and not spend:
         raise ValueError("Missing spend history. Restore the operation ledger before resuming.")
     if (
         not checkpoint
@@ -219,25 +146,25 @@ def _preflight(store: ProjectStore, upstream: ArtifactInput, inputs: AnalyzeInpu
     output_id = stable_id("analyzed", operation)
     if not checkpoint and store.artifacts.exists(output_id):
         pending_output = artifact_input(store.artifacts.read(output_id).manifest)
-        pending = read_output(store, pending_output, upstream, views)
+        pending = read_output(store, pending_output, upstream, corpus)
         report = pending.report
         if (
-            not spend
-            or pending.binding != binding
+            pending.binding != binding
             or report.operation_id != operation
-            or report.baseline != baseline
-            or report.rerun_from != inputs.rerun_from
             or report.calls != calls
             or report.reused != reused
-            or report.spend_by_alias != {r.role: r.settled_usd for r in spend.roles}
-            or report.spent_usd != spend.settled_usd
-            or report.ceiling_usd != spend.ceiling_usd
+            or report.spend_by_alias
+            != ({r.role: r.settled_usd for r in spend.roles} if spend else {})
+            or report.spent_usd != (spend.settled_usd if spend else 0.0)
+            or report.ceiling_usd != (spend.ceiling_usd if spend else 0.0)
         ):
             raise ValueError(
                 "Saved analysis differs from its operation. Restore verified evidence."
             )
     estimates = (
-        () if checkpoint or pending else _estimate(binding, views, inputs, calls, reused, previous)
+        ()
+        if checkpoint or pending
+        else estimate(binding, corpus, BoundModels(binding, store=store, operation=operation))
     )
     accounted = spend.accounted_usd if spend and not checkpoint else 0.0
     maximum = math.fsum(e.max_usd for e in estimates)
@@ -249,20 +176,25 @@ def _preflight(store: ProjectStore, upstream: ArtifactInput, inputs: AnalyzeInpu
         raise ValueError("Insufficient remaining analysis budget. Raise --max-usd to resume.")
     preview = AnalyzePreview(
         upstream=upstream,
+        policy=binding.policy,
+        state_depth=binding.state_vocabulary.depth if binding.state_vocabulary else None,
+        state_route_threshold=binding.state_vocabulary.route_threshold
+        if binding.state_vocabulary
+        else None,
         binding_sha256=key,
-        requests=len(evidence.requests),
-        groups=len(evidence.groups),
+        requests=requests,
+        groups=groups,
         operation_id=operation,
         estimates=estimates,
         completed_calls=sum(calls.values()) + sum(reused.values()),
         accounted_usd=accounted,
         ceiling_usd=ceiling,
-        baseline=baseline,
+        tools=tools,
+        eligible=sum(v.exclusion is None for v in corpus.inventory.values()),
         checkpoint=checkpoint,
         pending_output=pending_output,
-        rerun_from=inputs.rerun_from,
     )
-    return _Preflight(views, binding, preview, previous, pending, inputs)
+    return _Preflight(corpus, binding, preview, pending, inputs)
 
 
 def plan_analyze(
@@ -298,8 +230,9 @@ def execute_analyze(
     """
     if preview.upstream != upstream:
         raise ValueError("Preparation changed. Preview the exact checkpoint again.")
-    current = _preflight(store, upstream, inputs)
-    if current.preview != preview:
+    # Retain just the preview across lock acquisition. The locked check must
+    # independently verify the evidence and ledger immediately before dispatch.
+    if plan_analyze(store, upstream, inputs) != preview:
         raise ValueError("Analysis preview changed. Review the new dry run before execution.")
     if preview.checkpoint:
         return preview.checkpoint
@@ -309,9 +242,11 @@ def execute_analyze(
         if current.preview != preview:
             raise ValueError("Analysis advanced during preflight. Preview again before spending.")
         try:
-            if current.pending is not None:
-                return publish_analysis(store, current.pending)
-            return _execute(store, current.settings, current, transport)
+            output = current.pending or _execute(store, current.settings, current, transport)
+            # Publication checks the persisted dependency again. Release the old
+            # index before rebuilding it from that independently verified snapshot.
+            del current
+            return publish_analysis(store, output)
         except OSError as exc:
             raise ValueError(
                 "Cannot record analysis. Check storage permissions and disk space, then resume."
@@ -323,36 +258,33 @@ def _execute(
     inputs: AnalyzeInput,
     prepared: _Preflight,
     transport: JsonHttpTransport | None,
-) -> ArtifactInput:
-    """Hold one budget across all model roles, repairs, resumed calls and publication."""
+) -> AnalyzedCorpus:
+    """Hold one budget across all model roles, resumed calls and publication."""
     preview = prepared.preview
     operation = preview.operation_id
     path = operation_directory(store, operation) / "spend.db"
-    with GatewaySession(
-        inputs.gateway,
-        ledger=path,
-        max_usd=preview.ceiling_usd,
-        artifacts=store.artifacts,
-        transport=transport,
+    with (
+        GatewaySession(
+            inputs.gateway,
+            ledger=path,
+            max_usd=preview.ceiling_usd,
+            artifacts=store.artifacts,
+            transport=transport,
+        )
+        if preview.estimates
+        else nullcontext(None)
     ) as session:
-        if session.fingerprint != prepared.binding.gateway_sha256:
+        if session and session.fingerprint != prepared.binding.gateway_sha256:
             raise ValueError("Model pins changed. Inspect a fresh analysis plan.")
         models = BoundModels(
             prepared.binding,
             store=store,
             operation=operation,
             session=session,
-            refresh=bool(inputs.rerun_from),
         )
-        result = analyze_views(
-            prepared.views,
-            prepared.binding.policy,
-            models,
-            baseline=prepared.previous.result if prepared.previous else None,
-            rerun_from=inputs.rerun_from,
-        )
-        spent = session.summary()
-        if (
+        result = analyze(prepared.corpus, prepared.binding, models)
+        spent = session.summary() if session else read_gateway_spend(path)
+        if spent and (
             spent.unknown_usd
             or spent.in_flight_usd
             or spent.overrun_attempts
@@ -364,17 +296,15 @@ def _execute(
     report = report_for(
         prepared.binding,
         result,
-        prepared.views,
+        prepared.corpus,
         operation_id=operation,
-        baseline=preview.baseline,
-        rerun_from=inputs.rerun_from,
         calls=calls,
         reused=reused,
-        spend_by_alias={r.role: r.settled_usd for r in spent.roles},
-        spent_usd=spent.settled_usd,
-        ceiling_usd=spent.ceiling_usd,
+        spend_by_alias={r.role: r.settled_usd for r in spent.roles} if spent else {},
+        spent_usd=spent.settled_usd if spent else 0.0,
+        ceiling_usd=spent.ceiling_usd if spent else 0.0,
     )
-    output = AnalyzedCorpus(
+    return AnalyzedCorpus(
         created_at=datetime.now(UTC),
         code_revision=prepared.binding.producer,
         inputs=(preview.upstream,),
@@ -382,7 +312,6 @@ def _execute(
         result=result,
         report=report,
     )
-    return publish_analysis(store, output)
 
 
 @dataclass(frozen=True)
@@ -395,7 +324,9 @@ class AnalyzeStage:
     """
 
     name: ClassVar[BuildStage] = BuildStage.ANALYZE
-    purpose: ClassVar[str] = "Tag requests and review shared environments"
+    purpose: ClassVar[str] = (
+        "Group requests by tools or conversation context and state, then check actor decisions"
+    )
     analyze_input: AnalyzeInput | None = None
     approved: AnalyzePreview | None = None
 
@@ -410,10 +341,16 @@ class AnalyzeStage:
         if input_checkpoint is None:
             blockers = ()
             if predecessor_scheduled:
+                inputs = self.analyze_input or AnalyzeInput()
                 try:
-                    model_pins(_resolve_models(store, self.analyze_input or AnalyzeInput()))
+                    _question_banks(inputs)
                 except ValueError as exc:
-                    blockers = (f"Analysis gateway unavailable. {exc}",)
+                    blockers = (str(exc),)
+                else:
+                    try:
+                        _resolve_models(store, inputs, include_tools=False)
+                    except ValueError as exc:
+                        blockers = (f"Analysis gateway unavailable. {exc}",)
             return StagePlan(
                 stage=self.name,
                 purpose=self.purpose,

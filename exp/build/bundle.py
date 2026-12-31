@@ -16,7 +16,7 @@ from exp.build.ground.contracts import EnvironmentSet
 from exp.build.ground.service import load_grounding
 from exp.build.prepare.bundle import preflight_manifests, verify_manifest
 from exp.build.sample.contracts import SampleResult
-from exp.build.sample.service import load_suite
+from exp.build.sample.service import load_candidates
 from exp.common.core.artifacts import ArtifactInput, ContractModel, canonical_json_bytes
 from exp.common.project import ProjectStore, artifact_input
 from exp.common.project.manifests import ArtifactManifest
@@ -120,7 +120,7 @@ def _check_reader(store: ProjectStore, stage: BuildStage, ref: ArtifactInput) ->
     if stage == BuildStage.EXPORT:
         load_export(store, ref)
     elif stage == BuildStage.SAMPLE:
-        load_suite(store, ref)
+        load_candidates(store, ref)
     elif stage == BuildStage.GROUND:
         load_grounding(store, ref)
     else:

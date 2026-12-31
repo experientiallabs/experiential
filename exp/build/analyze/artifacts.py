@@ -1,10 +1,11 @@
 """Publish and load analysis evidence with exact preparation and report lineage."""
 
-from exp.build.analyze.base import Views
+from pydantic import ValidationError
+
 from exp.build.analyze.contracts import Analysis, AnalyzedCorpus
+from exp.build.analyze.inventory import Corpus
 from exp.build.analyze.output import AnalysisSnapshot
 from exp.build.analyze.verify import verify_analysis
-from exp.build.analyze.views import evidence_views
 from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.build.base.contracts import BuildStage, StageCheckpoint
 from exp.build.prepare.evidence_records import PreparedEvidence
@@ -37,11 +38,11 @@ def completed_reference(store: ProjectStore, operation: str) -> ArtifactInput | 
 
 
 def read_analysis(
-    store: ProjectStore, reference: ArtifactInput, upstream: ArtifactInput, views: Views
+    store: ProjectStore, reference: ArtifactInput, upstream: ArtifactInput, corpus: Corpus
 ) -> AnalyzedCorpus:
     """Verify a handoff using the already resolved evidence of the exact predecessor."""
     marker = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
-    return _read_marked_output(store, reference, marker, upstream, views)
+    return _read_marked_output(store, reference, marker, upstream, corpus)
 
 
 def _read_marked_output(
@@ -49,7 +50,7 @@ def _read_marked_output(
     reference: ArtifactInput,
     marker: StageCheckpoint,
     upstream: ArtifactInput,
-    views: Views,
+    corpus: Corpus,
 ) -> AnalyzedCorpus:
     """Bind an already verified marker to the evidence used to read its output."""
     key = marker.output.artifact_id
@@ -61,37 +62,44 @@ def _read_marked_output(
         raise ValueError(
             "Analysis checkpoint lineage changed. Restore the exact preparation and analysis."
         )
-    result = read_output(store, marker.output, upstream, views)
+    result = read_output(store, marker.output, upstream, corpus)
     if marker.code_revision != result.code_revision or marker.created_at != result.created_at:
         raise ValueError("Analysis marker changed. Restore verified evidence.")
     return result
 
 
 def read_output(
-    store: ProjectStore, reference: ArtifactInput, upstream: ArtifactInput, views: Views
+    store: ProjectStore, reference: ArtifactInput, upstream: ArtifactInput, corpus: Corpus
 ) -> AnalyzedCorpus:
     """Verify a saved result independently of its final completion marker."""
     key = reference.artifact_id
-    manifest = store.artifacts.read(key).manifest
+    stored = store.artifacts.read(key)
+    manifest = stored.manifest
     if (
         reference != artifact_input(manifest)
         or manifest.artifact_type != OUTPUT_TYPE
         or {f.path for f in manifest.files} != {ANALYSIS_PATH, REPORT_PATH}
     ):
         raise ValueError("Analysis output manifest changed. Restore verified evidence.")
-    body = store.artifacts.read_bytes(key, ANALYSIS_PATH)
-    result = AnalyzedCorpus.model_validate_json(body)
+    body = stored.payloads[ANALYSIS_PATH]
+    try:
+        result = AnalyzedCorpus.model_validate_json(body)
+    except ValidationError:
+        raise ValueError(
+            "Invalid Analyze evidence or vocabulary. Rebuild from the Prepare checkpoint."
+        ) from None
     if (
         result.binding.upstream != upstream
         or not envelope_matches_manifest(result, manifest)
         or stable_id("analyzed", result.report.operation_id) != key
         or body != canonical_json_bytes(result)
-        or store.artifacts.read_bytes(key, REPORT_PATH) != canonical_json_bytes(result.report)
+        or stored.payloads[REPORT_PATH] != canonical_json_bytes(result.report)
     ):
         raise ValueError(
             "Analysis output differs from its report or marker. Restore verified evidence."
         )
-    verify_analysis(result, views)
+    del body, stored
+    verify_analysis(result, corpus)
     return result
 
 
@@ -103,9 +111,7 @@ def _load_verified(
     if marker.upstream is None:
         raise ValueError("Missing prepare checkpoint. Restore an intact analysis bundle.")
     evidence = load_prepared_evidence(store, marker.upstream)
-    output = _read_marked_output(
-        store, reference, marker, marker.upstream, evidence_views(evidence)
-    )
+    output = _read_marked_output(store, reference, marker, marker.upstream, Corpus(evidence))
     return output, evidence
 
 
@@ -139,14 +145,20 @@ def load_analysis(store: ProjectStore, reference: ArtifactInput) -> Analysis:
         ValueError: The checkpoint or its dependencies are missing or inconsistent.
     """
     corpus, evidence = _load_verified(store, reference)
-    return AnalysisSnapshot(reference, corpus.result, evidence)
+    return AnalysisSnapshot(
+        reference,
+        corpus.result,
+        evidence,
+        corpus.binding.state_vocabulary,
+        corpus.binding.error_vocabulary,
+    )
 
 
 def publish_analysis(store: ProjectStore, output: AnalyzedCorpus) -> ArtifactInput:
     """Read back the dependency and verified payload before writing the completion marker."""
     upstream = output.binding.upstream
-    views = evidence_views(load_prepared_evidence(store, upstream))
-    verify_analysis(output, views)
+    corpus = Corpus(load_prepared_evidence(store, upstream))
+    verify_analysis(output, corpus)
     key = stable_id("analyzed", output.report.operation_id)
     files = {
         ANALYSIS_PATH: canonical_json_bytes(output),
@@ -160,6 +172,7 @@ def publish_analysis(store: ProjectStore, output: AnalyzedCorpus) -> ArtifactInp
         envelope_type=AnalyzedCorpus,
         files=files,
     )
+    del files
     out_ref = artifact_input(manifest)
     checkpoint = StageCheckpoint(
         stage=BuildStage.ANALYZE,
@@ -178,5 +191,5 @@ def publish_analysis(store: ProjectStore, output: AnalyzedCorpus) -> ArtifactInp
         files={CHECKPOINT_PATH: canonical_json_bytes(checkpoint)},
     )
     ref = artifact_input(marker)
-    read_analysis(store, ref, upstream, views)
+    read_analysis(store, ref, upstream, corpus)
     return ref

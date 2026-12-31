@@ -138,7 +138,7 @@ class NormalizedSource:
                             )
                         )
                     else:
-                        self._append(identity, span.ordinal, _RAW_SPAN.dump_json(span))
+                        self._append(identity.lower(), span.ordinal, _RAW_SPAN.dump_json(span))
                     self.ordinal += 1
             elif self.source_format == "posthog":
                 if not isinstance(payload, dict):
@@ -163,6 +163,7 @@ class NormalizedSource:
         record_transform: Callable[[JsonValue, int], JsonValue | None] | None = None,
         record_observer: Callable[[int, tuple[str, ...]], None] | None = None,
         content_identity: bool = False,
+        compact: bool = False,
     ) -> None:
         """Parse a stable private snapshot and group interleaved records on disk.
 
@@ -172,6 +173,7 @@ class NormalizedSource:
                 that record. Ordinals identify decoded records, not emitted observations.
             record_observer: Optional audit callback receiving the canonical adapter's
                 actual source-trace grouping identities for each retained record.
+            compact: Share repeated attributes in staged traces.
             content_identity: Use format plus original-byte digest as source identity,
                 keeping local file paths out of immutable preparation evidence.
         """
@@ -185,6 +187,7 @@ class NormalizedSource:
             )
         record_index = 0
         self.issues.extend(archive.issues)
+        self.database.execute("BEGIN")
         profile_eligible = True
         for index, node in enumerate(archive.documents(), 1):
             profile_eligible = (
@@ -241,7 +244,7 @@ class NormalizedSource:
             and not self.issues
         ):
             self._environment_profile()
-        self.finish()
+        self.finish(transform=Trace.compact if compact else None)
 
     def _environment_profile(self) -> None:
         """Apply the complete environment profile only if every contiguous trace qualifies."""
@@ -311,18 +314,20 @@ class NormalizedSource:
                     self.issues.extend(result.issues)
                     traces = result.traces
                 for trace in traces:
-                    order = (
-                        trace.spans[0].started_at.astimezone(UTC).isoformat(timespec="microseconds")
-                    )
-                    if transform is not None:
-                        trace = transform(trace)
-                    self.database.execute(
-                        "INSERT INTO normalized VALUES (?,?,?)",
-                        (order, trace.trace_id, trace.model_dump_json()),
-                    )
+                    self.add_trace(trace, transform=transform)
             except ValueError as exc:
                 self.issues.append(TraceNormalizationIssue(f"trace-{identity}", str(exc)))
         self.database.commit()
+
+    def add_trace(self, trace: Trace, *, transform: Callable[[Trace], Trace] | None = None) -> None:
+        """Stage one canonical record in the same order as newly normalized traces."""
+        order = trace.spans[0].started_at.astimezone(UTC).isoformat(timespec="microseconds")
+        if transform is not None:
+            trace = transform(trace)
+        self.database.execute(
+            "INSERT INTO normalized VALUES (?,?,?)",
+            (order, trace.trace_id, trace.model_dump_json()),
+        )
 
     def traces(self) -> Iterator[Trace]:
         """Read accepted traces in exactly the canonical order without loading the corpus."""

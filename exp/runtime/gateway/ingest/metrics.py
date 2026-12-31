@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from exp.common.models import Usage
 from exp.common.traces import Trace, TraceSpan
 from exp.common.traces.ingest.otlp import TraceNormalizationResult
+from exp.common.traces.ingest.trace_extensions import capture_attributes
 from exp.common.traces.ingest.vendor_trace import SOURCE_SPAN_ATTRIBUTE
 from exp.runtime.gateway.native_capture import CaptureMetrics
 
@@ -34,8 +35,17 @@ def measured_trace(trace: Trace) -> Trace:
             or not isinstance(source_id, str)
             or not source_id.startswith("message-")
             or not source_id.removeprefix("message-").isdigit()
-            or int(source_id.removeprefix("message-")) < output_start
         ):
+            spans.append(span)
+            continue
+        historical = int(source_id.removeprefix("message-")) < output_start
+        attributes = dict(span.attributes)
+        if context.get("model_id") is not None:
+            attributes.update(
+                capture_attributes(historical=historical, model_id=context["model_id"])
+            )
+            span = span.model_copy(update={"attributes": attributes})
+        if historical:
             spans.append(span)
             continue
         capture = context.get("capture_output")
@@ -44,7 +54,6 @@ def measured_trace(trace: Trace) -> Trace:
             spans.append(span)
             continue
         metrics = CaptureMetrics.model_validate(raw_metrics)
-        attributes = dict(span.attributes)
         attributes["exp.gateway.metrics.scope"] = "selected_attempt"
         attributes["exp.gateway.metrics"] = metrics.model_dump(mode="json")
         usage = None

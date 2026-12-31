@@ -30,6 +30,10 @@ from exp.common.project.store import ProjectStore
 from exp.common.release_revision import installed_release_revision
 
 
+class ResponseRetentionError(ArtifactStoreError):
+    """A decoded response failed content validation before its receipt was written."""
+
+
 class _Response(ContractModel):
     """Exact encoded provider output retained as data rather than credential configuration.
 
@@ -330,13 +334,17 @@ class RequestBudgetStore:
                 canonical_json_bytes(_Total(charge=max(0.0, total), unbounded_requests=unbounded)),
             )
 
-    def complete(self, key: str, cost: float | None, payload: str) -> None:
+    def complete(
+        self, key: str, cost: float | None, payload: str, *, retain_bound_on_unknown: bool = False
+    ) -> None:
         """Atomically bind paid response bytes and replace the conservative reservation.
 
         Args:
             key: Request coordinate with a durable pending reservation.
-            cost: Validated settled charge, or None to retain explicitly unbounded liability.
+            cost: Validated settled charge, or None to retain the original reservation.
             payload: Encoded response to retain for exact replay.
+            retain_bound_on_unknown: Keep the existing upper bound for an unresolved but
+                strictly bounded operation. An estimate can never become a bound here.
 
         Raises:
             ValueError: The coordinate has no pending reservation.
@@ -345,7 +353,10 @@ class RequestBudgetStore:
             previous = self.read(key)
             if previous is None or previous.state != "pending":
                 raise ValueError("provider request does not have a pending reservation")
-            validate_provider_response(payload)
+            try:
+                validate_provider_response(payload)
+            except ArtifactStoreError as exc:
+                raise ResponseRetentionError(str(exc)) from None
             manifest = self._project.artifacts.write(
                 artifact_id=stable_id("request-response", {"budget": self._identity, "key": key}),
                 artifact_type="provider-response",
@@ -361,7 +372,8 @@ class RequestBudgetStore:
                 previous.model_copy(
                     update={
                         "charge": previous.charge if cost is None else cost,
-                        "charge_is_upper_bound": cost is not None,
+                        "charge_is_upper_bound": cost is not None
+                        or (retain_bound_on_unknown and previous.charge_is_upper_bound),
                         "response": artifact_input(manifest),
                         "state": "unknown" if cost is None else "complete",
                     }

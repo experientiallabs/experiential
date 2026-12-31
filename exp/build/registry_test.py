@@ -28,7 +28,7 @@ def test_registry_binds_each_request_independently(tmp_path: Path) -> None:
     assert isinstance(rest[3], ExportStage)
     (second,) = select_stages(BuildStage.PREPARE, prepare_input=None)
     assert isinstance(second, PrepareStage) and second.prepare_input is None
-    with pytest.raises(ValueError, match="source files are accepted only by prepare or run"):
+    with pytest.raises(ValueError, match="preparation inputs are accepted only by prepare or run"):
         select_stages(BuildStage.ANALYZE, prepare_input=inputs)
 
 

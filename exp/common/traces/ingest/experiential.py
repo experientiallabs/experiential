@@ -1,11 +1,18 @@
 """Normalize completed native gateway chat captures through the canonical chat loader."""
 
+from dataclasses import replace
+
 from pydantic import JsonValue
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.traces.ingest.chat_json import _conversation_observations
+from exp.common.traces.ingest.trace_extensions import capture_attributes
 from exp.common.traces.ingest.vendor_observations import VendorObservation
-from exp.common.traces.ingest.vendor_records import VendorTraceFormatError, flatten_records
+from exp.common.traces.ingest.vendor_records import (
+    VendorTraceFormatError,
+    first_text,
+    flatten_records,
+)
 from exp.common.traces.ingest.vendor_source import VendorSource
 
 
@@ -55,7 +62,27 @@ def _observations(record: JsonObject, ordinal: int) -> tuple[VendorObservation, 
         conversation["tools"] = context["tools"]
     if isinstance(request.get("request_id"), str):
         conversation["trace_id"] = request["request_id"]
-    return _conversation_observations(conversation, ordinal)
+    assert isinstance(body, dict)
+    model = (
+        first_text(body, ("model",))
+        or first_text(request, ("model", "model_id"))
+        or first_text(context, ("model", "model_id"))
+    )
+    observations = _conversation_observations(conversation, ordinal)
+    return tuple(
+        replace(
+            item,
+            declared_attributes={
+                **item.declared_attributes,
+                **capture_attributes(
+                    historical=item.input_history_prefix != len(messages), model_id=model
+                ),
+            },
+        )
+        if item.kind == "model"
+        else item
+        for item in observations
+    )
 
 
 EXPERIENTIAL_SOURCE = VendorSource(vendor="experiential", records=_records, convert=_observations)

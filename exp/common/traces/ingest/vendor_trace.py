@@ -107,14 +107,17 @@ class _PendingToolCall:
     Args:
         call_id: Canonical call identity stamped on the model-call span.
         span_id: Canonical span ID of the model call.
+        generated: Whether the call lacked an explicit vendor ID.
 
     Attributes:
         call_id: Identifier linking the invocation to its result.
         span_id: Span identifier within the trace.
+        generated: True for an internal pairing key without a recorded ID.
     """
 
     call_id: str
     span_id: str
+    generated: bool
 
 
 @dataclass(frozen=True)
@@ -125,21 +128,18 @@ class _SpanEmission:
         span: Canonical span with attributes already mapped.
         source_span_id: Vendor span key that produced this span.
         source_parent_span_id: Vendor parent span key declared by the source record.
-        paired_call_id: Canonical tool-call identity carried by this span, when any.
         paired_parent_span_id: Canonical model-call span paired with a tool result.
 
     Attributes:
         span: Canonical span emitted by the converter.
         source_span_id: Original span identifier before normalization.
         source_parent_span_id: Original parent span identifier, when present.
-        paired_call_id: Tool invocation matched to this result.
         paired_parent_span_id: Parent span selected through call pairing.
     """
 
     span: TraceSpan
     source_span_id: str
     source_parent_span_id: str | None
-    paired_call_id: str | None = None
     paired_parent_span_id: str | None = None
 
 
@@ -282,9 +282,7 @@ def _build_trace(
             f"{name}:{call.call_id}" for name in sorted(pending) for call in pending[name]
         )
         raise VendorTraceFormatError(f"unmatched generated {vendor} tool calls: {unmatched_calls}")
-    unmatched = {
-        call.call_id for calls in pending.values() for call in calls
-    }  # Unpaired calls keep their span without asserting a pairing.
+    unmatched = {c.span_id for queue in pending.values() for c in queue if c.generated}
     attributes_by_span = tuple(emission.span.attributes for emission in emissions)
     return Trace(
         trace_id=trace_id,
@@ -401,11 +399,12 @@ def _model_spans(
             suffix=f"tool-{index}",
             model=model,
             usage=usage,
-            paired_call_id=call_id,
         )
         emissions.append(emission)
         pending[tool_call.name].append(
-            _PendingToolCall(call_id=call_id, span_id=emission.span.span_id)
+            _PendingToolCall(
+                call_id=call_id, span_id=emission.span.span_id, generated=tool_call.call_id is None
+            )
         )
     return tuple(emissions)
 
@@ -457,7 +456,6 @@ def _tool_result_span(
         suffix="tool-result",
         model=None,
         usage=None,
-        paired_call_id=None if matched is None else matched.call_id,
         paired_parent_span_id=None if matched is None else matched.span_id,
     )
 
@@ -534,7 +532,6 @@ def _emission(
     suffix: str,
     model: ModelSnapshot | None,
     usage: Usage | None,
-    paired_call_id: str | None = None,
     paired_parent_span_id: str | None = None,
 ) -> _SpanEmission:
     """Build one canonical span recorded at the observation's source start instant.
@@ -548,7 +545,6 @@ def _emission(
         suffix: Stable role suffix distinguishing spans from one source record.
         model: Retained model identity, when the export declares one.
         usage: Retained token accounting, when the export declares complete counts.
-        paired_call_id: Canonical tool-call identity carried by this span.
         paired_parent_span_id: Canonical model-call span paired with a tool result.
 
     Returns:
@@ -582,7 +578,6 @@ def _emission(
         ),
         source_span_id=observation.source_span_id,
         source_parent_span_id=observation.source_parent_span_id,
-        paired_call_id=paired_call_id,
         paired_parent_span_id=paired_parent_span_id,
     )
 
@@ -617,16 +612,16 @@ def _match_pending_call(
 
 def _resolve_spans(
     emissions: Sequence[_SpanEmission],
-    unmatched_call_ids: set[str],
+    unmatched_synthetic: set[str],
 ) -> tuple[TraceSpan, ...]:
-    """Resolve parent links and drop tool-call identities that never paired.
+    """Preserve vendor call IDs and drop unused internal pairing keys.
 
     Args:
         emissions: Canonical span emissions in source order.
-        unmatched_call_ids: Canonical call identities with no matching tool result.
+        unmatched_synthetic: Unpaired span IDs whose call IDs were generated locally.
 
     Returns:
-        Ordered canonical spans with resolved parents and asserted pairings only.
+        Ordered spans with recorded IDs, including calls still awaiting a result.
     """
     emitted_by_source: dict[str, list[str]] = defaultdict(list)
     emitted_ids = {emission.span.span_id for emission in emissions}
@@ -635,7 +630,7 @@ def _resolve_spans(
     resolved: list[TraceSpan] = []
     for emission in emissions:
         attributes = emission.span.attributes
-        if emission.paired_call_id is not None and emission.paired_call_id in unmatched_call_ids:
+        if emission.span.span_id in unmatched_synthetic:
             attributes = {
                 key: value for key, value in attributes.items() if key != "gen_ai.tool.call.id"
             }

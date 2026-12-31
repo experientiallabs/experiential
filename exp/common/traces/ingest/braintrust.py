@@ -31,6 +31,8 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_model_identity,
     declared_tool_calls,
     declared_usage,
+    input_messages,
+    invocation_attributes,
 )
 from exp.common.traces.ingest.vendor_records import (
     first_text,
@@ -104,15 +106,13 @@ def _row_observation(row: JsonObject, ordinal: int) -> tuple[VendorObservation, 
             kind="model",
             source_parent_span_id=_parent(row),
             request_text=first_user_text(inputs),
-            input_messages=inputs if isinstance(inputs, list) else None,
+            input_messages=input_messages(inputs),
             completion_text=declared_completion_text(outputs) or None,
             tool_calls=declared_tool_calls(outputs),
             model=model,
             usage=_usage(row),
             failure_message=failure,
-            declared_attributes=(
-                {} if declared_model is None else {"gen_ai.request.model": declared_model}
-            ),
+            declared_attributes=invocation_attributes(declared_model, inputs, row.get("metadata")),
             extensions=extensions,
         ),
     )

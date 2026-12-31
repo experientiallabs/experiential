@@ -46,3 +46,7 @@ wandb/
 
 # Local agent scratchpads: never tracked, never in PRs (AGENTS.md, Repository layout).
 .agents/
+
+# Private Analyze vocabulary overrides beside the packaged examples.
+/exp/build/analyze/state/.state_questions.toml
+/exp/build/analyze/errors/.error_questions.toml

@@ -80,6 +80,43 @@ class PrepareInput(PrepareSource):
         return tuple(sorted((self, *self.additional_sources), key=lambda item: item.source_id))
 
 
+class GatewayInput(ContractModel):
+    """Select one identity's retained native gateway traffic.
+
+    Attributes:
+        identity: Required gateway identity, independent of the project name.
+        path: Capture database. Omit to use the current root's traffic database.
+        redaction: Shared cleanup policy applied before publication.
+    """
+
+    identity: str = Field(min_length=1, max_length=512, pattern=r"\S")
+    path: Path | None = None
+    redaction: RedactionPolicy = Field(default_factory=RedactionPolicy)
+
+    @field_validator("identity")
+    @classmethod
+    def _public_identity(cls, value: str) -> str:
+        """Require an identity ID without embedded credentials."""
+        assert_text_secret_free(value)
+        return value
+
+
+class ImportInput(ContractModel):
+    """Select verified canonical evidence already associated with this project.
+
+    Attributes:
+        import_id: Immutable local import receipt, independent of its original path.
+        redaction: Default to credential scrubbing for raw imports, or retain the
+            exact policy of a completed preparation.
+    """
+
+    import_id: ArtifactId
+    redaction: RedactionPolicy | None = None
+
+
+type PreparationInput = PrepareInput | GatewayInput | ImportInput
+
+
 class SourceReport(ContractModel):
     """Quality counts and origin of one contiguous segment in the combined import.
 
@@ -87,8 +124,8 @@ class SourceReport(ContractModel):
         source_id: Caller-selected source label.
         namespace: Shared original identity namespace, absent for independent exports.
         source_format: Canonical source adapter.
-        source_sha256: Digest of the exact original export.
-        source_bytes: Size of that export.
+        source_sha256: Content digest of the file, scoped capture or stored source.
+        source_bytes: Source bytes, measured on canonical records for stored imports.
         source_records: Decoded source records before cleanup.
         unmapped_source_records: Records with no emitted trace group.
         duplicate_records: Verified transport duplicates within this source.
@@ -126,8 +163,8 @@ class PrepareReport(ContractModel):
         sources: Per-source counts in canonical source order.
         counts: Combined request, call and leakage inventory.
         source_format: Explicit canonical source adapter.
-        source_sha256: Digest of original file bytes, never an extra unsanitized copy.
-        source_bytes: Size of that exact private snapshot.
+        source_sha256: Content digest of the original source or collection.
+        source_bytes: Total source bytes across the selected segments.
         source_records: Decoded source records processed by the adapter.
         unmapped_source_records: Records producing no canonical group, including adapter
             bookkeeping omissions and malformed records; their digests remain inventoried.

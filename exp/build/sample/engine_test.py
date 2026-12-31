@@ -1,161 +1,273 @@
-"""Exercise reproducible selection and authored binding against approved private worlds."""
+"""Check selection keys, duplicate lineage, exclusion budgets and independent splits."""
+
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from exp.build.analyze.tests.support import analyzed_project
-from exp.build.ground.contracts import Grounding, GroundInput
+from exp.build.ground.contracts import GroundInput
 from exp.build.ground.service import execute_ground, load_grounding, plan_ground
-from exp.build.sample.contracts import SampleInput, ScoreFilter, ScoreKey, TaskInput
-from exp.build.sample.engine import sample_tasks
-from exp.build.sample.rubrics import Rubric, RubricCheck
+from exp.build.sample.contracts import SampleInput, ScoreFilter, ScoreKey
+from exp.build.sample.engine import CandidatePool, _partition, select_candidates
+from exp.common.core.artifacts import SECRET_REDACTION_PLACEHOLDER
 
 
 @pytest.fixture(scope="module")
-def grounding(tmp_path_factory: pytest.TempPathFactory) -> Grounding:
-    """Expose the same public snapshot to several independent in-memory callers."""
-    path = tmp_path_factory.mktemp("selection")
-    store, source = analyzed_project(path)
-    inputs = GroundInput()
-    ref = execute_ground(store, source, inputs, plan_ground(store, source, inputs))
-    result = load_grounding(store, ref)
-    store.paths.root.rename(path / "offline")
-    return result
+def pool(tmp_path_factory: pytest.TempPathFactory) -> CandidatePool:
+    """Project real supported requests without a persistent index or live models."""
+    store, ref = analyzed_project(tmp_path_factory.mktemp("pool"))
+    inputs = GroundInput(compiler_model=None, index_transitions=False)
+    result = execute_ground(store, ref, inputs, plan_ground(store, ref, inputs))
+    grounding = load_grounding(store, result)
+    store.paths.root.rename(store.paths.root.with_name("offline"))
+    data = CandidatePool.collect(grounding)
+    assert data.select(SampleInput()) == select_candidates(grounding, SampleInput())
+    return data
 
 
-def test_query_order_scores_and_unknown_inputs(grounding: Grounding) -> None:
-    """Seeded selection respects stable order, exact pins, filters and requested counts."""
-    (ref,) = grounding.usable_environments
-    evidence = grounding.sampling_evidence(ref)
-    request_ids = tuple(r.request_id for r in evidence.requests)
-    exact = SampleInput(request_ids=request_ids[::-1])
-    explicit = sample_tasks(grounding, exact)
-    assert tuple(t.origin.request_id for t in explicit.tasks) == exact.request_ids
-    assert sample_tasks(grounding, exact) == explicit
-    assert explicit.report.requests == explicit.report.tasks == 2
-    policy = SampleInput(
-        filters=(
-            ScoreFilter(bank="environment", question_id="account", maximum=0.1),
-            ScoreFilter(bank="shared_errors", question_id="wrong", minimum=0.5),
-        ),
-        rank_by=ScoreKey(
-            bank="environment", question_id="refund", revision=evidence.environment_bank.revision
-        ),
-        limit=3,
-    )
-    matched = sample_tasks(grounding, policy)
-    assert len(matched.tasks) == 2 and matched.report.shortfall == 1
-    assert [t.origin.request_id for t in matched.tasks] == sorted(request_ids)
-    assert matched.suite_ref != explicit.suite_ref
-    assert {t.ref for t in matched.tasks} == {t.ref for t in explicit.tasks}
-    chosen = SampleInput(seed=41, limit=1)
-    draw = sample_tasks(grounding, chosen)
-    assert len(draw.tasks) == 1
-    assert sample_tasks(grounding, chosen).suite_ref == draw.suite_ref
-    with pytest.raises(ValueError, match="Only 1 usable"):
-        sample_tasks(grounding, SampleInput(limit=1, required_count=2))
-    with pytest.raises(ValueError, match="Only 0 usable"):
-        sample_tasks(
-            grounding,
-            SampleInput(
-                filters=(ScoreFilter(bank="environment", question_id="account", minimum=0.5),)
-            ),
-        )
-    with pytest.raises(ValueError, match="revision"):
-        sample_tasks(
-            grounding,
-            SampleInput(
-                rank_by=ScoreKey(bank="environment", question_id="refund", revision="0" * 64)
-            ),
-        )
-    with pytest.raises(ValueError, match="Unknown question"):
-        sample_tasks(
-            grounding, SampleInput(rank_by=ScoreKey(bank="family_errors", question_id="wrong"))
-        )
-    with pytest.raises(ValueError, match="unsupported request"):
-        sample_tasks(grounding, SampleInput(request_ids=("unknown",)))
-    with pytest.raises(ValueError, match="environment"):
-        sample_tasks(grounding, SampleInput(environment_ids=("unknown",)))
-
-
-def test_authored_cases_revisions_and_grading(grounding: Grounding) -> None:
-    """Bind private facts and shared checks while retaining only explicit parent links."""
-    (ref,) = grounding.usable_environments
-    parent = grounding.sampling_evidence(ref).requests[0]
-    check = RubricCheck(check_id="account", label="Correct ID", question="Did the actor find it?")
-    shared = RubricCheck(
-        check_id="brevity", label="Brevity", question="Was the answer concise?", role="supporting"
-    )
-    manual = TaskInput(
-        environment_id=ref.environment_id,
-        task_id="jordan",
-        request="Which Jordan?",
-        history=({"role": "system", "content": "Find a customer."},),
-        initial_state={"answer": "acct_17"},
-        goal="Find acct_17",
-        permissions={"read": True},
-        policy={"require_evidence": True},
-        rubric=Rubric(checks=(check,), instructions="Check the ID."),
-    )
-    variant = manual.model_copy(
-        update={"task_id": "variant", "kind": "derived", "parent_request_id": parent.request_id}
-    )
-    settings = SampleInput(
-        include_recorded=False,
-        authored=(manual, variant),
-        shared_checks=(shared,),
-        max_turns=4,
-        max_actions=3,
-        instructions="Private guidance.",
-    )
-    suite = sample_tasks(grounding, settings)
-    first, derived = suite.tasks
-    assert not first.origin.trace_refs and first.origin.conversation_id is None
-    assert derived.origin.request_id == parent.request_id
-    assert derived.origin.leakage_group_id == parent.leakage_group_id
-    assert derived.origin.trace_refs == tuple(t.trace_ref for t in parent.traces)
-    assert first.initialization.goal == "Find acct_17"
-    assert first.initialization.permissions == {"read": True}
-    assert first.initialization.policy == {"require_evidence": True}
-    assert first.actor.messages[0]["role"] == "system"
-    assert "acct_17" not in first.actor.model_dump_json()
-    assert "Private guidance." not in first.actor.model_dump_json()
-    assert first.grading.rubric.instructions == "Private guidance.\nCheck the ID."
-    assert first.grading.rubric.checks == (shared, check)
-    assert first.grading.rubric.reward({"brevity": False, "account": True}) == 1
-    assert first.episode.max_actions == 3 and first.episode.max_turns == 4
-    changed = sample_tasks(grounding, settings.model_copy(update={"max_actions": 2}))
-    assert changed.tasks[0].ref.task_id == first.ref.task_id
-    assert changed.tasks[0].ref.revision != first.ref.revision
-    recorded = sample_tasks(
-        grounding,
+def test_exact_and_ranked_selection(pool: CandidatePool) -> None:
+    """Respect exact IDs, unknown diagnostic values and family revision pins."""
+    (ref,) = pool.environments
+    ids = tuple(r.candidate.request_id for r in pool.rows)
+    exact = pool.select(SampleInput(request_ids=ids[::-1]))
+    assert tuple(c.request_id for c in exact.candidates) == ids[::-1]
+    key = next(iter(pool.capabilities))
+    ranked = pool.select(
         SampleInput(
-            request_ids=(parent.request_id,),
-            recorded_rubrics={parent.request_id: Rubric(checks=(check,))},
-        ),
+            rank_by=ScoreKey(kind="capability", key=key, revision=ref.family_ref.revision),
+            filters=(ScoreFilter(kind="signal", key="failed_tool", maximum=0.1),),
+            limit=3,
+        )
     )
-    assert recorded.tasks[0].grading.rubric.checks == (check,)
-    with pytest.raises(ValueError, match="rubric target"):
-        sample_tasks(grounding, SampleInput(recorded_rubrics={"missing": Rubric(checks=(check,))}))
-    with pytest.raises(ValueError, match="task history"):
-        sample_tasks(
-            grounding,
-            SampleInput(
-                authored=(
-                    manual.model_copy(
-                        update={
-                            "history": ({"role": "unknown", "content": "question"},),
-                        }
-                    ),
-                )
-            ),
+    assert ranked.report.selected == 2 and ranked.report.shortfall == 1
+    assert [c.request_id for c in ranked.candidates] == sorted(ids)
+    assert not pool.select(
+        SampleInput(filters=(ScoreFilter(kind="incident", key="invalid_arguments"),))
+    ).candidates
+    with pytest.raises(ValueError, match="revision"):
+        pool.select(SampleInput(rank_by=ScoreKey(kind="capability", key=key, revision="f" * 64)))
+    with pytest.raises(ValueError, match="Unknown selector"):
+        pool.select(SampleInput(rank_by=ScoreKey(kind="incident", key="unsupported_claim")))
+    with pytest.raises(ValueError, match="unsupported request"):
+        pool.select(SampleInput(request_ids=("unknown",)))
+    with pytest.raises(ValueError, match="environment"):
+        pool.select(SampleInput(environment_ids=("unknown",)))
+
+
+def test_duplicate_cutoffs_preserve_recordings_without_pooled_evidence(pool: CandidatePool) -> None:
+    """Keep the chosen recording's evidence and attach other exact input IDs separately."""
+    source = pool.rows[0]
+    one = replace(
+        source,
+        candidate=source.candidate.model_copy(update={"state_tags": ("LINK",)}),
+        state={"LINK": 0.91},
+    )
+    two = replace(
+        source,
+        candidate=source.candidate.model_copy(
+            update={"request_id": "other", "state_tags": ("ROW",), "conversation_id": "different"}
+        ),
+        state={"ROW": 0.93},
+    )
+    second = source.candidate.environment.model_copy(update={"environment_id": "other-env"})
+    two = replace(two, candidate=two.candidate.model_copy(update={"environment": second}))
+    current = replace(pool, rows=(one, two), environments=(*pool.environments, second))
+    target = current.select(SampleInput(strategy="state", focus=("ROW",)))
+    (chosen,) = target.candidates
+    assert chosen.request_id == "other" and chosen.state_tags == ("ROW",)
+    assert tuple(r.request_id for r in chosen.other_recordings) == (one.candidate.request_id,)
+    assert chosen.other_recordings[0].environment == one.candidate.environment
+    assert chosen.environment == second
+    scoped = current.select(SampleInput(environment_ids=(second.environment_id,)))
+    assert len(scoped.candidates) == 1 and not scoped.candidates[0].other_recordings
+    assert target.report.coverage == {"ROW": 1}
+    assert current.select(SampleInput()).report.skipped == {"duplicate_input": 1}
+    filtered = current.select(
+        SampleInput(filters=(ScoreFilter(kind="state", key="LINK", maximum=0.1),))
+    )
+    assert not filtered.candidates
+    assert not current.select(
+        SampleInput(
+            filters=(
+                ScoreFilter(kind="state", key="LINK"),
+                ScoreFilter(kind="state", key="ROW"),
+            )
         )
-    with pytest.raises(ValueError, match="supported parent"):
-        sample_tasks(
-            grounding,
-            SampleInput(authored=(variant.model_copy(update={"parent_request_id": "wrong"}),)),
+    ).candidates
+    exact = current.select(SampleInput(request_ids=(one.candidate.request_id, "other")))
+    assert len(exact.candidates) == 2
+
+
+def test_repeated_followups_and_cross_family_partitions(pool: CandidatePool) -> None:
+    """Suppress recurring reminders without discarding unique follow-ups or splitting groups."""
+    (ref,) = pool.environments
+    second = ref.model_copy(
+        update={
+            "environment_id": "another",
+            "family_ref": ref.family_ref.model_copy(update={"family_id": "another-family"}),
+        }
+    )
+    follow = next(r for r in pool.rows if r.candidate.ordinal == 2)
+    rows = []
+    for i in range(50):
+        item = follow.candidate.model_copy(
+            update={
+                "request_id": f"request-{i}",
+                "input_id": f"input-{i}",
+                "ordinal": 2,
+                "leakage_group_id": f"group-{i // 2}",
+                "environment": ref if i % 2 else second,
+                "partition": _partition(f"group-{i // 2}"),
+            }
         )
-    with pytest.raises(ValueError, match="overall grading"):
-        sample_tasks(
-            grounding,
-            SampleInput(authored=(manual.model_copy(update={"rubric": Rubric(checks=(shared,))}),)),
+        rows.append(replace(follow, candidate=item, followup="repeated" if i < 48 else str(i)))
+    current = replace(pool, environments=(ref, second), rows=tuple(rows))
+    assert current.select(SampleInput()).report.skipped == {"recurring_followup": 48}
+    assert current.select(SampleInput(turns="opening")).report.selected == 0
+    assert current.select(SampleInput(turns="followup", limit=25)).report.selected == 50
+    fit = current.select(SampleInput(turns="all", limit=25, partition="fit", seed=31))
+    held = current.select(SampleInput(turns="all", limit=25, partition="held_out", seed=99))
+    assert fit.candidates and held.candidates and len(fit.candidates) + len(held.candidates) == 50
+    assert {c.leakage_group_id for c in fit.candidates}.isdisjoint(
+        c.leakage_group_id for c in held.candidates
+    )
+    with pytest.raises(ValueError, match="partition"):
+        current.select(SampleInput(request_ids=(held.candidates[0].request_id,), partition="fit"))
+    balanced = current.select(SampleInput(turns="all", strategy="balanced", limit=7))
+    assert sorted(balanced.report.environments.values()) == [7, 7]
+
+
+def test_rejections_backfill_without_widening_scope(pool: CandidatePool) -> None:
+    """Exhaust the request budget or replace failed admissions with eligible candidates."""
+    first, second = sorted(pool.rows, key=lambda r: r.candidate.request_id)
+    current = replace(pool, rows=(replace(first, usable=False), second))
+    key = ScoreKey(kind="capability", key=next(iter(pool.capabilities)))
+    full = current.select(SampleInput(limit=1, rank_by=key))
+    assert full.report.attempted == 2 and full.report.selected == 1
+    assert full.rejected_ids == (first.candidate.request_id,)
+    capped = current.select(SampleInput(limit=1, rank_by=key, max_attempts=1))
+    assert capped.report.shortfall == 1 and capped.report.rejected == 1
+    with pytest.raises(ValueError, match="complete cutoff"):
+        current.select(SampleInput(request_ids=(first.candidate.request_id,)))
+
+
+def test_skill_selection_includes_handled_and_conflicting_cases(pool: CandidatePool) -> None:
+    """Distinguish raw scores from confirmed errors, missing evidence and mere failures."""
+    first, second = pool.rows
+    conflict = replace(
+        first,
+        candidate=first.candidate.model_copy(update={"skills": ("VERIFY",), "errors": ("VERIFY",)}),
+        decisions={"VERIFY": (0.9, 0.95, 0.1)},
+    )
+    handled = replace(
+        second,
+        candidate=second.candidate.model_copy(
+            update={"skills": ("VERIFY",), "signals": ("failed_tool",)}
+        ),
+        decisions={"VERIFY": (0.95, 0.05, 0.9)},
+    )
+    current = replace(pool, rows=(conflict, handled))
+    assert current.select(
+        SampleInput(strategy="skill", focus=("VERIFY",), limit=2)
+    ).report.coverage == {"VERIFY": 2}
+    errors = current.select(SampleInput(strategy="error"))
+    assert errors.candidates == (conflict.candidate,)
+    assert current.select(
+        SampleInput(filters=(ScoreFilter(kind="handled", key="VERIFY", minimum=0.8),))
+    ).candidates == (handled.candidate,)
+    with pytest.raises(ValueError, match="unscored"):
+        pool.select(SampleInput(strategy="skill", focus=("VERIFY",)))
+
+
+def test_limit_counts_families_across_environments_and_ranking(pool: CandidatePool) -> None:
+    """Exhausting one family's slots must leave other families and duplicate inputs eligible."""
+    (ref,) = pool.environments
+    alias = ref.model_copy(update={"environment_id": "other-version"})
+    other = ref.model_copy(
+        update={
+            "environment_id": "other",
+            "family_ref": ref.family_ref.model_copy(update={"family_id": "another-family"}),
+        }
+    )
+    rows = []
+    for i, (world, input_id) in enumerate(
+        ((ref, "a"), (alias, "b"), (other, "b"), (ref, "c"), (other, "d"))
+    ):
+        row = pool.rows[0]
+        member = row.candidate.model_copy(
+            update={
+                "request_id": f"request-{i}",
+                "environment": world,
+                "input_id": input_id,
+                "leakage_group_id": f"group-{i}",
+            }
         )
+        rows.append(replace(row, candidate=member, state={"ROW": 1 - i / 10}))
+    current = replace(pool, rows=tuple(rows), environments=(ref, alias, other))
+    rank = ScoreKey(kind="state", key="ROW")
+    chosen = current.select(SampleInput(rank_by=rank, required_count=2))
+    assert [item.request_id for item in chosen.candidates] == ["request-0", "request-2"]
+    assert chosen.report.shortfall == 0
+    for seed in range(3):
+        draw = current.select(SampleInput(seed=seed, strategy="balanced"))
+        assert len(draw.candidates) == 2
+        assert len({c.environment.family_id for c in draw.candidates}) == 2
+    scoped = current.select(SampleInput(environment_ids=(ref.environment_id, alias.environment_id)))
+    assert scoped.report.selected == 1 and scoped.report.shortfall == 0
+    expanded = current.select(SampleInput(limit=3, rank_by=rank))
+    assert expanded.report.selected == 4 and expanded.report.shortfall == 2
+    capped = current.select(SampleInput(rank_by=rank, max_attempts=1))
+    assert capped.report.selected == 1 and capped.report.shortfall == 1
+
+
+def test_replacements_remain_available_in_each_family(pool: CandidatePool) -> None:
+    """A surplus in the first family cannot consume a different family's only spare."""
+    (a,) = pool.environments
+    b = a.model_copy(
+        update={
+            "environment_id": "other",
+            "family_ref": a.family_ref.model_copy(update={"family_id": "other"}),
+        }
+    )
+    rows = []
+    for i, world in enumerate([a, a, a, b, b]):
+        row = pool.rows[0]
+        candidate = row.candidate.model_copy(
+            update={
+                "request_id": f"r{i}",
+                "input_id": f"i{i}",
+                "environment": world,
+                "leakage_group_id": f"g{i}",
+            }
+        )
+        rows.append(replace(row, candidate=candidate, state={"ROW": 1 - i / 10}))
+    scope = replace(pool, rows=tuple(rows), environments=(a, b))
+    selection = scope.select(
+        SampleInput(rank_by=ScoreKey(kind="state", key="ROW"), limit=1, max_attempts=3)
+    )
+    assert [r.request_id for r in selection.candidates] == ["r0", "r3"]
+    assert [r.request_id for r in scope.replacements(selection)] == ["r1", "r4"]
+
+
+def test_selection_rejects_a_redacted_only_request(tmp_path: Path) -> None:
+    """Use the same actor-input checks before admitting a cutoff for authoring."""
+    store, ref = analyzed_project(tmp_path)
+    options = GroundInput(compiler_model=None, index_transitions=False)
+    checkpoint = execute_ground(store, ref, options, plan_ground(store, ref, options))
+    ground = load_grounding(store, checkpoint)
+    (env,) = ground.usable_environments
+    evidence = ground.sampling_evidence(env)
+    member = evidence.requests[0]
+    empty = member.input.model_copy(
+        update={"messages": ({"role": "user", "content": SECRET_REDACTION_PLACEHOLDER},)}
+    )
+    fake = Mock(wraps=ground)
+    fake.usable_environments = ground.usable_environments
+    fake.checkpoint = ground.checkpoint
+    fake.sampling_evidence.return_value = evidence.model_copy(
+        update={"requests": (member.model_copy(update={"input": empty}), *evidence.requests[1:])}
+    )
+    selected = CandidatePool.collect(fake).select(SampleInput(limit=2, turns="all"))
+    assert selected.rejected_ids == (member.request_id,) and len(selected.candidates) == 1

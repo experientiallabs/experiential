@@ -3,6 +3,7 @@
 import select
 import socket
 import socketserver
+import sys
 
 
 class _Bridge(socketserver.StreamRequestHandler):
@@ -14,7 +15,7 @@ class _Bridge(socketserver.StreamRequestHandler):
             endpoint.connect("/run/exp/session.sock")
             peers = (endpoint, self.connection)
             while True:
-                ready, _, _ = select.select(peers, [], [], 90)
+                ready, _, _ = select.select(peers, [], [], _IDLE_TIMEOUT)
                 if not ready:
                     return
                 for source in ready:
@@ -26,5 +27,6 @@ class _Bridge(socketserver.StreamRequestHandler):
 
 
 if __name__ == "__main__":
+    _IDLE_TIMEOUT = float(sys.argv[1])
     with socketserver.TCPServer(("127.0.0.1", 8031), _Bridge) as server:
         server.serve_forever()

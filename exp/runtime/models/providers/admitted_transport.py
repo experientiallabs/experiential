@@ -109,6 +109,36 @@ def require_admitted_transport(catalog: ModelCatalog, alias: str, *, consumer: s
         )
 
 
+def _recorded_input(payload: JsonObject) -> JsonObject:
+    """Use the existing schema validator for a named chat response contract.
+
+    Only the validation view changes. The response schema shares the named
+    function parameter rules for labels, credential literals and nested values.
+    """
+    output = payload.get("response_format")
+    if not isinstance(output, dict) or output.get("type") != "json_schema":
+        return payload
+    definition = output.get("json_schema")
+    if (
+        not isinstance(definition, dict)
+        or not isinstance(definition.get("name"), str)
+        or not isinstance(definition.get("schema"), dict)
+        or definition.keys() - {"name", "description", "strict", "schema"}
+    ):
+        return payload
+    view = definition.copy()
+    view["parameters"] = view.pop("schema")
+    return {**payload, "response_format": {**output, "json_schema": view}}
+
+
+class DispatchDeadlineExpired(TimeoutError):
+    """The deadline elapsed before the transport could send the request."""
+
+
+class RejectedProviderResponse(ArtifactStoreError):
+    """A billed, completed response was discarded with a durable hash-only receipt."""
+
+
 class AdmittedJsonTransport(JsonHttpTransport):
     """Admit, retain and pace physical HTTP requests, without another retry owner.
 
@@ -161,6 +191,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         self._priced_alias: str | None = None
         self._recorded_gateway_input = recorded_gateway_input
         self._settled_usd: float | None = None
+        self.last_attempt_id: str | None = None
 
     @property
     def settled_usd(self) -> float | None:
@@ -232,7 +263,11 @@ class AdmittedJsonTransport(JsonHttpTransport):
         if self._recorded_gateway_input and payload is not None:
             if urlsplit(url).path not in ("/v1/chat/completions", "/v1/systemone"):
                 raise ValueError("Use recorded input only on gateway chat or SystemOne routes.")
-            validate_recorded_request(payload)
+            validate_recorded_request(
+                _recorded_input(payload)
+                if urlsplit(url).path == "/v1/chat/completions"
+                else payload
+            )
             retained = None
         else:
             retained = _retained_request(url, payload)
@@ -246,7 +281,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         now = self._clock()
         remaining = (self._deadline - now).total_seconds()
         if remaining <= 0:
-            raise TimeoutError("transport deadline reached before physical dispatch")
+            raise DispatchDeadlineExpired("transport deadline reached before physical dispatch")
         if self._before_claim is not None:
             self._before_claim()
         route = self._route_for(url)
@@ -276,7 +311,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         now = self._clock()
         remaining = (self._deadline - now).total_seconds()
         if remaining <= 0 or timeout_seconds <= 0:
-            raise TimeoutError("transport deadline reached before physical dispatch")
+            raise DispatchDeadlineExpired("transport deadline reached before physical dispatch")
         ceiling = self._ceiling
         reservation: Reservation | None = None
         if ceiling is not None and payload is not None:
@@ -284,6 +319,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
             reservation = ceiling.reserve(alias=alias, url=url, payload=payload)
         try:
             sequence, attempt = self._ledger.claim(now.isoformat())
+            self.last_attempt_id = attempt
             base = "provider-attempt-" + attempt
             canonical = current_call_intent()
             intent = self._record(
@@ -317,7 +353,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
                     },
                     (intent,),
                 )
-                raise TimeoutError("transport deadline reached while persisting intent")
+                raise DispatchDeadlineExpired("transport deadline reached while persisting intent")
             if reservation is not None and ceiling is not None:
                 ceiling.mark_dispatched(reservation, attempt)
         except BaseException:
@@ -355,22 +391,36 @@ class AdmittedJsonTransport(JsonHttpTransport):
             retry_after_seconds=response.retry_after_seconds,
             error_code=public_error_code(response.body),
         )
-        encoded = json.dumps(response.body, ensure_ascii=False, allow_nan=False)
-        try:
-            validate_provider_response(encoded)
-        except ArtifactStoreError:
+        validation_error = None
+        rejected = response.rejected_body_sha256
+        if rejected is None:
+            encoded = json.dumps(response.body, ensure_ascii=False, allow_nan=False)
+            try:
+                validate_provider_response(encoded)
+            except ArtifactStoreError as exc:
+                validation_error = exc
+                rejected = sha256_json(response.body)
+        if rejected is not None:
+            settled = reservation is not None and self._settled_usd is not None
             self._record(
                 base + "-rejected",
                 {
                     "sequence": sequence,
                     "http_status": response.status_code,
                     "outcome": "response_not_retained_credential_boundary",
-                    "response_sha256": sha256_json(response.body),
-                    "billing": "unknown",
+                    "response_sha256": rejected,
+                    "billing": "settled" if settled else "unknown",
                 },
                 (intent,),
             )
-            raise
+            if settled and response.status_code == 200 and self._clock() < self._deadline:
+                raise RejectedProviderResponse(
+                    "The paid response failed validation and was discarded. "
+                    "Request a response without credential material."
+                )
+            if validation_error is not None:
+                raise validation_error
+            raise ArtifactStoreError("Cannot retain the rejected provider response.")
         self._record(
             base + "-response",
             {

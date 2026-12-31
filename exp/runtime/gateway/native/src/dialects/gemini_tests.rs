@@ -216,8 +216,28 @@ fn gemini_thinking_stream_folds_thoughts_into_the_terminal_usage() {
     );
 }
 
+fn parse_fallback_call_id(call_id: &str) -> (&str, u32) {
+    let rest = call_id
+        .strip_prefix("gemini-call-")
+        .unwrap_or_else(|| panic!("expected gemini-call- prefix, got {call_id:?}"));
+    let (token, index) = rest
+        .rsplit_once('-')
+        .unwrap_or_else(|| panic!("expected token and index, got {call_id:?}"));
+    let is_lower_hex = token
+        .bytes()
+        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+    assert!(
+        !token.is_empty() && is_lower_hex,
+        "expected lowercase hex token, got {call_id:?}"
+    );
+    let parsed = index
+        .parse::<u32>()
+        .unwrap_or_else(|_| panic!("expected numeric tool index, got {call_id:?}"));
+    (token, parsed)
+}
+
 #[test]
-fn gemini_missing_call_id_uses_the_deterministic_local_fallback() {
+fn gemini_missing_call_id_uses_per_response_local_fallback() {
     let chunks = [
         sse(&json!({"candidates": [{"content": {"parts": [
             {"functionCall": {"name": "first", "args": {}}},
@@ -231,15 +251,25 @@ fn gemini_missing_call_id_uses_the_deterministic_local_fallback() {
     let refs: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
     let (events, failure) = run_stream(Dialect::GeminiGenerateContent, &refs);
     assert!(failure.is_none());
+    let first_id = events[0]["call_id"].as_str().expect("first call_id");
+    let second_id = events[3]["call_id"].as_str().expect("second call_id");
+    let (first_token, first_index) = parse_fallback_call_id(first_id);
+    let (second_token, second_index) = parse_fallback_call_id(second_id);
+    assert_eq!((first_index, second_index), (0, 1));
+    assert_eq!(first_token, second_token);
+    assert_ne!(first_id, "gemini-call-0");
+    assert_ne!(second_id, "gemini-call-1");
     assert_eq!(
         events[0],
-        json!({"kind": "tool_call_started", "index": 0, "call_id": "gemini-call-0", "name": "first"})
+        json!({"kind": "tool_call_started", "index": 0, "call_id": first_id, "name": "first"})
     );
     assert_eq!(events[1]["text"], "{}");
+    assert_eq!(events[2]["call_id"], json!(first_id));
     assert_eq!(
         events[3],
-        json!({"kind": "tool_call_started", "index": 1, "call_id": "gemini-call-1", "name": "second"})
+        json!({"kind": "tool_call_started", "index": 1, "call_id": second_id, "name": "second"})
     );
+    assert_eq!(events[5]["call_id"], json!(second_id));
     // Absent usage counts are zero (require_integer parity), and an
     // omitted thoughtsTokenCount stays unknown.
     assert_eq!(
@@ -253,6 +283,98 @@ fn gemini_missing_call_id_uses_the_deterministic_local_fallback() {
         })
     );
     assert_eq!(events[7], json!({"kind": "completed"}));
+}
+
+#[test]
+fn gemini_missing_call_ids_are_distinct_across_responses_and_preserve_explicit_ids() {
+    let started_ids = |chunks: &[Vec<u8>]| -> Vec<String> {
+        let refs: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
+        let (events, failure) = run_stream(Dialect::GeminiGenerateContent, &refs);
+        assert!(failure.is_none(), "{failure:?}");
+        events
+            .iter()
+            .filter(|event| event["kind"] == "tool_call_started")
+            .map(|event| event["call_id"].as_str().expect("call_id").to_string())
+            .collect()
+    };
+    let turn_1 = started_ids(&[
+        sse(&json!({"candidates": [{"content": {"parts": [
+            {"functionCall": {"name": "a", "args": {}}},
+        ]}}]})),
+        sse(&json!({"candidates": [{"content": {"parts": [
+            {"functionCall": {"name": "b", "args": {}}},
+        ]}, "finishReason": "STOP"}]})),
+    ]);
+    let turn_2 = started_ids(&[sse(&json!({"candidates": [{"content": {"parts": [
+        {"functionCall": {"name": "c", "args": {}}},
+        {"functionCall": {"id": "", "name": "d", "args": {}}},
+    ]}, "finishReason": "STOP"}]}))]);
+    let explicit = started_ids(&[sse(&json!({"candidates": [{"content": {"parts": [
+        {"functionCall": {"id": "upstream-call-42", "name": "e", "args": {}}},
+        {"functionCall": {"name": "f", "args": {}}},
+    ]}, "finishReason": "STOP"}]}))]);
+
+    let (t1a, i1a) = parse_fallback_call_id(&turn_1[0]);
+    let (t1b, i1b) = parse_fallback_call_id(&turn_1[1]);
+    let (t2a, i2a) = parse_fallback_call_id(&turn_2[0]);
+    let (t2b, i2b) = parse_fallback_call_id(&turn_2[1]);
+    assert_eq!((i1a, i1b, i2a, i2b), (0, 1, 0, 1));
+    assert_eq!(t1a, t1b);
+    assert_eq!(t2a, t2b);
+    assert_ne!(t1a, t2a);
+    assert_ne!(turn_1[0], turn_2[0]);
+    assert_ne!(turn_1[0], "gemini-call-0");
+    assert_eq!(explicit[0], "upstream-call-42");
+    let (t3, i3) = parse_fallback_call_id(&explicit[1]);
+    assert_eq!(i3, 1);
+    assert!(t3 != t1a && t3 != t2a);
+}
+
+#[test]
+fn gemini_fallback_call_ids_encode_cleanly_for_multiturn_replay() {
+    use crate::encode::completed_chat_body_with_ignored as chat_body;
+    use crate::encode_generate_content::completed_generate_content_body as google_body;
+    use crate::reasoning_display::ReasoningOutput;
+
+    let run_events = |name: &str| -> Vec<Event> {
+        let mut normalizer = Normalizer::new(Dialect::GeminiGenerateContent);
+        let data = json!({
+            "candidates": [{
+                "content": {"parts": [{"functionCall": {"name": name, "args": {"step": name}}}]},
+                "finishReason": "STOP",
+            }],
+            "usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 2},
+        })
+        .to_string();
+        let frame = crate::sse::SseEvent { event: None, data };
+        let mut events = normalizer.feed(&frame).expect("frame");
+        events.extend(normalizer.on_stream_end().expect("stream end"));
+        events
+    };
+    let (turn_1, turn_2) = (run_events("first_tool"), run_events("second_tool"));
+    let chat_1 = chat_body("r1", "gemini", 1, &turn_1, &[], false).expect("chat 1");
+    let chat_2 = chat_body("r2", "gemini", 2, &turn_2, &[], false).expect("chat 2");
+    let id_1 = chat_1.body["choices"][0]["message"]["tool_calls"][0]["id"]
+        .as_str()
+        .expect("id 1");
+    let id_2 = chat_2.body["choices"][0]["message"]["tool_calls"][0]["id"]
+        .as_str()
+        .expect("id 2");
+    let (tok_1, idx_1) = parse_fallback_call_id(id_1);
+    let (tok_2, idx_2) = parse_fallback_call_id(id_2);
+    assert_eq!((idx_1, idx_2), (0, 0));
+    assert_ne!(tok_1, tok_2);
+    let out = ReasoningOutput::default();
+    let g1 = google_body("r1", "gemini", &turn_1, &[], None, out, false).expect("google 1");
+    let g2 = google_body("r2", "gemini", &turn_2, &[], None, out, false).expect("google 2");
+    assert_eq!(
+        g1.body["candidates"][0]["content"]["parts"][0]["functionCall"]["id"],
+        json!(id_1)
+    );
+    assert_eq!(
+        g2.body["candidates"][0]["content"]["parts"][0]["functionCall"]["id"],
+        json!(id_2)
+    );
 }
 
 #[test]

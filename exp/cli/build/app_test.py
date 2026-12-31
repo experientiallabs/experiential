@@ -46,7 +46,7 @@ def test_stages_with_missing_inputs_fail_without_writes_or_provider_calls(
     assert missing in result.output
     assert not root.exists()
     if dry_run:
-        free = command in ("prepare", "run", "sample", "export")
+        free = command in ("prepare", "run", "export")
         assert (
             "Estimated cost: $0.000000" if free else "Estimated cost: unavailable"
         ) in result.output

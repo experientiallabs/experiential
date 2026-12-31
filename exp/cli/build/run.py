@@ -7,6 +7,8 @@ from exp.cli.build.options import (
     BUNDLE_OUT,
     CONFIG,
     DRY_RUN,
+    IDENTITY,
+    IMPORT_ID,
     INPUT,
     NAMESPACE,
     OUT,
@@ -30,6 +32,8 @@ def run(
     config: Path | None = CONFIG,
     traces: list[Path] | None = TRACES,
     source: list[str] | None = SOURCE,
+    identity: str | None = IDENTITY,
+    import_id: str | None = IMPORT_ID,
     source_id: list[str] | None = SOURCE_ID,
     identity_namespace: str | None = NAMESPACE,
     redaction: str | None = REDACTION,
@@ -40,7 +44,7 @@ def run(
     bundle_out: Path | None = BUNDLE_OUT,
     verbose: bool = VERBOSE,
 ) -> None:
-    """Build all stages from traces or continue after an exact saved checkpoint."""
+    """Build from files, gateway traffic or a project import, or resume a checkpoint."""
     from exp.cli.build.workflow import dispatch_workflow
 
     dispatch_workflow(
@@ -52,6 +56,8 @@ def run(
         config=config,
         traces=traces,
         source=source,
+        identity=identity,
+        import_id=import_id,
         source_id=source_id,
         identity_namespace=identity_namespace,
         redaction=redaction,

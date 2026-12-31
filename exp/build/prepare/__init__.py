@@ -1,1 +1,1 @@
-"""Prepare a sanitized trace corpus from a local source."""
+"""Prepare sanitized evidence from files, scoped gateway traffic or a project import."""

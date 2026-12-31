@@ -2704,7 +2704,7 @@ def _installed_release_driver() -> None:
             )
             missing = "requires --traces" if stage in ("prepare", "run") else "requires --input"
             assert missing in result.stdout
-            free = stage in ("prepare", "run", "sample", "export")
+            free = stage in ("prepare", "run", "export")
             assert (
                 "Estimated cost: $0.000000" if free else "Estimated cost: unavailable"
             ) in result.stdout
@@ -2746,7 +2746,11 @@ def _installed_release_driver() -> None:
             manifest = store.artifacts.read(identifier).manifest
             assert manifest.code_revision == expected_revision
             for file in manifest.files:
-                if file.path.endswith((".json", ".jsonl")):
+                if file.path.endswith(".json"):
+                    assert_embedded_revision(
+                        json.loads(store.artifacts.read_bytes(identifier, file.path))
+                    )
+                elif file.path.endswith(".jsonl"):
                     for line in store.artifacts.read_bytes(identifier, file.path).splitlines():
                         if line.strip():
                             assert_embedded_revision(json.loads(line))

@@ -8,8 +8,10 @@ from exp.build.base.checkpoints import CHECKPOINT_PATH
 from exp.build.base.contracts import BuildStage, StageCheckpoint, StagePlan
 from exp.build.export.contracts import ExportInput
 from exp.build.ground.contracts import GroundInput
+from exp.build.ground.session import grounding_session
 from exp.build.pipeline import execute_stages, plan_stages
-from exp.build.prepare.contracts import PrepareInput
+from exp.build.prepare.contracts import PreparationInput
+from exp.build.prepare.service import preparation_session
 from exp.build.registry import BuildPlan, select_stages
 from exp.build.sample.contracts import SampleInput
 from exp.common.core.artifacts import ArtifactInput
@@ -20,13 +22,13 @@ def _resume_after(
     store: ProjectStore,
     stage: BuildStage | None,
     checkpoint: ArtifactInput | None,
-    sources: PrepareInput | None,
+    sources: PreparationInput | None,
 ) -> BuildStage | None:
     """Determine the suffix to plan, leaving exact digest verification to the pipeline."""
     if stage is not None or checkpoint is None:
         return None
     if sources is not None:
-        raise ValueError("Choose either a checkpoint or source files to run a build.")
+        raise ValueError("Choose either a checkpoint or a preparation source to run a build.")
     return StageCheckpoint.model_validate_json(
         store.artifacts.read_bytes(checkpoint.artifact_id, CHECKPOINT_PATH)
     ).stage
@@ -38,7 +40,7 @@ def plan_build(
     root: Path,
     stage: BuildStage | None = None,
     input_checkpoint: ArtifactInput | None = None,
-    prepare_input: PrepareInput | None = None,
+    prepare_input: PreparationInput | None = None,
     ground_input: GroundInput | None = None,
     sample_input: SampleInput | None = None,
     export_input: ExportInput | None = None,
@@ -51,7 +53,7 @@ def plan_build(
         root: Artifact root, never initialized by planning.
         stage: Selected stage, or None for the entire pipeline.
         input_checkpoint: Exact predecessor for one stage or the rest of a build.
-        prepare_input: Explicit local file and source format for prepare or the full run.
+        prepare_input: Local exports, scoped capture or project import to prepare.
         ground_input: Explicit ground settings.
         sample_input: Explicit sample settings.
         export_input: Explicit export settings.
@@ -85,7 +87,7 @@ def execute_build(
     root: Path,
     stage: BuildStage | None = None,
     input_checkpoint: ArtifactInput | None = None,
-    prepare_input: PrepareInput | None = None,
+    prepare_input: PreparationInput | None = None,
     ground_input: GroundInput | None = None,
     sample_input: SampleInput | None = None,
     export_input: ExportInput | None = None,
@@ -101,7 +103,7 @@ def execute_build(
         root: Artifact root.
         stage: Selected stage, or None to run the complete pipeline.
         input_checkpoint: Exact predecessor for one stage or the rest of a build.
-        prepare_input: Explicit local file and source format for prepare or the full run.
+        prepare_input: Local exports, scoped capture or project import to prepare.
         ground_input: Explicit ground settings.
         sample_input: Explicit sample settings.
         export_input: Explicit export settings.
@@ -129,10 +131,11 @@ def execute_build(
         analyze_input=analyze_input,
         approved_analysis=approved_analysis,
     )
-    return execute_stages(
-        store,
-        stages,
-        input_checkpoint=input_checkpoint,
-        before_stage=before_stage,
-        after_stage=after_stage,
-    )
+    with preparation_session(), grounding_session():
+        return execute_stages(
+            store,
+            stages,
+            input_checkpoint=input_checkpoint,
+            before_stage=before_stage,
+            after_stage=after_stage,
+        )

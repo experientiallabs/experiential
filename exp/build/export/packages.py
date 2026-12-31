@@ -94,10 +94,12 @@ def _binding(task: ResolvedTask) -> bytes:
         "revision": task.ref.revision,
         "actor_messages": list(task.actor.messages),
         "tools": list(task.actor.tools),
+        "tool_guides": simulation.environment.guides_for(task.actor.tools),
         "simulator_model": simulator.model,
         "simulator_revision": simulator.model_revision,
-        # Runners can price grading before dispatch. The simulator grades its own transcript.
+        # The job can pin a different judge without changing the default in this package.
         "judge_model": simulator.model,
+        "judge_revision": simulator.model_revision,
         "system_prompt": simulator.system_prompt,
         "seed": simulator.seed,
         "initial_state": simulation.initial_state,

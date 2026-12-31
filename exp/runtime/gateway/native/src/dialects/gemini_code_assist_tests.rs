@@ -41,7 +41,41 @@ fn enveloped_frames_normalize_like_the_bare_frames_they_wrap() {
     let expected = drain_stream_fixture(GEMINI, &bare);
     let observed = code_assist_drain(&wrapped);
     assert!(expected.1.is_none() && observed.1.is_none());
-    assert_eq!(observed.0, expected.0);
+    let fallback_id = |events: &[Value]| -> String {
+        let started = events
+            .iter()
+            .find(|event| event["kind"] == "tool_call_started")
+            .and_then(|event| event["call_id"].as_str())
+            .expect("started call id");
+        let completed = events
+            .iter()
+            .find(|event| event["kind"] == "tool_call_completed")
+            .and_then(|event| event["call_id"].as_str())
+            .expect("completed call id");
+        assert_eq!(started, completed);
+        assert!(started.starts_with("gemini-call-"), "{started}");
+        assert!(started.ends_with("-0"), "{started}");
+        started.to_string()
+    };
+    let expected_id = fallback_id(&expected.0);
+    let observed_id = fallback_id(&observed.0);
+    assert_ne!(expected_id, observed_id);
+    let scrub_call_id = |events: &[Value], id: &str| -> Vec<Value> {
+        events
+            .iter()
+            .map(|event| {
+                let mut cloned = event.clone();
+                if cloned.get("call_id").and_then(Value::as_str) == Some(id) {
+                    cloned["call_id"] = json!("<fallback-call-id>");
+                }
+                cloned
+            })
+            .collect()
+    };
+    assert_eq!(
+        scrub_call_id(&observed.0, &observed_id),
+        scrub_call_id(&expected.0, &expected_id)
+    );
     let usage = observed
         .0
         .iter()

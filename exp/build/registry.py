@@ -8,7 +8,7 @@ from exp.build.export.contracts import ExportInput, ExportPlan
 from exp.build.export.service import ExportStage
 from exp.build.ground.contracts import GroundInput, GroundPlan
 from exp.build.ground.service import GroundStage
-from exp.build.prepare.contracts import PrepareInput, PreparePlan
+from exp.build.prepare.contracts import PreparationInput, PreparePlan
 from exp.build.prepare.service import PrepareStage
 from exp.build.sample.contracts import SampleInput, SamplePlan
 from exp.build.sample.service import SampleStage
@@ -30,7 +30,7 @@ class BuildPlan(ContractModel):
 def select_stages(
     stage: BuildStage | None,
     *,
-    prepare_input: PrepareInput | None,
+    prepare_input: PreparationInput | None,
     analyze_input: AnalyzeInput | None = None,
     ground_input: GroundInput | None = None,
     sample_input: SampleInput | None = None,
@@ -42,7 +42,7 @@ def select_stages(
 
     Args:
         stage: Requested command, or None to include all registered stages.
-        prepare_input: Optional local export for prepare or a whole run.
+        prepare_input: Local exports, scoped capture or project import to prepare.
         analyze_input: Typed analysis settings.
         ground_input: Explicit ground settings.
         sample_input: Explicit sample settings.
@@ -54,11 +54,11 @@ def select_stages(
         Implementations in checkpoint order, ready for planning.
 
     Raises:
-        ValueError: The selection is unknown or cannot consume a source file.
+        ValueError: The selection is unknown or cannot consume a preparation input.
     """
     if prepare_input is not None and stage not in (None, BuildStage.PREPARE):
         raise ValueError(
-            "source files are accepted only by prepare or run; select a saved checkpoint"
+            "preparation inputs are accepted only by prepare or run; select a saved checkpoint"
         )
     if analyze_input is not None and stage not in (None, BuildStage.ANALYZE):
         raise ValueError("Analysis settings apply only to analyze or run.")
@@ -68,6 +68,17 @@ def select_stages(
         raise ValueError("Sample settings apply only to sample or run.")
     if export_input is not None and stage not in (None, BuildStage.EXPORT):
         raise ValueError("Export settings apply only to export or run.")
+    if (
+        stage is None
+        and resume_after != BuildStage.SAMPLE
+        and sample_input is not None
+        and sample_input.authoring is None
+        and sample_input.include_recorded
+    ):
+        raise ValueError(
+            "Export requires authored tasks. Enable Sample authoring for a full build "
+            "or use exp build sample --selection-only to stop at candidates."
+        )
     if approved_analysis is not None and stage != BuildStage.ANALYZE:
         raise ValueError("An analysis preview authorizes only standalone analysis.")
     stages: tuple[Stage, ...] = (

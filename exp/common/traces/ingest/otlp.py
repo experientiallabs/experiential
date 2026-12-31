@@ -22,6 +22,7 @@ from exp.common.core.text import normalize_durable_text
 from exp.common.models import BillingSource, ModelSnapshot, Usage
 from exp.common.traces import Trace, TraceSource, TraceSpan
 from exp.common.traces.ingest.environment_capture import canonicalize_environment_capture_payloads
+from exp.common.traces.ingest.genai_messages import bind_visible_results, model_spans
 from exp.common.traces.ingest.json_strict import DuplicateJsonKeyError, reject_duplicate_json_keys
 from exp.common.traces.ingest.model_identity import (
     TraceModelIdentityEvidence,
@@ -235,7 +236,7 @@ def normalize_otlp_payloads(
                 )
             )
             continue
-        by_trace[trace_id].append(raw_span)
+        by_trace[trace_id.lower()].append(raw_span)
 
     traces: list[Trace] = []
     for trace_id in sorted(by_trace):
@@ -372,7 +373,7 @@ def _normalize_trace_group(
     trace_id = _validate_w3c_id(raw_trace_id, kind="trace")
     normalized_evidence: list[tuple[TraceSpan, JsonObject, int]] = []
     for raw_span in raw_spans:
-        if _required_text(raw_span.raw.get("traceId"), "traceId") != trace_id:
+        if _required_text(raw_span.raw.get("traceId"), "traceId").lower() != trace_id:
             raise OtlpTraceFormatError("one trace group contains conflicting traceId values")
         attributes = dict(raw_span.resource_attributes)
         attributes.update(
@@ -388,9 +389,26 @@ def _normalize_trace_group(
     normalized_evidence.sort(
         key=lambda evidence: (evidence[0].started_at, evidence[0].span_id, evidence[2])
     )
-    normalized_spans = tuple(evidence[0] for evidence in normalized_evidence)
-    all_attributes = tuple(evidence[1] for evidence in normalized_evidence)
-    _validate_tool_pairs(normalized_spans)
+    spans: list[TraceSpan] = []
+    part_owners: dict[str, str] = {}
+    for span, attrs, _ in normalized_evidence:
+        if attrs["gen_ai.operation.name"] in {"chat", "text_completion", "generate_content"}:
+            try:
+                parts = model_spans(span)
+                for projected in parts:
+                    if "gen_ai.tool.call.id" in projected.attributes and (
+                        len(parts) > 1 or "gen_ai.tool.call.id" not in attrs
+                    ):
+                        part_owners[projected.span_id] = span.span_id
+                    spans.append(projected)
+            except ValueError as exc:
+                raise OtlpTraceFormatError(str(exc)) from exc
+        else:
+            spans.append(span)
+    normalized_spans = tuple(spans)
+    all_attributes = tuple(s.attributes for s in spans)
+    _validate_tool_pairs(normalized_spans, part_owners)
+    bind_visible_results(spans)
     initial_request = _initial_request(all_attributes)
     if initial_request is None:
         raise OtlpTraceFormatError("trace has no initial user prompt in GenAI attributes")
@@ -432,7 +450,7 @@ def _normalize_span(raw: JsonObject, attributes: JsonObject) -> TraceSpan:
     span_id = _validate_w3c_id(_required_text(raw.get("spanId"), "spanId"), kind="span")
     parent_raw = raw.get("parentSpanId")
     parent_span_id = None
-    if parent_raw is not None:
+    if parent_raw not in (None, ""):
         parent_span_id = _validate_w3c_id(_required_text(parent_raw, "parentSpanId"), kind="span")
     name = _required_text(raw.get("name"), "span name")
     started_at = _timestamp(raw.get("startTimeUnixNano"), "startTimeUnixNano")
@@ -442,6 +460,8 @@ def _normalize_span(raw: JsonObject, attributes: JsonObject) -> TraceSpan:
     operation = attributes.get("gen_ai.operation.name")
     if not isinstance(operation, str) or not operation.strip():
         raise OtlpTraceFormatError("GenAI span is missing gen_ai.operation.name")
+    if operation == _TOOL_OPERATION and "gen_ai.tool.call.result" in attributes:
+        attributes.setdefault("gen_ai.tool.message", attributes["gen_ai.tool.call.result"])
     model = _model_snapshot(attributes, operation)
     usage = _usage(attributes)
     failure = _span_failure(raw, attributes)
@@ -613,8 +633,8 @@ def _span_failure(raw: JsonObject, attributes: JsonObject) -> StructuredFailure 
     return StructuredFailure(code=FailureCode.INTERNAL, message=normalize_durable_text(message))
 
 
-def _validate_tool_pairs(spans: Sequence[TraceSpan]) -> None:
-    """Reject incomplete, ambiguous, or causally inconsistent explicit tool-call pairs."""
+def _validate_tool_pairs(spans: Sequence[TraceSpan], part_owners: dict[str, str]) -> None:
+    """Validate observed execution links without requiring optional execution spans."""
     calls: dict[str, TraceSpan] = {}
     results: dict[str, TraceSpan] = {}
     for span in spans:
@@ -628,20 +648,26 @@ def _validate_tool_pairs(spans: Sequence[TraceSpan]) -> None:
         if call_id in target:
             raise OtlpTraceFormatError(f"tool call ID {call_id!r} appears more than once")
         target[call_id] = span
-    if set(calls) != set(results):
-        missing_results = sorted(set(calls).difference(results))
-        missing_calls = sorted(set(results).difference(calls))
-        pieces = []
-        if missing_results:
-            pieces.append(f"missing results for {missing_results[:3]}")
-        if missing_calls:
-            pieces.append(f"missing calls for {missing_calls[:3]}")
-        raise OtlpTraceFormatError("unpaired explicit tool call IDs: " + ", ".join(pieces))
-    for call_id in sorted(calls):
-        _validate_tool_pair(call_id, calls[call_id], results[call_id])
+    missing_calls = sorted(set(results).difference(calls))
+    if missing_calls:
+        raise OtlpTraceFormatError(
+            f"unpaired explicit tool call IDs: missing calls for {missing_calls[:3]}"
+        )
+    # A generated message may have no instrumented execution. Standalone
+    # span-level pair declarations still require both halves.
+    for call_id, call in calls.items():
+        if call_id not in results:
+            if call.span_id not in part_owners:
+                raise OtlpTraceFormatError(
+                    f"unpaired explicit tool call IDs: missing results for {call_id!r}"
+                )
+            continue
+        _validate_tool_pair(
+            call_id, call, results[call_id], part_owners.get(call.span_id, call.span_id)
+        )
 
 
-def _validate_tool_pair(call_id: str, call: TraceSpan, result: TraceSpan) -> None:
+def _validate_tool_pair(call_id: str, call: TraceSpan, result: TraceSpan, owner: str) -> None:
     """Validate one explicit tool call and result as one causal, non-contradictory pair."""
     call_name = _required_text(
         call.attributes.get("gen_ai.tool.name"),
@@ -659,7 +685,10 @@ def _validate_tool_pair(call_id: str, call: TraceSpan, result: TraceSpan) -> Non
         raise OtlpTraceFormatError(f"tool result {call_id!r} starts before paired call completes")
     if call.parent_span_id == result.span_id:
         raise OtlpTraceFormatError(f"tool call {call_id!r} cannot name its paired result as parent")
-    if result.parent_span_id is not None and result.parent_span_id != call.span_id:
+    if result.parent_span_id is not None and result.parent_span_id not in (
+        owner,
+        call.parent_span_id,
+    ):
         raise OtlpTraceFormatError(
             f"tool result {call_id!r} parent contradicts paired call span {call.span_id!r}"
         )
@@ -728,7 +757,8 @@ def _required_text(value: JsonValue | None, label: str) -> str:
 
 
 def _validate_w3c_id(value: str, *, kind: str) -> str:
-    """Validate one lowercase, non-zero W3C trace or span identifier."""
+    """Normalize case-insensitive OTLP hex to a nonzero W3C identifier."""
+    value = value.lower()
     pattern = _TRACE_ID_PATTERN if kind == "trace" else _SPAN_ID_PATTERN
     if not pattern.fullmatch(value) or set(value) == {"0"}:
         expected = "32" if kind == "trace" else "16"

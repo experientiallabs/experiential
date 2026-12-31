@@ -61,19 +61,24 @@ def test_visible_history_and_private_task_files(packages: HarborPackages, tmp_pa
         binding = json.loads((tests / "task.json").read_bytes())
         assert binding["revision"] == packaged.task_ref.revision
         assert binding["judge_model"] == binding["simulator_model"]
+        assert binding["judge_revision"] == binding["simulator_revision"]
         instruction = (task / "instruction.md").read_text()
         visible = json.loads(instruction.splitlines()[-1])
         assert visible["messages"] == binding["actor_messages"]
         assert visible["tools"] == binding["tools"]
+        assert "tool_guides" not in instruction
+        assert set(binding["tool_guides"]) == {t["function"]["name"] for t in visible["tools"]}
         assert "system_prompt" not in instruction
         assert "rubric" not in instruction
         if len(binding["actor_messages"]) == 1:
             assert "Provide the number." not in instruction
-            assert "Provide the number." in str(binding["reference"])
+            assert "Provide the number." not in str(binding["reference"])
         else:
             assert "Provide the number." in instruction
             assert instruction.count("Order 42.") == 1
-            assert binding["reference"] is None
+        assert "Resolve the particular order" in binding["reference"]["objective"]
+        assert "Resolve the particular order" not in instruction
+        assert "unrelated orders" not in instruction
 
 
 def test_subset_archive_is_deterministic(packages: HarborPackages, tmp_path: Path) -> None:

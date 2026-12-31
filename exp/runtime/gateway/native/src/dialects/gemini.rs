@@ -4,11 +4,36 @@
 mod usage;
 pub(super) use usage::StreamState;
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde_json::Value;
 
 use super::{malformed, parse_object, Normalizer};
 use crate::errors::{Failure, FailureClass};
 use crate::events::{require_string, Event, ToolAccumulator};
+
+/// Process-wide sequence separating fallback call-ID tokens minted within the
+/// same clock tick or when the system clock is unavailable.
+static GEMINI_FALLBACK_CALL_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Mint a unique hex token for one Gemini response's fallback tool-call IDs.
+///
+/// Fixed-width 48-bit random entropy (mixed from OS randomness, wall clock,
+/// process id, and sequence) separates workers, forks, and restarts; the
+/// trailing hex sequence guarantees uniqueness within a single process.
+fn next_gemini_call_token() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let serial = GEMINI_FALLBACK_CALL_SEQ.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    let entropy = RandomState::new().hash_one((nanos, process, serial)) & 0xffff_ffff_ffff;
+    format!("{entropy:012x}{serial:x}")
+}
 
 impl Normalizer {
     /// Normalize one Gemini `streamGenerateContent` SSE frame: thought parts
@@ -267,10 +292,11 @@ impl Normalizer {
     }
 
     /// Expand one complete Gemini function call into the canonical tool-call
-    /// lifecycle, assigning the deterministic local call-ID fallback and the
-    /// canonical compact JSON argument text. The part's `thoughtSignature`
-    /// rides the call so the caller can echo it on the next turn; Gemini
-    /// signs only the first call of a parallel batch, so the rest carry none.
+    /// lifecycle, assigning a per-response local call-ID fallback when upstream
+    /// omits `id` and the canonical compact JSON argument text. The part's
+    /// `thoughtSignature` rides the call so the caller can echo it on the next
+    /// turn; Gemini signs only the first call of a parallel batch, so the rest
+    /// carry none.
     fn gemini_tool_events(
         &mut self,
         value: &Value,
@@ -285,7 +311,13 @@ impl Normalizer {
         self.gemini_tool_index += 1;
         let call_id = match call.get("id") {
             Some(Value::String(id)) if !id.is_empty() => id.clone(),
-            _ => format!("gemini-call-{index}"),
+            _ => {
+                let token = self
+                    .gemini
+                    .fallback_call_token
+                    .get_or_insert_with(next_gemini_call_token);
+                format!("gemini-call-{token}-{index}")
+            }
         };
         let raw_arguments = match call.get("args") {
             None => "{}".to_string(),

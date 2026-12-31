@@ -164,6 +164,7 @@ def judge_recordings(
 def run_comparison(
     source: Path,
     models: str,
+    judge_model: str | None,
     repeats: int,
     concurrency: int,
     max_turns: int,
@@ -181,6 +182,7 @@ def run_comparison(
         initial = plan_harbor(
             source,
             names,
+            judge_model=judge_model,
             repeats=repeats,
             concurrency=concurrency,
             max_turns=max_turns,
@@ -188,6 +190,8 @@ def run_comparison(
         )
         aliases = set(names) - {"nop", "oracle"}
         aliases.update(t.simulator for t in initial.tasks if t.simulator)
+        if judge_model:
+            aliases.add(judge_model)
         settings = _settings(gateway, root, aliases, dry_run=dry_run)
         plan = (
             initial
@@ -195,6 +199,7 @@ def run_comparison(
             else plan_harbor(
                 source,
                 names,
+                judge_model=judge_model,
                 repeats=repeats,
                 concurrency=concurrency,
                 max_turns=max_turns,
@@ -208,6 +213,14 @@ def run_comparison(
             f"x {repeats} repeats = {len(plan.trials)} trials"
         )
         _console.print(Text(f"Candidates {', '.join(names)}"))
+        for alias in sorted({t.simulator for t in plan.tasks if t.simulator}):
+            revision = plan.simulator_revisions.get(alias)
+            binding = f"{alias}@{revision}" if revision else f"{alias} (unresolved)"
+            _console.print(Text(f"Simulator {binding}"))
+        for alias in sorted({t.judge_model for t in plan.trials if t.judge_model}):
+            revision = plan.judge_revisions.get(alias)
+            binding = f"{alias}@{revision}" if revision else f"{alias} (unresolved)"
+            _console.print(Text(f"Judge {binding}"))
         if aliases:
             _console.print(
                 "The gateway receives actor inputs and private simulator and grading context."
@@ -239,5 +252,18 @@ def run_comparison(
                     f"compared {row.compared}"
                 )
             )
+            for code, count in sorted(row.error_counts.items()):
+                _console.print(Text(f"  {code}  {count} failed"))
+            for category, summary in sorted(row.checks.items()):
+                _console.print(
+                    Text(
+                        f"  {category}  passed {summary.passed}  failed {summary.failed}  "
+                        f"unavailable {summary.unavailable}  "
+                        f"critical failures {summary.critical_failures}"
+                    )
+                )
         _console.print(Text(f"Comparison saved to {target / 'report.json'}"))
         _console.print(Text(f"Rollouts saved to {target / 'rollouts.jsonl'}"))
+        if any(row.errors for row in report.models):
+            _console.print("Check failed rollouts and reconcile unknown spend before retrying.")
+            raise typer.Exit(code=1)

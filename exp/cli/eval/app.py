@@ -10,7 +10,11 @@ eval_app = typer.Typer(
     help="Compare models on Harbor tasks or grade saved attempts.", no_args_is_help=True
 )
 _SOURCE = typer.Argument(..., metavar="DATASET", help="Harbor task, task collection or ZIP.")
-_RUBRIC = typer.Option(..., "--rubric", help="JSON rubric or task-specific rubric collection.")
+_RUBRIC = typer.Option(
+    ...,
+    "--rubric",
+    help="JSON rubric, rubric collection, or matching simulation export directory or ZIP.",
+)
 _ROLLOUT = typer.Option(..., "--rollout", help="Private JSON attempt, JSON array or JSONL file.")
 _DRY_RUN = typer.Option(
     False, "--dry-run", help="Validate and preview costs without dispatch or writes."
@@ -37,6 +41,11 @@ def run(
         "--models",
         help="Comma-separated gateway aliases, or nop or oracle for external baselines.",
     ),
+    judge_model: str | None = typer.Option(
+        None,
+        "--judge-model",
+        help="Use this pinned judge for final grading only. Defaults to each simulator.",
+    ),
     repeats: int = typer.Option(
         1, "--repeats", min=1, help="Independent trials per task and model."
     ),
@@ -62,6 +71,7 @@ def run(
     run_comparison(
         source,
         models,
+        judge_model,
         repeats,
         concurrency,
         max_turns,

@@ -26,15 +26,22 @@ class JsonHttpResponse:
         retry_after_seconds: Sanitized server minimum wait, or None when absent or invalid.
         known_unbilled: A trusted adapter certifies this 429 was rejected before any billable
             backend dispatch. Generic HTTP transports never infer this from response headers.
+        rejected_body_sha256: Trusted meter's digest of discarded output. Such a receipt
+            carries usage but cannot satisfy a request for model content.
     """
 
     status_code: int
     body: JsonObject
     retry_after_seconds: float | None = None
     known_unbilled: bool = False
+    rejected_body_sha256: str | None = None
 
     def __post_init__(self) -> None:
         """Keep safe numeric delay metadata and restrict admission proof to HTTP 429."""
+        if self.rejected_body_sha256 is not None and (
+            self.status_code != 200 or not re.fullmatch(r"[0-9a-f]{64}", self.rejected_body_sha256)
+        ):
+            raise ValueError("Invalid rejected response receipt.")
         object.__setattr__(self, "retry_after_seconds", _safe_retry_delay(self.retry_after_seconds))
         object.__setattr__(
             self, "known_unbilled", self.known_unbilled is True and self.status_code == 429

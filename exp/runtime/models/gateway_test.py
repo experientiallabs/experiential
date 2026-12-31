@@ -4,22 +4,29 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.runtime.models.gateway import (
+    GatewayAdmissionRefused,
     GatewayCallError,
+    GatewayCompletionLimit,
     GatewayModel,
     GatewayOutcomeUnknown,
+    GatewayResponseRejected,
     GatewaySession,
     GatewaySettings,
     read_gateway_spend,
+    rejected_gateway_response,
 )
+from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
 from exp.runtime.transport.scripted import ScriptedJsonTransport
 
@@ -128,7 +135,7 @@ def test_seeded_chat_freezes_sampling_only_when_requested(
     project: ProjectStore, settings: GatewaySettings, tmp_path: Path
 ) -> None:
     """A replay probe pins temperature and seed without changing ordinary requests."""
-    transport = ScriptedJsonTransport([_chat(), _chat()])
+    transport = ScriptedJsonTransport([_chat(), _chat(), _chat()])
     with GatewaySession(
         settings,
         ledger=tmp_path / "spend.db",
@@ -138,7 +145,9 @@ def test_seeded_chat_freezes_sampling_only_when_requested(
     ) as session:
         session.chat("general", "Respond", {}, seed=0)
         session.chat("general", "Respond", {})
-    seeded, ordinary = transport.requests
+        session.chat("general", "Respond", {}, seed=0, reasoning_effort="high")
+    seeded, ordinary, thinking = transport.requests
+    assert thinking.payload == {**ordinary.payload, "seed": 0, "reasoning_effort": "high"}
     assert seeded.payload == {**ordinary.payload, "seed": 0, "temperature": 0}
     assert "seed" not in ordinary.payload and "temperature" not in ordinary.payload
 
@@ -198,6 +207,113 @@ def test_metered_calls_preserve_wire_and_recover_spend(
         settings, ledger=path, max_usd=1, artifacts=project.artifacts, transport=transport
     ) as resumed:
         assert resumed.summary().accounted_usd == summary.accounted_usd
+
+
+@pytest.mark.parametrize(
+    ("content", "reasoning_tokens", "reasoning_only"),
+    [("partial", 6, False), (None, 10, True), (None, 8, False)],
+)
+def test_metered_length_stop(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    content: str | None,
+    reasoning_tokens: int,
+    reasoning_only: bool,
+) -> None:
+    """Only an entire budget spent reasoning without content is a reasoning-only stop."""
+    response = JsonHttpResponse(
+        status_code=200,
+        body={
+            "model": "general",
+            "choices": [{"message": {"content": content}, "finish_reason": "length"}],
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 10,
+                "completion_tokens_details": {"reasoning_tokens": reasoning_tokens},
+            },
+        },
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([response]),
+    ) as session:
+        with pytest.raises(GatewayCompletionLimit) as stop:
+            session.chat("general", "Answer", {}, max_tokens=10)
+        assert stop.value.reasoning_only is reasoning_only
+        assert session.last_charge_usd == pytest.approx(0.000120)
+        assert session.summary().settled_usd == session.last_charge_usd
+        assert session.summary().unknown_usd == 0
+
+
+def test_rejected_metered_response_retains_only_digest(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """A rejected paid response keeps settled usage without persisting its contents."""
+    response = JsonHttpResponse(
+        status_code=200, body={**_chat().body, "api_key": "rejection-canary"}
+    )
+    path = tmp_path / "spend.db"
+    with GatewaySession(
+        settings,
+        ledger=path,
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([response]),
+    ) as session:
+        with pytest.raises(GatewayResponseRejected) as rejected:
+            session.chat("general", "Answer", {})
+        assert "rejection-canary" not in str(rejected.value)
+        assert session.last_charge_usd == pytest.approx(0.000120)
+        summary = session.summary()
+        assert summary.settled_usd == session.last_charge_usd
+        assert summary.unknown_usd == 0
+    assert read_gateway_spend(path) == summary
+    assert b"rejection-canary" not in path.read_bytes()
+    receipts = {
+        name: project.artifacts.read_bytes(name, "receipt.json")
+        for name in project.artifacts.list_ids()
+    }
+    assert all(b"rejection-canary" not in raw for raw in receipts.values())
+    (receipt,) = (raw for name, raw in receipts.items() if name.endswith("-rejected"))
+    assert sha256_json(response.body).encode() in receipt
+    assert b'"billing":"settled"' in receipt and b'"response_body"' not in receipt
+
+
+def test_response_schema_labels_are_not_credential_values(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """Admit declared output field names while rejecting unredacted literal defaults."""
+    field: JsonObject = {"type": "string"}
+    output: JsonObject = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "result",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"api_key": field},
+                "required": ["api_key"],
+            },
+        },
+    }
+    transport = ScriptedJsonTransport([_chat()])
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        session.chat("general", "Answer", {}, response_format=output)
+        assert transport.requests[0].payload["response_format"] == output
+        field["default"] = "unredacted"
+        with pytest.raises(ValueError, match="Unsafe recorded"):
+            session.chat("general", "Answer", {}, response_format=output)
+        assert len(transport.requests) == 1
 
 
 def test_no_traffic_on_unknown_model_or_exhausted_budget(
@@ -311,23 +427,45 @@ def test_missing_receipts_cannot_settle_a_paid_call(
 def test_certified_unbilled_refusal_can_resume(
     project: ProjectStore, settings: GatewaySettings, tmp_path: Path
 ) -> None:
-    """A certified admission refusal releases its spend without any local retry."""
-    transport = ScriptedJsonTransport(
-        [
-            JsonHttpResponse(status_code=429, body={}, known_unbilled=True),
-            _chat(),
-        ]
+    """A certified refusal retries the same request and settles only the completion."""
+    refusal = JsonHttpResponse(
+        status_code=429, body={"api_key": "refusal-canary"}, known_unbilled=True
     )
-    path = tmp_path / "spend.db"
+    transport = ScriptedJsonTransport([refusal, _chat()])
     with GatewaySession(
-        settings, ledger=path, max_usd=1, artifacts=project.artifacts, transport=transport
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
     ) as session:
-        with pytest.raises(GatewayCallError, match="429") as exc:
-            session.chat("general", "Answer", {})
-        assert not isinstance(exc.value, GatewayOutcomeUnknown)
-        assert session.summary().accounted_usd == 0
-        assert len(transport.requests) == 1
         assert session.chat("general", "Answer", {}) == '{"result":"ok"}'
+        assert len(transport.requests) == 2
+        assert transport.requests[0] == transport.requests[1]
+        assert transport.timeouts[1] < transport.timeouts[0]
+        assert session.summary().accounted_usd == pytest.approx(0.000120)
+        assert session.summary().roles[0].attempts == 2
+
+
+def test_unaffordable_wait_defers_without_dispatch(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """An alias on cooldown respects the original deadline across callers."""
+    refusal = JsonHttpResponse(429, {}, retry_after_seconds=30, known_unbilled=True)
+    transport = ScriptedJsonTransport([refusal, _chat()])
+    with GatewaySession(
+        settings.model_copy(update={"timeout_seconds": 1}),
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        for _ in range(2):
+            with pytest.raises(GatewayAdmissionRefused, match="429") as caught:
+                session.chat("general", "Answer", {})
+            assert not isinstance(caught.value, GatewayOutcomeUnknown)
+        assert len(transport.requests) == 1
+        assert session.summary().accounted_usd == 0
 
 
 @pytest.mark.parametrize(
@@ -372,7 +510,7 @@ def test_gateway_admission_receipts_on_the_http_wire(
     with GatewaySession(gateway, ledger=ledger, max_usd=1, artifacts=project.artifacts) as session:
         with pytest.raises(GatewayCallError) as error:
             session.chat("general", "Answer", {})
-    assert len(requests) == 1
+    assert len(requests) == (3 if certified else 1)
     summary = read_gateway_spend(ledger)
     assert summary is not None and summary.settled_usd == 0
     if certified:
@@ -432,3 +570,261 @@ def test_read_only_spend_rejects_foreign_ledger(tmp_path: Path) -> None:
         connection.execute("PRAGMA user_version=99")
     with pytest.raises(ValueError, match="version"):
         read_gateway_spend(path)
+
+
+def test_embedding_alias_returns_ordered_unit_vectors_and_charges_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A successful embedding receipt only needs input-token accounting."""
+    settings = GatewaySettings(
+        models={
+            "tools": GatewayModel(
+                identity="tool-rev",
+                kind="embedding",
+                context_tokens=8192,
+                max_output_tokens=0,
+                input_usd_per_million=1.0,
+                output_usd_per_million=0.0,
+            )
+        }
+    )
+    monkeypatch.setenv(settings.key_env, "fixture")
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=200,
+                body={
+                    "model": "tools",
+                    "data": [{"index": 1, "embedding": [0, 4]}, {"index": 0, "embedding": [3, 0]}],
+                    "usage": {"prompt_tokens": 9, "total_tokens": 9},
+                },
+            )
+        ]
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=ProjectStore(tmp_path, "test").artifacts,
+        transport=transport,
+    ) as gateway:
+        assert [v.values for v in gateway.embed("tools", ("one", "two"))] == [
+            (1.0, 0.0),
+            (0.0, 1.0),
+        ]
+        assert gateway.summary().settled_usd == pytest.approx(9e-6)
+    assert transport.requests[0].url.endswith("/v1/embeddings")
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "timeout"),
+    [(503, "deadline_exceeded", True), (504, "other", True), (503, "other", False)],
+)
+def test_gateway_deadline_preserves_ambiguous_charge(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    status: int,
+    code: str,
+    timeout: bool,
+) -> None:
+    """Expose a safe timeout signal without retrying or disclosing the gateway body."""
+    transport = ScriptedJsonTransport(
+        [JsonHttpResponse(status, {"error": {"code": code, "message": "sensitive details"}})]
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        with pytest.raises(GatewayOutcomeUnknown) as exc:
+            session.complete_chat("general", {"model": "general", "messages": []})
+        assert exc.value.timed_out is timeout
+        assert "sensitive details" not in str(exc.value)
+        assert session.summary().unknown_usd > 0
+        assert len(transport.requests) == 1
+
+
+def test_admitted_deadline_remains_a_gateway_timeout(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expiry during admission occurs outside the HTTP response wrapper."""
+
+    def expired(
+        self: AdmittedJsonTransport,
+        url: str,
+        *,
+        headers: Mapping[str, str],
+        payload: JsonObject,
+        timeout_seconds: float,
+    ) -> JsonHttpResponse:
+        """Report expiry while reserving a request slot."""
+        raise TimeoutError("admission deadline")
+
+    monkeypatch.setattr(AdmittedJsonTransport, "post", expired)
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "budget",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport(),
+    ) as session:
+        with pytest.raises(GatewayOutcomeUnknown) as exc:
+            session.complete_chat("general", {"model": "general", "messages": []})
+        assert exc.value.timed_out
+
+
+@pytest.mark.parametrize("alias", ["tools", "decision"])
+def test_settled_non_chat_rejection_preserves_the_charge(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path, alias: str
+) -> None:
+    """Usage and rejection receipts are definitive for embedding and decision calls too."""
+    settings.models["tools"] = GatewayModel(
+        identity="tool-rev",
+        kind="embedding",
+        context_tokens=8192,
+        max_output_tokens=0,
+        input_usd_per_million=1.0,
+        output_usd_per_million=0.0,
+    )
+    response = JsonHttpResponse(
+        status_code=200,
+        body={
+            "model": alias,
+            "api_key": "reject-this-field",
+            "usage": (
+                {"prompt_tokens": 100, "total_tokens": 100}
+                if alias == "tools"
+                else {"input_tokens": 100, "output_tokens": 2}
+            ),
+        },
+    )
+    transport = ScriptedJsonTransport([response])
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        with pytest.raises(GatewayResponseRejected):
+            if alias == "tools":
+                session.embed(alias, ("example",))
+            else:
+                session.decide(alias, "test", {"c": "Complete?"})
+        assert len(transport.requests) == 1
+        assert session.last_charge_usd == pytest.approx(0.0001 if alias == "tools" else 0.0002)
+        assert session.summary().settled_usd == session.last_charge_usd
+        assert session.summary().unknown_usd == 0
+    (receipt,) = (
+        project.artifacts.read_bytes(k, "receipt.json")
+        for k in project.artifacts.list_ids()
+        if k.endswith("-rejected")
+    )
+    assert sha256_json(response.body).encode() in receipt and b"reject-this-field" not in receipt
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_host_rejection_requires_matching_usage(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path, *, valid: bool
+) -> None:
+    """A host can discard content and still account for one verified paid response."""
+    response = _chat()
+    response.body["api_key"] = "rejection-canary"
+    if not valid:
+        del response.body["usage"]
+        with pytest.raises(GatewayOutcomeUnknown):
+            rejected_gateway_response(response, alias="general", embedding=False)
+        return
+    with pytest.raises(GatewayOutcomeUnknown):
+        rejected_gateway_response(response, alias="decision", embedding=False)
+    safe = rejected_gateway_response(response, alias="general", embedding=False)
+    assert safe.body == {
+        "model": "general",
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+    }
+    assert safe.rejected_body_sha256 == sha256_json(response.body)
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=ScriptedJsonTransport([safe]),
+    ) as session:
+        with pytest.raises(GatewayResponseRejected):
+            session.chat("general", "Answer", {})
+        assert session.summary().settled_usd == pytest.approx(0.000120)
+        assert session.summary().unknown_usd == 0
+    receipts = [
+        project.artifacts.read_bytes(i, "receipt.json") for i in project.artifacts.list_ids()
+    ]
+    assert all(b"rejection-canary" not in row for row in receipts)
+    assert any(sha256_json(response.body).encode() in row for row in receipts)
+
+
+@pytest.mark.parametrize("status", [429, 502, 503, 504])
+def test_uncertain_http_failure_preserves_attempt(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path, status: int
+) -> None:
+    """An ambiguous failure keeps its reservation and exposes only safe metadata."""
+    wire = ScriptedJsonTransport(
+        [JsonHttpResponse(status, {"error": {"message": "private"}}), _chat()]
+    )
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=wire,
+    ) as session:
+        with pytest.raises(GatewayOutcomeUnknown) as error:
+            session.chat("general", "Answer", {})
+        assert len(wire.requests) == 1
+        assert session.summary().unknown_usd > 0
+        assert error.value.failure_kind == f"http_{status}"
+        assert f"provider-attempt-{error.value.attempt_id}-failure" in project.artifacts.list_ids()
+        assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize("expire_at", [1, 2, 4], ids=["before-slot", "after-slot", "after-intent"])
+def test_expired_retry_before_dispatch_is_resumable(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    expire_at: int,
+) -> None:
+    """Expire before admission, after the slot or after intent without buying a retry."""
+    transport = ScriptedJsonTransport([JsonHttpResponse(429, {}, known_unbilled=True), _chat()])
+    calls = 0
+
+    def clock() -> datetime:
+        """Expire the second attempt only, after the certified refusal has settled."""
+        nonlocal calls
+        calls += 1
+        return datetime.now(UTC) + timedelta(days=int(calls == expire_at))
+
+    def start_retry(*args: object, **kwargs: object) -> float:
+        """Start the test clock when the original response has settled."""
+        monkeypatch.setattr("exp.runtime.models.providers.admitted_transport._utc_now", clock)
+        return 0.0
+
+    monkeypatch.setattr("exp.runtime.models.gateway.retry_delay_seconds", start_retry)
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "budget",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        with pytest.raises(GatewayAdmissionRefused):
+            session.chat("general", "Answer", {})
+        assert len(transport.requests) == 1
+        assert session.summary().unknown_usd == session.summary().accounted_usd == 0
+        assert session.chat("general", "Answer", {}) == '{"result":"ok"}'
+        assert len(transport.requests) == 2

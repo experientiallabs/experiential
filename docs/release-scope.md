@@ -21,7 +21,8 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   opens the default gateway home screen.
 - `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   `prepare PROJECT --traces FILE --source FORMAT` deterministically normalizes and redacts
-  local canonical source exports without provider calls. Dry-run parses locally, quotes $0,
+  local exports without provider calls. Prepare and Run also accept retained gateway
+  captures with an explicit identity or an existing project import by ID. Dry-run quotes $0 for Prepare,
   and creates no durable state. Labeled exports form one corpus containing source mappings,
   requests including unanswered prompts, model inputs and outcomes, tool evidence,
   leakage groups and quality reports. Personal identifier detection is heuristic.
@@ -29,19 +30,21 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   Source declarations, content, policy and producer govern exact reuse across paths. Usable traces can
   be published with explicit exclusions, but zero accepted traces create no project state.
   Prepare preserves the project configuration and stops after publishing the trace evidence.
-  `analyze PROJECT --input PREPARE_CHECKPOINT` scores requests through pinned Experiential
-  gateway aliases, clusters environment features, reviews memberships and records actor
-  errors separately. It supports read-only cost previews, resumable work, selective
+  `analyze PROJECT --input PREPARE_CHECKPOINT` groups requests using tool embeddings and
+  state decisions by default. A third level supplies Ground with state change hints.
+  Actor checks judge whole requests and only tag results needed for compression.
+  Actor scores are independent of grouping. All new decision passes use `clef`.
+  Analyze supports read-only cost previews, resumable work, selective
   recomputation and private transfer. The loopback integration uses controlled model
   responses. It checks execution and preservation of evidence. Model quality and
   production pricing remain deployment-specific.
-  `ground` freezes simulator prompts with bounded family examples. Review is disabled
+  `ground` compiles family rules and indexes recorded transitions. Review is disabled
   by default. Optional advisory and blocking probes measure replay of recorded examples.
-  `sample` selects recorded requests or accepts supplied cases with private task bindings.
-  Its default rubrics are deterministic templates. `export` produces a private Linux
-  Harbor collection with an optional ZIP. A packaged result records file verification.
-  Model quality, live connectivity, deployment availability and runtime costs require
-  separate checks. `run` starts from exports or continues after a saved checkpoint.
+  `sample` selects recorded requests and authors private tasks by default. The Python
+  SDK accepts supplied scenarios alone or alongside recordings. Callers can add checks
+  to generated rubrics or supply complete grading policies. Fully supplied cases require
+  no authoring call. Only frozen tasks can proceed to Harbor export. Structural validation
+  cannot guarantee simulation or grading accuracy.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is
@@ -111,10 +114,11 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
 - Python callers can prepare traces through `exp.build.service` and load gateway selectors
   with `exp.load_project_router` and `exp.load_router`.
 - `exp eval run` runs single-step Linux Harbor tasks using a separate Harbor 0.25.0
-  executable and local Docker. It retains original rewards and available actor
-  evidence. Model quality and external task behavior require separate verification.
-  `exp eval judge` grades saved JSON or JSONL with local rules or an explicitly
-  selected gateway judge. Scalar receipts alone cannot support fresh text judgments.
+  executable and local Docker. It records simulator revisions, original rewards,
+  available actor evidence and per-check findings from portable simulations.
+  `exp eval judge` can replay matching findings from a simulation export and grade
+  saved JSON or JSONL with local rules or an explicit gateway judge. Scalar receipts
+  alone cannot support fresh text judgments. Model quality requires separate testing.
 - The Python package `exp.eval` also compares models on supplied tasks. The caller provides
   a versioned trial runtime and grader with per-operation cost bounds. Runs retain completed
   trials and grades for replay and export JSON evidence and JSONL rollouts. Comparisons

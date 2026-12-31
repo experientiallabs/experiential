@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from exp.common.project import ProjectStore
+from exp.common.project import ArtifactStore, ArtifactStoreError, ProjectStore
 from exp.runtime.models.budget import RequestBudget, SpendLimitReached
 from exp.runtime.transport.contracts import (
     ProviderDeadlineExceeded,
@@ -476,3 +476,60 @@ def test_selected_request_charges_include_unknowns_without_counting_other_roles(
         )
     assert budget.accounted_requests((("interrupted-probe", "judge", 0),)) == 1
     assert budget.accounted_usd == 6
+
+
+def test_priced_rejection_is_saved_once_and_never_replayed_as_content(tmp_path: Path) -> None:
+    """Persist only a validated rejection marker and its cost across a restart."""
+    project = ProjectStore(tmp_path, "rejection")
+    calls = []
+
+    def send() -> str:
+        """Return content that must not reach the project store."""
+        calls.append(1)
+        return '{"api_key":"rejection-canary"}'
+
+    for _ in range(2):
+        budget = RequestBudget(project, identity="fixture", maximum_cost_usd=2)
+        with budget.scope("attempt"):
+            result = budget.call(
+                role="author",
+                fingerprint="same",
+                maximum_cost_usd=2,
+                operation=send,
+                encode=str,
+                decode=str,
+                charge=lambda _: 0.75,
+                on_rejection=lambda _: "rejected",
+            )
+        assert result == "rejected"
+        assert budget.accounted_usd == 0.75
+    assert calls == [1]
+    assert all(
+        b"rejection-canary" not in p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()
+    )
+
+
+def test_storage_failure_never_invokes_content_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real receipt write failure must retain the entire unknown reservation."""
+    project = ProjectStore(tmp_path, "failure")
+    budget = RequestBudget(project, identity="fixture", maximum_cost_usd=2)
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        """Simulate failed storage after receiving a valid paid response."""
+        raise ArtifactStoreError("storage unavailable")
+
+    monkeypatch.setattr(ArtifactStore, "write", unavailable)
+    with budget.scope("attempt"), pytest.raises(ArtifactStoreError, match="storage unavailable"):
+        budget.call(
+            role="author",
+            fingerprint="same",
+            maximum_cost_usd=2,
+            operation=lambda: "valid",
+            encode=str,
+            decode=str,
+            charge=lambda _: 0.75,
+            on_rejection=lambda _: pytest.fail("Storage errors cannot be repaired"),
+        )
+    assert budget.accounted_usd == 2

@@ -39,7 +39,7 @@ class TaskIdentity(ContractModel):
         task_id: Published task identity or the external slug.
         revision: Published revision or digest of the unversioned task.
         package_sha256: Digest of the file inventory including executable bits.
-        simulator: Simulator and grader alias for portable interactive tasks.
+        simulator: Private simulator and default grading alias for portable tasks.
         simulator_revision: Required gateway alias revision when pinned.
         turns: Maximum calls to a verifier-driven actor.
         actions: Maximum simulated actions before grading.
@@ -50,7 +50,9 @@ class TaskIdentity(ContractModel):
     revision: Sha256
     package_sha256: Sha256
     simulator: str | None = None
-    simulator_revision: str | None = None
+    simulator_revision: str | None = Field(
+        default=None, min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_.:-]+$"
+    )
     turns: int = Field(default=0, ge=0, le=10000, strict=True)
     actions: int = Field(default=0, ge=0, le=10000, strict=True)
 
@@ -66,6 +68,15 @@ class TaskSnapshot:
 
     identity: TaskIdentity
     files: tuple[tuple[str, bytes, int], ...]
+
+    def definition(self) -> JsonObject:
+        """Read a fresh private definition from this verified portable snapshot."""
+        if not self.identity.simulator:
+            raise ValueError("Supply an Experiential simulation export or a JSON rubric.")
+        for name, data, _ in self.files:
+            if name == "tests/task.json":
+                return _object(data)
+        raise ValueError("Missing simulation rubric. Restore the verified task.")
 
     def materialize(self, root: Path, *, max_turns: int | None = None) -> Path:
         """Create a private trial copy without changing the verified snapshot.
@@ -296,8 +307,15 @@ def _snapshot(slug: str, files: _Files, entry: JsonObject | None) -> TaskSnapsho
                 "actions": data["max_actions"],
             }
         )
+        if data.get("judge_model", identity.simulator) != identity.simulator or (
+            data.get("judge_revision", identity.simulator_revision) != identity.simulator_revision
+        ):
+            raise ValueError("Choose a separate judge in the evaluation, not the task.")
         if not identity.simulator or identity.turns < 1 or identity.actions < 1:
             raise ValueError("Missing simulator or episode limits. Rebuild the task.")
+        if data.get("tools") == []:
+            # A tool-free episode can only reject attempted calls locally.
+            identity = identity.model_copy(update={"actions": 0})
     elif entry is not None:
         raise ValueError("Unknown packaged driver. Use the SDK version that produced the dataset.")
     return TaskSnapshot(identity, tuple((k, *v) for k, v in sorted(files.items())))

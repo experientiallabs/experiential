@@ -1,60 +1,36 @@
-"""A saved report must agree with every request, score and clustering."""
+"""A saved report must agree with every request, inventory and clustering."""
 
 from pathlib import Path
 
 import pytest
 
 from exp.build.analyze.artifacts import load_analyzed_corpus
-from exp.build.analyze.service import execute_analyze, plan_analyze
-from exp.build.analyze.tests.support import (
-    KEY_ENV,
-    FixtureGateway,
-    analyzed_project,
-    fixed_input,
-    prepared_project,
-)
+from exp.build.analyze.inventory import Corpus
+from exp.build.analyze.tests.support import analyzed_project
 from exp.build.analyze.verify import verify_analysis
-from exp.build.analyze.views import evidence_views
 from exp.build.prepare.service import load_prepared_evidence
 
 
-def test_report_and_view_substitution_detected(tmp_path: Path) -> None:
+def test_report_and_profile_substitution_detected(tmp_path: Path) -> None:
     """Verify the actual rendered views before returning evidence for later stages."""
     store, ref = analyzed_project(tmp_path)
     output = load_analyzed_corpus(store, ref)
-    views = evidence_views(load_prepared_evidence(store, output.binding.upstream))
+    views = Corpus(load_prepared_evidence(store, output.binding.upstream))
     altered = output.report.model_copy(update={"assigned": 17})
     with pytest.raises(ValueError, match="report differs"):
         verify_analysis(output.model_copy(update={"report": altered}), views)
-    broken = tuple(
-        v.model_copy(update={"state": {"other": "changed"}}) if v.level == "request" else v
-        for v in views
-    )
-    with pytest.raises(ValueError, match="changed evidence"):
-        verify_analysis(output, broken)
-
-
-def test_pilot_rows_must_match_the_original_sample(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An extended bank must retain all pilot scores, including excluded candidates."""
-    monkeypatch.setenv(KEY_ENV, "fixture")
-    store, upstream = prepared_project(tmp_path)
-    fixed = fixed_input()
-    options = fixed.model_copy(
-        update={"tagging": fixed.tagging.model_copy(update={"mode": "extend"})}
-    )
-    ref = execute_analyze(
-        store, upstream, options, plan_analyze(store, upstream, options), transport=FixtureGateway()
-    )
-    output = load_analyzed_corpus(store, ref)
-    views = evidence_views(load_prepared_evidence(store, upstream))
-    environment = output.result.environment
-    assert environment.samples and environment.pilot_scores
-    for changed, message in (
-        (environment.model_copy(update={"samples": None}), "Discovery sample"),
-        (environment.model_copy(update={"pilot_scores": environment.pilot_scores[1:]}), "Missing"),
+    for role in ("errors.extract", "errors.embed"):
+        pins = {**output.binding.models, role: output.binding.models["tools.embed"]}
+        binding = output.binding.model_copy(update={"models": pins})
+        with pytest.raises(ValueError, match="model pins"):
+            verify_analysis(output.model_copy(update={"binding": binding}), views)
+    result = output.result
+    a, b = result.requests
+    for broken in (
+        result.model_copy(update={"requests": (a, a)}),
+        result.model_copy(update={"requests": (a, b.model_copy(update={"capabilities": ()}))}),
+        result.model_copy(update={"families": ()}),
+        result.model_copy(update={"embeddings": {}}),
     ):
-        result = output.result.model_copy(update={"environment": changed})
-        with pytest.raises(ValueError, match=message):
-            verify_analysis(output.model_copy(update={"result": result}), views)
+        with pytest.raises(ValueError, match="differs|Missing embedding"):
+            verify_analysis(output.model_copy(update={"result": broken}), views)

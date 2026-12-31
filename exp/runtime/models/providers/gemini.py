@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Sequence
 
 from pydantic import JsonValue
@@ -79,6 +80,7 @@ def gemini_generate_response(
     content = require_object(candidate.get("content"), "Gemini candidates[0].content")
     text_parts: list[str] = []
     tool_calls: list[ToolCall] = []
+    response_token: str | None = None
     parts = require_array(content.get("parts"), "Gemini candidates[0].content.parts")
     for index, part_value in enumerate(parts):
         part = require_object(part_value, f"Gemini candidates[0].content.parts[{index}]")
@@ -87,7 +89,16 @@ def gemini_generate_response(
         if isinstance(text, str):
             text_parts.append(text)
         elif function_call is not None:
-            tool_calls.append(_gemini_tool_call(function_call, index, part.get("thoughtSignature")))
+            if response_token is None:
+                response_token = secrets.token_hex(6)
+            tool_calls.append(
+                _gemini_tool_call(
+                    function_call,
+                    index,
+                    part.get("thoughtSignature"),
+                    response_token=response_token,
+                )
+            )
         else:
             raise ProviderResponseError(f"Gemini content part {index} is unsupported")
     output_text = "".join(text_parts) if text_parts else None
@@ -235,14 +246,22 @@ class GeminiClient(ProviderHttpClient):
         )
 
 
-def _gemini_tool_call(value: JsonValue, index: int, signature: JsonValue = None) -> ToolCall:
-    """Map one native Gemini function call with a deterministic local call ID fallback.
+def _gemini_tool_call(
+    value: JsonValue,
+    index: int,
+    signature: JsonValue = None,
+    *,
+    response_token: str,
+) -> ToolCall:
+    """Map one native Gemini function call with a per-response local call ID fallback.
 
     Args:
         value: The part's ``functionCall`` object.
         index: The part's position, named in errors and the fallback call ID.
         signature: The part's ``thoughtSignature``, kept on the call so the
             next turn replays it (Gemini signs only the first parallel call).
+        response_token: Unique per-response hex token shared by fallback call IDs
+            synthesized for one decoded response so turns never collide.
 
     Returns:
         The canonical tool call.
@@ -259,7 +278,11 @@ def _gemini_tool_call(value: JsonValue, index: int, signature: JsonValue = None)
         raise ProviderResponseError(f"Gemini functionCall[{index}].args must be an object")
     call_id = call.get("id")
     return ToolCall(
-        call_id=call_id if isinstance(call_id, str) and call_id else f"gemini-call-{index}",
+        call_id=(
+            call_id
+            if isinstance(call_id, str) and call_id
+            else f"gemini-call-{response_token}-{index}"
+        ),
         name=name,
         arguments=arguments,
         provider_thought_signature=signature if isinstance(signature, str) else None,

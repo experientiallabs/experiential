@@ -1,5 +1,6 @@
 """Auditable deterministic record cleanup and secret redaction for prepared imports."""
 
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
@@ -10,16 +11,21 @@ from exp.common.core.artifacts import (
     assert_secret_free,
     canonical_json_bytes,
     redact_recorded_json,
+    sha256_bytes,
     sha256_json,
 )
-from exp.common.traces import Trace
+from exp.common.traces import Trace, TraceSpan
 from exp.common.traces.ingest.chat_json import CHAT_TRACE_ID_KEYS
 from exp.common.traces.ingest.otlp import TraceNormalizationIssue
 from exp.common.traces.ingest.streaming import NormalizedSource
 from exp.common.traces.ingest.vendor_records import first_text
-from exp.common.traces.ingest.vendor_trace import DECLARED_TRACE_ATTRIBUTE, SOURCE_TRACE_ATTRIBUTE
+from exp.common.traces.ingest.vendor_trace import (
+    DECLARED_TRACE_ATTRIBUTE,
+    SOURCE_SPAN_ATTRIBUTE,
+    SOURCE_TRACE_ATTRIBUTE,
+)
 
-PREPARATION_POLICY = "canonical-records-redaction-v2"
+PREPARATION_POLICY = "canonical-records-redaction-v3"
 _IDENTITIES = TypeAdapter(tuple[str, ...])
 
 
@@ -122,6 +128,40 @@ class PreparationInventory:
             return None
         return payload
 
+    def add_snapshot_record(
+        self, identity: str, payload: bytes, *, trace_digests: tuple[str, ...] | None = None
+    ) -> None:
+        """Index a snapshot record, defaulting to one trace with the record's identity."""
+        digest = sha256_json(identity)
+        self.records += 1
+        self.normalized.database.execute(
+            "INSERT INTO prepare_records VALUES (?,?,?,NULL,0,?)",
+            (
+                self.records,
+                sha256_bytes(payload),
+                digest,
+                _IDENTITIES.dump_json(trace_digests if trace_digests is not None else (digest,)),
+            ),
+        )
+
+    def add_imported_trace(self, trace: Trace, payload: bytes) -> None:
+        """Inventory one stored record and stage it with the snapshot's safe source label."""
+        self.add_snapshot_record(trace.trace_id, payload, trace_digests=self._trace_ids(trace))
+        identity = self.normalized.source.model_copy(update={"kind": trace.source.identity.kind})
+        source = trace.source.model_copy(update={"identity": identity})
+        self.normalized.add_trace(trace.model_copy(update={"source": source}).compact())
+
+    def _trace_ids(self, trace: Trace) -> tuple[str, ...]:
+        """Derive the same opaque trace links for source records and sanitized output."""
+        identities = {
+            sha256_json(identity)
+            for span in trace.spans
+            if (identity := span.attributes.get(SOURCE_TRACE_ATTRIBUTE)) is not None
+        }
+        if not identities and self.normalized.source_format in {"otlp", "otel-genai", "import"}:
+            identities.add(sha256_json(trace.trace_id))
+        return tuple(sorted(identities))
+
     def observe(self, ordinal: int, identities: tuple[str, ...]) -> None:
         """Map raw records through the canonical adapter's actual trace grouping identities."""
         self.normalized.database.execute(
@@ -191,15 +231,7 @@ class PreparationInventory:
                     if isinstance(name := item.get("gen_ai.tool.name"), str)
                 }
             )
-            source_identities = sorted(
-                {
-                    sha256_json(identity)
-                    for span in original.spans
-                    if (identity := span.attributes.get("exp.source.trace.id")) is not None
-                }
-            )
-            if not source_identities and self.normalized.source_format in {"otlp", "otel-genai"}:
-                source_identities = [sha256_json(original.trace_id)]
+            source_identities = self._trace_ids(original)
             database.executemany(
                 "INSERT OR IGNORE INTO prepare_trace_ids VALUES (?)",
                 ((identity,) for identity in source_identities),
@@ -208,7 +240,7 @@ class PreparationInventory:
                 "trace_id": trace.trace_id,
                 "original_trace_sha256": sha256_json(original),
                 "canonical_trace_sha256": sha256_json(trace),
-                "source_trace_id_sha256": source_identities,
+                "source_trace_id_sha256": list(source_identities),
                 "span_ids": [span.span_id for span in trace.spans],
                 "conversation_id": trace.conversation_id,
                 "declared_tools": declared,
@@ -244,6 +276,13 @@ class PreparationInventory:
             issues.append(TraceNormalizationIssue(location, message))
         self.normalized.issues[:] = issues
         database.commit()
+
+    @property
+    def unmapped_records(self) -> int:
+        """Count source records for which the adapter emitted no trace identity."""
+        return self.normalized.database.execute(
+            "SELECT COUNT(*) FROM prepare_records WHERE CAST(source_trace AS TEXT)='[]'"
+        ).fetchone()[0]
 
     def record_mapping(self) -> Iterator[JsonObject]:
         """Yield source record ordinals and digests, with exact duplicate ancestry."""
@@ -290,17 +329,41 @@ class PreparationInventory:
             yield payload
 
 
+def tool_observations(trace: Trace) -> dict[str, TraceSpan]:
+    """Index explicit result links using the original identifiers before redaction."""
+    owners: dict[str, str] = {}
+    for span in trace.spans:
+        source = span.attributes.get(SOURCE_SPAN_ATTRIBUTE)
+        if (
+            isinstance(source, str)
+            and span.attributes.get("gen_ai.operation.name") != "execute_tool"
+            and "gen_ai.tool.name" in span.attributes
+        ):
+            owners[span.span_id] = source
+    counts = Counter(owners.values())
+    paired: dict[str, TraceSpan] = {}
+    pending: dict[str, str] = {}
+    for span in trace.spans:
+        call_id = span.attributes.get("gen_ai.tool.call.id")
+        if span.attributes.get("gen_ai.operation.name") != "execute_tool":
+            if isinstance(call_id, str):
+                pending[call_id] = span.span_id
+            continue
+        parent = pending.pop(call_id, None) if isinstance(call_id, str) else span.parent_span_id
+        if not isinstance(call_id, str) and parent in owners and counts[owners[parent]] > 1:
+            continue
+        if parent is not None and parent not in paired:
+            paired[parent] = span
+    return paired
+
+
 def _unpaired_calls(trace: Trace) -> int:
-    """Count recorded calls without a paired result, never inventing a tool outcome."""
-    result_parents = {
-        span.parent_span_id
-        for span in trace.spans
-        if span.attributes.get("gen_ai.operation.name") == "execute_tool"
-    }
+    """Count action requests lacking an observed result under the canonical pairing rules."""
+    paired = tool_observations(trace)
     return sum(
-        "gen_ai.tool.call.arguments" in span.attributes
+        "gen_ai.tool.name" in span.attributes
         and span.attributes.get("gen_ai.operation.name") != "execute_tool"
-        and span.span_id not in result_parents
+        and span.span_id not in paired
         for span in trace.spans
     )
 
