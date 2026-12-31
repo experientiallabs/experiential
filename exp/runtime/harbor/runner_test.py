@@ -142,3 +142,30 @@ def test_parse_original_reward(tmp_path: Path, raw: str, status: str) -> None:
         assert result.reward == 0.4 and result.passed is False
     else:
         assert result.reward is None
+
+
+@pytest.mark.parametrize(
+    ("rewards", "status", "reward"),
+    [
+        ({"reward": 1.0}, "scored", 1.0),
+        ({"reward": 0.0}, "scored", 0.0),
+        (None, "error", None),
+    ],
+)
+def test_timeout_keeps_recorded_reward(
+    tmp_path: Path, rewards: dict[str, float] | None, status: str, reward: float | None
+) -> None:
+    """A timed-out agent's verifier reward is retained, not dropped as a failure."""
+    path = tmp_path / "result.json"
+    path.write_text(
+        json.dumps(
+            {
+                "verifier_result": {"rewards": rewards},
+                "exception_info": {"exception_type": "AgentTimeoutError"},
+            }
+        )
+    )
+    result = _result(path)
+    assert result.status == status
+    assert result.reward == reward
+    assert result.error_code == (None if status == "scored" else "trial_failed")
