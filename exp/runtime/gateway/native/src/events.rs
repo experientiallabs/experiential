@@ -90,6 +90,13 @@ pub struct Usage {
     /// (`usage/provider_cost.rs`). Absent on every other provider and answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_reported_cost_nano_usd: Option<u64>,
+    /// Web searches the PROVIDER ran inside this attempt and bills per call
+    /// (OpenAI Responses `web_search_call` items whose action is a search;
+    /// `open_page` and `find_in_page` are not billed), present only when
+    /// nonzero. Settlement prices them at the lane's per-call web search
+    /// rate; the gateway's own searches are `web_search_requests` instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_web_search_calls: Option<u64>,
     /// The provider read this call's cache writes back in-call (Google explicit
     /// caching). Settlement stays disjoint; Chat reports the writes inside
     /// `cached_tokens` too, as OpenRouter's Gemini relay does. A rendering fact

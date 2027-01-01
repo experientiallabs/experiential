@@ -198,6 +198,31 @@ def billed_units_cost_nano_usd(billed: BilledUnits, card: GatewayUnitPrices | No
     return require_representable_nano_usd(produced + consumed, what="unit cost")
 
 
+def provider_web_search_cost_nano_usd(prices: GatewayTokenPrices, usage: GatewayUsage) -> int:
+    """Price the web searches the provider ran in one attempt at the card's per-call fee.
+
+    The fee is a list leg beside the tokens: OpenAI bills each search action of
+    its built-in web search tool per call, and the search content it feeds the
+    model is already inside the reported input tokens.
+
+    Args:
+        prices: The card the attempt froze at reservation.
+        usage: The attempt's settled usage.
+
+    Returns:
+        Integer nano-USD; 0 when the attempt ran no provider search or the card
+        authors no per-call fee (the fee is then unpriced, never estimated).
+
+    Raises:
+        NanoUsdOverflowError: The fee does not fit the signed 64-bit ledger column.
+    """
+    calls = usage.provider_web_search_calls or 0
+    rate = prices.web_search_call_nano_usd
+    if calls == 0 or rate is None:
+        return 0
+    return require_representable_nano_usd(calls * rate, what="provider web search fee")
+
+
 def frozen_unit_card(row: sqlite3.Row) -> GatewayUnitPrices | None:
     """Read the unit card an attempt froze at reservation, if any."""
     raw = row["unit_prices"]

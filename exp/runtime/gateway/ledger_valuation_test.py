@@ -5,7 +5,12 @@ import sqlite3
 import pytest
 
 from exp.common.models.catalog import MAXIMUM_RATE_NANO_USD_PER_MILLION_TOKENS
-from exp.common.models.catalog_prices import BilledUnitKind, GatewayUnitPrices
+from exp.common.models.catalog_prices import (
+    BilledUnitKind,
+    GatewayServiceTierPrices,
+    GatewayTokenPrices,
+    GatewayUnitPrices,
+)
 from exp.runtime.gateway.contracts import (
     GatewayEvent,
     GatewayEventKind,
@@ -22,6 +27,7 @@ from exp.runtime.gateway.ledger_valuation import (
     estimated_cost_nano_usd,
     frozen_usage_cost,
     optional_int,
+    provider_web_search_cost_nano_usd,
     terminal_values,
     unit_cost_nano_usd,
     unit_rate_nano_usd,
@@ -602,3 +608,37 @@ def test_frozen_rates_price_image_input_at_the_frozen_image_input_rate() -> None
         frozen_usage_cost(row, text, prefix="preferred_")
         == (1_554 * 5_000_000_000 + 196 * 30_000_000_000 + 500_000) // 1_000_000
     )
+
+
+def test_provider_web_search_fee_prices_each_call_at_the_card_rate() -> None:
+    """Searches price at the per-call fee; none, or an unpriced card, add nothing."""
+    card = GatewayTokenPrices(
+        input_nano_usd_per_million_tokens=1_250_000_000,
+        output_nano_usd_per_million_tokens=10_000_000_000,
+        web_search_call_nano_usd=10_000_000,
+    )
+    searched = GatewayUsage(input_tokens=9000, output_tokens=40, provider_web_search_calls=3)
+    assert provider_web_search_cost_nano_usd(card, searched) == 30_000_000
+    plain = GatewayUsage(input_tokens=9000, output_tokens=40)
+    assert provider_web_search_cost_nano_usd(card, plain) == 0
+    unpriced = card.model_copy(update={"web_search_call_nano_usd": None})
+    assert provider_web_search_cost_nano_usd(unpriced, searched) == 0
+
+
+def test_web_search_fee_survives_tier_selection_and_stays_out_of_default_identity() -> None:
+    """A processing tier reprices tokens only; an unset fee is absent from the dump."""
+    tier = GatewayServiceTierPrices(
+        input_nano_usd_per_million_tokens=2_500_000_000,
+        output_nano_usd_per_million_tokens=20_000_000_000,
+    )
+    card = GatewayTokenPrices(
+        input_nano_usd_per_million_tokens=1_250_000_000,
+        output_nano_usd_per_million_tokens=10_000_000_000,
+        priority=tier,
+        web_search_call_nano_usd=10_000_000,
+    )
+    assert card.for_service_tier("priority").web_search_call_nano_usd == 10_000_000
+    bare = card.model_copy(update={"web_search_call_nano_usd": None, "priority": None})
+    assert "web_search_call_nano_usd" not in bare.model_dump(exclude_defaults=True)
+    with pytest.raises(ValueError, match="web_search_call_nano_usd"):
+        GatewayTokenPrices(web_search_call_nano_usd=-1)

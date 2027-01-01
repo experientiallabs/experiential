@@ -130,6 +130,10 @@ fn settle_argument(
             if let Some(cost) = usage.provider_reported_cost_nano_usd {
                 wire["provider_reported_cost_nano_usd"] = json!(cost);
             }
+            // Provider-run web searches (billed per call), only when any ran.
+            if let Some(calls) = usage.provider_web_search_calls {
+                wire["provider_web_search_calls"] = json!(calls);
+            }
             wire
         }),
         "tool_names": tool_names,

@@ -73,6 +73,10 @@ impl Usage {
         self.provider_reported_cost_nano_usd = self
             .provider_reported_cost_nano_usd
             .max(newer.provider_reported_cost_nano_usd);
+        // A later report counts every search the attempt ran so far.
+        self.provider_web_search_calls = self
+            .provider_web_search_calls
+            .max(newer.provider_web_search_calls);
         self.cache_writes_read_back |= newer.cache_writes_read_back;
     }
 
@@ -406,6 +410,7 @@ impl OpenAiUsageAccumulator {
                 .provider_reported_cost
                 .then(|| provider_cost::openrouter_cost_nano_usd(object))
                 .flatten(),
+            provider_web_search_calls: None,
         });
         // Initial split fragments support a provisional mode until counters
         // change. A coherent raw output/reasoning/total sample may correct it;
@@ -569,6 +574,7 @@ pub fn gemini_usage(value: &Value) -> Result<Usage, String> {
         image_output_tokens,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     })
 }
 
@@ -614,6 +620,7 @@ pub fn bedrock_usage(value: Option<&Value>) -> Result<Usage, String> {
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     })
 }
 

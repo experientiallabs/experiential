@@ -59,6 +59,7 @@ fn start_frame_carries_the_upstream_start_usage_when_known() {
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     }));
     let frames = encoder.start().expect("starts");
     let start: Value = serde_json::from_str(
@@ -198,6 +199,7 @@ fn upstream_start_usage_outranks_the_pre_dispatch_estimate() {
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     }));
     let frames = encoder.start().expect("starts");
     let start: Value = serde_json::from_str(

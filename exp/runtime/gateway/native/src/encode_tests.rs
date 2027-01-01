@@ -49,6 +49,7 @@ fn chat_cache_ttl_survives_two_gateway_hops_without_inventing_zero() {
             image_output_tokens: None,
             image_input_tokens: None,
             provider_reported_cost_nano_usd: None,
+            provider_web_search_calls: None,
         };
         for streaming in [false, true] {
             let mut current = usage.clone();
