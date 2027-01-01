@@ -24,6 +24,7 @@ from exp.runtime.gateway.web_search.plan import (
     DROPPED_NO_QUERY,
     DROPPED_NOT_ALLOWED,
     DROPPED_TOOL_CALL_BUDGET,
+    DROPPED_TOOL_CHOICE_NONE,
     DROPPED_TOOL_LOOP,
     DROPPED_UNAVAILABLE,
     TOOL_CHOICE_CLEARED,
@@ -464,3 +465,35 @@ def test_a_zero_tool_call_budget_forbids_the_gateway_search() -> None:
     assert backend.queries == []
     assert DROPPED_TOOL_CALL_BUDGET in plan.request.ignored_parameters
     assert plan.request.gateway_tool_calls == 0
+
+
+def test_a_none_tool_choice_forbids_a_declared_search_tool() -> None:
+    """A search tool the caller forbade this turn is never run by the gateway."""
+    for declared_as in ("responses_tool", "messages_server_tool"):
+        request = _request(search=GatewayWebSearch(declared_as=declared_as)).model_copy(
+            update={"tool_choice": "none"}
+        )
+        backend = StaticWebSearchBackend(_HITS)
+        plan = plan_web_search(
+            request, ["openai_compatible"], backend, deadline_monotonic=_deadline()
+        )
+        assert plan.admission is None
+        assert DROPPED_TOOL_CHOICE_NONE in plan.request.ignored_parameters
+        assert plan.request.messages == request.messages
+        assert plan.request.tool_choice == "none"
+
+
+def test_per_request_spellings_still_search_under_a_none_tool_choice() -> None:
+    """The plugin, suffix and Chat options are not tools, so ``none`` leaves them alone."""
+    for declared_as in ("plugin", "model_suffix", "web_search_options"):
+        request = _request(search=GatewayWebSearch(declared_as=declared_as)).model_copy(
+            update={"tool_choice": "none"}
+        )
+        plan = plan_web_search(
+            request,
+            ["openai_compatible"],
+            StaticWebSearchBackend(_HITS),
+            deadline_monotonic=_deadline(),
+        )
+        assert plan.admission is not None
+        assert plan.admission["requests"] == 1

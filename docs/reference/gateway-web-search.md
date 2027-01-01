@@ -83,7 +83,9 @@ result, or user text split off the same Anthropic tool-result turn), disclosing
 `web_search->dropped(tool_loop)`. The plugin, the `:online` suffix and Chat `web_search_options`
 promise one search per request and keep it on every turn. A `tool_choice` that named the replaced search tool (or demanded
 "any tool" when the search was the only one) is cleared with
-`tool_choice->cleared(no_serviceable_tool)`. In every case the turn still serves and no search is billed.
+`tool_choice->cleared(no_serviceable_tool)`. A `tool_choice` of `none` forbids a declared search
+tool, so the gateway does not search and discloses `web_search->dropped(tool_choice_none)`; the
+per-request spellings are not tools and still search. In every case the turn still serves and no search is billed.
 
 ## Settlement
 
