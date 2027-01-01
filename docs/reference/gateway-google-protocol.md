@@ -108,10 +108,13 @@ a replay repair, like a refused OpenAI `encrypted_content` (`gateway-architectur
 re-dials the same rung once with every replayed signature replaced by Google's documented
 bypass value `skip_thought_signature_validator` (each part keeps its position and call
 pairing), discloses the served repair with `x-gateway-replay-repair: encrypted_reasoning_stripped`
-and the same counters, and remembers the refused signatures per caller AND per refusing rung,
-so a later turn on that rung replaces them before its first dial while the backend that minted
-them still receives them verbatim. A refusal the bypass cannot clear is the caller's
-`invalid_request` naming the thought signature.
+and the same counters, and remembers the refused history (its signatures, in order) per caller
+AND per refusing rung, so a later turn that continues it on that rung is repaired before its
+first dial while the backend that minted the signatures still receives them verbatim. The memory
+only saves the refused dial: a conversation that crossed backends is repaired the same way by
+every worker, signatures the refusing rung minted later included, so its bytes, and the
+provider's prompt cache, do not depend on which worker serves the turn. A refusal the bypass
+cannot clear is the caller's `invalid_request` naming the thought signature.
 
 The repair keeps a turn alive, but the bypass drops the model's signed reasoning state, and a long
 agent conversation repaired that way ends on a malformed function call noticeably more often than

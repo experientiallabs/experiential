@@ -17,12 +17,25 @@
 //! rung once with every replayed signature replaced by Google's documented
 //! bypass value ([`THOUGHT_SIGNATURE_BYPASS`], what the payload builder
 //! already sends for a call whose signature was not retained), and the worker
-//! remembers the refused signatures for that caller AND that rung, so a later
-//! turn dialing the same rung replaces them before its first dial while a
-//! turn dialing the backend that minted them still sends them verbatim.
-//! Nothing changes for a signature its own backend receives.
+//! remembers the refused history for that caller AND that rung, so a later
+//! turn dialing the same rung repairs it before its first dial while a turn
+//! dialing the backend that minted it still sends it verbatim.
+//!
+//! What a rung is sent is a function of the conversation alone, never of what
+//! one worker happened to see. The refusal names no signature, so a worker
+//! meeting a crossed conversation for the first time can only replace every
+//! one, the rung's own later signatures included. A worker that remembered
+//! single signatures kept those later ones, so two workers sent the provider
+//! two versions of one history and its prompt cache missed at the first
+//! difference. The memory therefore holds the refused history itself, as one
+//! digest of its ordered signatures: a history that continues it is refused
+//! for the same reason, and is repaired the same way by every worker. The
+//! memory saves the refused dial; it never chooses the bytes. A history that
+//! does not continue a refused one is sent verbatim, whatever signatures it
+//! shares with it.
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::dialects::Dialect;
 use crate::error_envelope::parse_error_document;
@@ -160,17 +173,67 @@ impl ReplayedState {
         }
     }
 
-    /// The memory key of one refused payload. A thought signature is also
-    /// keyed by the rung that refused it: the backend that minted it still
-    /// verifies it, so a later turn dialing that rung must send it verbatim.
-    pub(crate) fn memory_key(self, scope: &str, wire: &DeploymentWire, content: &str) -> [u8; 32] {
+    /// The memory keys one refusal leaves: each `refused` encrypted payload on
+    /// its own, or the whole ordered signature history of `payload`.
+    pub(crate) fn refusal_keys(
+        self,
+        scope: &str,
+        wire: &DeploymentWire,
+        payload: &Value,
+        refused: &[&str],
+    ) -> Vec<[u8; 32]> {
         match self {
-            Self::EncryptedContent => payload_digest(scope, content),
-            Self::ThoughtSignatures => {
-                payload_digest(&format!("{scope}\0{}", wire.deployment_id), content)
-            }
+            Self::EncryptedContent => refused
+                .iter()
+                .map(|content| payload_digest(scope, content))
+                .collect(),
+            Self::ThoughtSignatures => signature_history_keys(scope, wire, payload)
+                .last()
+                .into_iter()
+                .collect(),
         }
     }
+
+    /// The payload repaired from what this worker remembers, before any dial;
+    /// `None` when it remembers nothing about this history.
+    pub(crate) fn strip_remembered(
+        self,
+        scope: &str,
+        wire: &DeploymentWire,
+        payload: &Value,
+    ) -> Option<Value> {
+        match self {
+            Self::EncryptedContent => self.strip_where(payload, |content| {
+                MEMORY.recall(&payload_digest(scope, content))
+            }),
+            Self::ThoughtSignatures => remembers_refused_signature(wire, Some(scope))
+                .then(|| self.strip_where(payload, |_| true))
+                .flatten(),
+        }
+    }
+}
+
+/// One digest per leading run of the payload's replayed signatures, shortest
+/// first, for one caller on one rung: the last names the whole history, and
+/// the earlier ones every history it continues. Keyed by the rung because the
+/// backend that minted a signature still verifies it.
+fn signature_history_keys<'a>(
+    scope: &str,
+    wire: &DeploymentWire,
+    payload: &'a Value,
+) -> impl Iterator<Item = [u8; 32]> + 'a {
+    let mut history = Sha256::new();
+    for part in [scope, wire.deployment_id.as_str()] {
+        history.update((part.len() as u64).to_be_bytes());
+        history.update(part.as_bytes());
+    }
+    thought_signatures(payload)
+        .into_iter()
+        .map(move |signature| {
+            history.update((signature.len() as u64).to_be_bytes());
+            history.update(signature.as_bytes());
+            history.clone().finalize().into()
+        })
 }
 
 /// The caller's answer when a refused thought signature survives the repair.
@@ -184,18 +247,14 @@ pub(crate) fn unrepaired_thought_signature(failure: &Failure) -> Failure {
     .with_tenant_origin(failure.tenant_origin)
 }
 
-/// Whether this rung already refused one of this caller's replayed thought
-/// signatures. The attempt then dials plain: a Google cache overlay would
-/// carry the signature in its cached prefix, beyond the repair's reach.
+/// Whether this rung already refused this caller's signature history, or one
+/// it continues. The attempt then dials plain: a Google cache overlay would
+/// carry the signatures in its cached prefix, beyond the repair's reach.
 pub(crate) fn remembers_refused_signature(wire: &DeploymentWire, scope: Option<&str>) -> bool {
     let (Some(scope), ReplayedState::ThoughtSignatures) = (scope, ReplayedState::of(wire)) else {
         return false;
     };
-    thought_signatures(&wire.upstream_payload)
-        .into_iter()
-        .any(|signature| {
-            MEMORY.recall(&ReplayedState::ThoughtSignatures.memory_key(scope, wire, signature))
-        })
+    signature_history_keys(scope, wire, &wire.upstream_payload).any(|key| MEMORY.recall(&key))
 }
 
 #[cfg(test)]

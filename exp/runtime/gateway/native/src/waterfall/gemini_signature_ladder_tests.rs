@@ -259,3 +259,113 @@ fn a_relayed_signature_is_remembered_under_the_rung_that_minted_it() {
         );
     });
 }
+
+/// A Google backend that verifies signatures as the live ones do: it refuses
+/// any history replaying a signature named here, which another backend minted,
+/// and serves every other one. Records the body each dial carried.
+async fn spawn_verifying_rung(
+    foreign: &'static [&'static str],
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let recorder = bodies.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let (_, body) = read_request(&mut socket).await;
+            let refused = foreign.iter().any(|signature| body.contains(signature));
+            recorder.lock().expect("lock").push(body);
+            let answer = if refused { rejected() } else { answered() };
+            socket.write_all(answer.as_bytes()).await.expect("write");
+            let _ = socket.shutdown().await;
+        }
+    });
+    let url = format!("http://{address}/v1beta/models/neon:streamGenerateContent?alt=sse");
+    (url, bodies)
+}
+
+/// A Google rung replaying one signed call and its result per signature.
+fn history_wire(deployment_id: &str, url: &str, signatures: &[&str]) -> DeploymentWire {
+    let mut rung = google_wire("google", deployment_id, url, THOUGHT_SIGNATURE_BYPASS);
+    let mut contents = vec![json!({"role": "user", "parts": [{"text": "look it up"}]})];
+    for signature in signatures {
+        contents.push(json!({"role": "model", "parts": [
+            {"functionCall": {"name": "lookup", "args": {}}, "thoughtSignature": signature},
+        ]}));
+        contents.push(json!({"role": "user", "parts": [
+            {"functionResponse": {"name": "lookup", "response": {"ok": true}}},
+        ]}));
+    }
+    *std::sync::Arc::make_mut(&mut rung.upstream_payload) = json!({"contents": contents});
+    rung
+}
+
+/// The body of the last dial, which is the one that served.
+fn served_body(bodies: &Arc<Mutex<Vec<String>>>) -> String {
+    bodies.lock().unwrap().last().expect("a dial").clone()
+}
+
+#[test]
+fn every_worker_serves_one_crossed_conversation_with_identical_bytes() {
+    // Two turns the Gemini API minted, then two Vertex minted after a failover.
+    const GEMINI: &[&str] = &["gemini-minted-one==", "gemini-minted-two=="];
+    let crossing = [GEMINI[0], GEMINI[1]];
+    let after = [GEMINI[0], GEMINI[1], "vertex-one=="];
+    let later = [GEMINI[0], GEMINI[1], "vertex-one==", "vertex-two=="];
+    block_on(async {
+        let harness = Harness::new();
+        // The refusal memory is one table per process and every key carries the
+        // caller, so a caller nobody else uses is exactly a worker of its own.
+        // The first worker serves the whole conversation; each of the others
+        // meets it first on a later turn.
+        let mut turns = Vec::new();
+        for (worker, history) in [
+            ("org:crossed-worker-a", &crossing[..]),
+            ("org:crossed-worker-a", &after[..]),
+            ("org:crossed-worker-b", &after[..]),
+            ("org:crossed-worker-a", &later[..]),
+            ("org:crossed-worker-b", &later[..]),
+            ("org:crossed-worker-c", &later[..]),
+        ] {
+            let (url, bodies) = spawn_verifying_rung(GEMINI).await;
+            let rung = history_wire("vertex-crossed", &url, history);
+            let (stripped, dials) = serve(&harness, worker, rung).await;
+            assert!(stripped);
+            turns.push((dials, served_body(&bodies)));
+        }
+        assert_eq!(turns[1].1, turns[2].1, "workers a and b, same turn");
+        assert_eq!(turns[3].1, turns[4].1, "workers a and b, next turn");
+        assert_eq!(turns[3].1, turns[5].1, "worker c joins late");
+        // A worker pays the refused dial once, then goes straight to the repair.
+        let dials: Vec<&Value> = turns.iter().map(|(dials, _)| dials).collect();
+        assert_eq!(dials, [2, 1, 2, 1, 1, 2]);
+    });
+}
+
+#[test]
+fn a_history_that_never_crossed_keeps_its_signatures_beside_one_that_did() {
+    const VERTEX: &[&str] = &["vertex-fork-one=="];
+    block_on(async {
+        let harness = Harness::new();
+        let caller = "org:forked-conversation";
+        // One fork replays a signature the Gemini API refuses.
+        let (url, bodies) = spawn_verifying_rung(VERTEX).await;
+        let crossed = history_wire("gemini-fork", &url, &["gemini-fork-one==", VERTEX[0]]);
+        assert_eq!(
+            serve(&harness, caller, crossed).await,
+            (true, json!(2)),
+            "refused, then repaired"
+        );
+        // The other holds only the Gemini API's own: verbatim, first dial.
+        let native = ["gemini-fork-one==", "gemini-fork-two=="];
+        let rung = history_wire("gemini-fork", &url, &native);
+        assert_eq!(serve(&harness, caller, rung).await, (false, json!(1)));
+        let sent: Value = serde_json::from_str(&served_body(&bodies)).expect("json body");
+        assert_eq!(
+            crate::thought_signature_repair::thought_signatures(&sent),
+            native
+        );
+    });
+}

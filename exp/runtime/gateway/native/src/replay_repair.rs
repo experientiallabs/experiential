@@ -489,9 +489,7 @@ impl<'a> AttemptRepair<'a> {
         if repair.repaired.is_some() {
             repair.stripped = true;
         } else if let (None, Some(scope)) = (&wire.upstream_body, scope) {
-            let remembered =
-                |content: &str| MEMORY.recall(&state.memory_key(scope, plain, content));
-            if let Some(stripped) = state.strip_where(&plain.upstream_payload, remembered) {
+            if let Some(stripped) = state.strip_remembered(scope, plain, &plain.upstream_payload) {
                 repair.proactive_strips =
                     state.payloads(&plain.upstream_payload).len() - state.payloads(&stripped).len();
                 *repair.repaired = Some(stripped);
@@ -561,10 +559,7 @@ impl<'a> AttemptRepair<'a> {
             };
             let refused = if quoted.is_empty() { &present } else { &quoted };
             let digests: Vec<[u8; 32]> = match self.scope {
-                Some(scope) => refused
-                    .iter()
-                    .map(|content| self.state.memory_key(scope, self.plain, content))
-                    .collect(),
+                Some(scope) => self.state.refusal_keys(scope, self.plain, source, refused),
                 None => Vec::new(),
             };
             (present.len(), digests)
