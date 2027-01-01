@@ -19,7 +19,7 @@ from exp.common.models.gateway_catalog import (
     ExactModelPool,
     NormalizedGatewayCatalog,
 )
-from exp.common.routing.policy import RoutingDecision
+from exp.common.routing.policy import RoutingDecision, SwitchOutcome
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     DirectTarget,
@@ -155,6 +155,7 @@ class GatewayRoute(ContractModel):
     fallback_deployments: tuple[ExactModelDeployment, ...] = ()
     route_reason: str
     fallback_reason: str | None = None
+    switch_outcome: SwitchOutcome | None = None
     resolved_route_id: RequestedRouteId | None = None
     reasoning_pinned_deployment_id: str | None = None
     cache_placed_deployment_id: str | None = None
@@ -392,7 +393,7 @@ class CatalogRouteResolver:
             pool=pool,
             route_reason=selection.route_reason,
             fallback_reason=selection.fallback_reason,
-        )
+        ).model_copy(update={"switch_outcome": selection.switch_outcome})
 
     def requires_model_chain_authority(self, authorization: AuthorizationSnapshot) -> bool:
         """Classify the exact selected root, not unrelated models in the shared catalog."""
@@ -964,6 +965,7 @@ class RouterProjectTargetResolver:
             selected_alias=decision.selected_alias,
             activation_ref=target.activation_ref,
             fallback_reason=decision.fallback_reason,
+            switch_outcome=decision.switch_outcome,
             route_reason=route_reason,
         )
 

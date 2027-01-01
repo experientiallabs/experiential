@@ -11,7 +11,7 @@ from exp.common.core.artifacts import Sha256
 from exp.common.models import ModelRequest, OperationEconomics
 from exp.common.routing import RoutingDecision
 from exp.runtime.router.economics import RoutedSpendDisposition, zero_operation_economics
-from exp.runtime.router.runtime_support import sticky_decision
+from exp.runtime.router.runtime_support import request_token_upper_bound, sticky_decision
 
 if TYPE_CHECKING:
     from exp.runtime.router.runtime import RouterRuntime
@@ -70,7 +70,7 @@ def retained_selection(
                     disposition=runtime._request_embedding_dispositions[request_key],  # noqa: SLF001
                 )
             episode_decision = runtime._episode_decisions.get(identity_sha256)  # noqa: SLF001
-            if episode_decision is not None:
+            if episode_decision is not None and not runtime.policy.guard.cache_switch.enabled:
                 decision = sticky_decision(episode_decision, request_sha256)
                 economics = zero_operation_economics()
                 disposition = RoutedSpendDisposition.DEFINITELY_NOT_INCURRED
@@ -114,10 +114,11 @@ def retained_selection(
                     disposition=runtime._request_embedding_dispositions[request_key],  # noqa: SLF001
                 )
             episode_decision = runtime._episode_decisions.get(identity_sha256)  # noqa: SLF001
-            decision = (
-                sticky_decision(episode_decision, request_sha256)
-                if episode_decision is not None
-                else proposed
+            decision = runtime._episode_selection(  # noqa: SLF001
+                episode_decision,
+                proposed,
+                request_sha256=request_sha256,
+                prompt_token_upper_bound=request_token_upper_bound(request),
             )
             published = runtime._publish_decision(  # noqa: SLF001
                 request=request,

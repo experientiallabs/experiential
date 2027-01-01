@@ -46,6 +46,9 @@ from exp.runtime.router.economics import (
 )
 from exp.runtime.router.runtime_selection import PreparedSelection, retained_selection
 from exp.runtime.router.runtime_support import (
+    cache_aware_episode_decision as _cache_aware_episode_decision,
+)
+from exp.runtime.router.runtime_support import (
     candidate_completion_economics as _candidate_completion_economics,
 )
 from exp.runtime.router.runtime_support import (
@@ -62,6 +65,9 @@ from exp.runtime.router.runtime_support import (
     embedding_economics as _embedding_economics,
 )
 from exp.runtime.router.runtime_support import fallback_decision as _fallback_decision
+from exp.runtime.router.runtime_support import (
+    request_token_upper_bound as _request_token_upper_bound,
+)
 from exp.runtime.router.runtime_support import (
     runtime_provider_operation as _runtime_provider_operation,
 )
@@ -378,7 +384,8 @@ class RouterRuntime:
             episode_id: Stable caller-owned episode identity.
 
         Returns:
-            One cached or sticky decision, or ``None`` when selection needs an embedding.
+            One cached or sticky decision, or ``None`` when selection needs an embedding,
+            including every later episode turn while the cache-switch gate is enabled.
         """
         if not episode_id.strip() or len(episode_id) > 512:
             raise ValueError("episode_id must be 1 to 512 non-blank characters")
@@ -393,7 +400,9 @@ class RouterRuntime:
                 self._request_decisions.move_to_end(request_key)
                 return existing
             episode_decision = self._episode_decisions.get(identity_sha256)
-            if episode_decision is None:
+            if episode_decision is None or self.policy.guard.cache_switch.enabled:
+                # An enabled cache-switch gate weighs a fresh proposal on every
+                # later turn, so only a disabled gate may reuse stickiness here.
                 return None
             decision = _sticky_decision(episode_decision, request_sha256)
             return self._publish_decision(
@@ -451,10 +460,11 @@ class RouterRuntime:
                 self._request_embedding_dispositions[request_key] = prepared.disposition
                 return existing
             episode_decision = self._episode_decisions.get(identity_sha256)
-            selected = (
-                _sticky_decision(episode_decision, request_sha256)
-                if episode_decision is not None
-                else decision
+            selected = self._episode_selection(
+                episode_decision,
+                decision,
+                request_sha256=request_sha256,
+                prompt_token_upper_bound=_request_token_upper_bound(request),
             )
             return self._publish_decision(
                 request=request,
@@ -853,6 +863,27 @@ class RouterRuntime:
             RoutedSpendDisposition.LOCALLY_PRICED,
         )
 
+    def _episode_selection(
+        self,
+        episode_decision: RoutingDecision | None,
+        proposed: RoutingDecision,
+        *,
+        request_sha256: Sha256,
+        prompt_token_upper_bound: int,
+    ) -> RoutingDecision:
+        """Keep a fresh episode's proposal, or weigh it against the retained episode alias."""
+        if episode_decision is None:
+            return proposed
+        return _cache_aware_episode_decision(
+            policy=self.policy,
+            bank=self.bank,
+            episode_decision=episode_decision,
+            proposed=proposed,
+            request_sha256=request_sha256,
+            prompt_token_upper_bound=prompt_token_upper_bound,
+            candidate_prices=self._candidate_prices,
+        )
+
     def _publish_decision(
         self,
         *,
@@ -875,6 +906,13 @@ class RouterRuntime:
             bank=self.bank,
             resolve=self._resolve,
         )
+        if (
+            episode_decision is not None
+            and decision.selected_alias != episode_decision.selected_alias
+            and decision.switch_outcome != "switched"
+        ):
+            marked = decision.model_copy(update={"switch_outcome": "switched"})
+            decision = marked.model_copy(update={"decision_id": _decision_content_id(marked)})
         self._record(decision)
         if episode_decision is None or decision.selected_alias != episode_decision.selected_alias:
             if episode_decision is not None:

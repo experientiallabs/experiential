@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from typing import assert_never
 
 from pydantic import JsonValue
@@ -28,6 +29,7 @@ from exp.common.models.content import (
     VideoContentPart,
 )
 from exp.common.models.gateway_catalog import ExactModelDeployment
+from exp.common.models.model import ModelMessage
 from exp.runtime.gateway.audio_contracts import (
     AUDIO_INPUT_TOKEN_SLACK,
     TRANSCRIPTION_AUDIO_TOKENS_PER_SECOND,
@@ -315,6 +317,18 @@ def _count_completion_prompt(request: GatewayRequest, counter: _PromptCounter) -
     replay_envelope = shared_provider_replay_authority(request)
     if replay_envelope is not None:
         counter.json(replay_envelope)
+
+
+def media_input_tokens(messages: Iterable[ModelMessage]) -> int:
+    """Planning tokens for the media parts of ``messages``, without headroom.
+
+    Text parts add nothing: they already flatten into the message content.
+    """
+    counter = _PromptCounter()
+    for message in messages:
+        for part in message.content_parts:
+            _count_content_part(part, counter)
+    return counter.counted()
 
 
 def _count_content_part(
