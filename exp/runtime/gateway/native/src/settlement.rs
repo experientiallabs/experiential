@@ -115,24 +115,19 @@ fn settle_argument(
                 "cache_creation_1h_input_tokens": usage.cache_creation_1h_input_tokens,
                 "reasoning_tokens": usage.reasoning_tokens,
             });
-            // The generated-image subset joins only when the provider reported one.
-            if let Some(image) = usage.image_output_tokens {
-                wire["image_output_tokens"] = json!(image);
-            }
-            // So does the source-image subset of the input (an image edit).
-            if let Some(image) = usage.image_input_tokens {
-                wire["image_input_tokens"] = json!(image);
-            }
-            if let Some(half_day) = usage.cache_creation_12h_input_tokens {
-                wire["cache_creation_12h_input_tokens"] = json!(half_day);
-            }
-            // The provider's own charge (OpenRouter `usage.cost`), only when reported.
-            if let Some(cost) = usage.provider_reported_cost_nano_usd {
-                wire["provider_reported_cost_nano_usd"] = json!(cost);
-            }
-            // Provider-run web searches (billed per call), only when any ran.
-            if let Some(calls) = usage.provider_web_search_calls {
-                wire["provider_web_search_calls"] = json!(calls);
+            // Optional legs join only when reported: the generated-image and
+            // source-image subsets, OpenAI 12-hour writes, the provider's own
+            // charge (OpenRouter `usage.cost`) and provider-run web searches.
+            for (key, value) in [
+                ("image_output_tokens", usage.image_output_tokens),
+                ("image_input_tokens", usage.image_input_tokens),
+                ("cache_creation_12h_input_tokens", usage.cache_creation_12h_input_tokens),
+                ("provider_reported_cost_nano_usd", usage.provider_reported_cost_nano_usd),
+                ("provider_web_search_calls", usage.provider_web_search_calls),
+            ] {
+                if let Some(value) = value {
+                    wire[key] = json!(value);
+                }
             }
             wire
         }),
