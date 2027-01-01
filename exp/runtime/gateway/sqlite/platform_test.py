@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -99,6 +99,10 @@ class _PoolRevisions:
         )
 
 
+# Always in the future: a fixed date went stale at 2027-01-01 and failed the expiry check.
+_KEY_EXPIRY = datetime.now(UTC).replace(microsecond=0) + timedelta(days=3650)
+
+
 def _platform(tmp_path: Path) -> SQLiteGatewayPlatform:
     """Create a SQLite platform with two isolated organizations."""
     path = tmp_path / "gateway.db"
@@ -153,7 +157,7 @@ def test_management_replay_is_atomic_tenant_scoped_and_secret_free(tmp_path: Pat
             organization_id="org-one",
             identity_id="builders",
             key_id="builders-key",
-            expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+            expires_at=_KEY_EXPIRY,
         )
     )
 
@@ -192,7 +196,7 @@ def test_management_replay_is_atomic_tenant_scoped_and_secret_free(tmp_path: Pat
                 organization_id="org-one",
                 identity_id="builders",
                 key_id="builders-key",
-                expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+                expires_at=_KEY_EXPIRY,
             )
         )
 
