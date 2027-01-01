@@ -498,3 +498,102 @@ def test_an_xai_edit_refuses_a_mask_by_name(tmp_path: Path) -> None:
     )
     error = _edit_error(control, raw_key, {"prompt": "x"}, {"image": _PNG, "mask": _PNG})
     assert error["param"] == "mask"
+
+
+# MiniMax-H3-Image, illustrative card: a per-image rate for generations and
+# edits, and an explicit zero for the source images an edit reads (MiniMax
+# bills output images; a lane authors its real rates when it is added).
+_MINIMAX_H3_UNITS = GatewayUnitPrices(
+    kind=BilledUnitKind.IMAGE,
+    rates={"": 30_000_000, "edit": 30_000_000},
+    input_rates={"": 0},
+)
+
+
+def _minimax_plane(root: Path) -> tuple[NativeControlPlane, str]:
+    """Seed one MiniMax-H3-Image rung on MiniMax's own API and load the plane."""
+    return _edit_plane(
+        root,
+        provider="openai-compatible",
+        provider_model="MiniMax-H3-Image",
+        base_url="https://api.minimax.io/v1",
+        prices=GatewayTokenPrices(units=_MINIMAX_H3_UNITS),
+    )
+
+
+def test_a_minimax_generation_keeps_the_callers_url_output_and_bills_per_image(
+    tmp_path: Path,
+) -> None:
+    """MiniMax takes the OpenAI generations body as is: url output is not forced to base64."""
+    control, raw_key = _minimax_plane(tmp_path)
+    admission = _admit(
+        control,
+        raw_key,
+        {"model": "coding", "prompt": "a lighthouse", "n": 2, "response_format": "url"},
+    )
+    route = admission["route"]
+    assert isinstance(route, list) and len(route) == 1
+    payload = route[0]["upstream_payload"]
+    assert payload == {
+        "model": "MiniMax-H3-Image",
+        "prompt": "a lighthouse",
+        "n": 2,
+        "response_format": "url",
+    }
+    assert admission["unit_billing"] == [{"variant": ""}]
+
+
+def test_a_minimax_edit_converts_the_upload_to_json_image_urls(tmp_path: Path) -> None:
+    """MiniMax gets every source as an ``images[].image_url`` data URI at its edits endpoint."""
+    control, raw_key = _minimax_plane(tmp_path)
+    admission = _admit_edit(
+        control,
+        raw_key,
+        {"prompt": "combine", "size": "1536x1024"},
+        {"image[]": [_PNG, _PNG]},
+    )
+    route = admission["route"]
+    assert isinstance(route, list) and len(route) == 1
+    assert route[0]["url"] == "https://api.minimax.io/v1/images/edits"
+    payload = route[0]["upstream_payload"]
+    assert payload["model"] == "MiniMax-H3-Image"
+    assert payload["size"] == "1536x1024"
+    assert payload["images"] == [{"image_url": f"data:image/png;base64,{_PNG}"}] * 2
+    assert "response_format" not in payload
+    assert admission["wire_shapes"] == [{"shape": "openai"}]
+    assert admission["unit_billing"] == [{"variant": "edit", "input_images": 2}]
+
+
+def test_a_minimax_edit_refuses_a_mask_and_openai_controls_by_name(tmp_path: Path) -> None:
+    """MiniMax has no masked edits or GPT image controls; the rung is excluded naming them."""
+    control, raw_key = _minimax_plane(tmp_path)
+    error = _edit_error(control, raw_key, {"prompt": "x"}, {"image": _PNG, "mask": _PNG})
+    assert error["param"] == "mask"
+    error = _edit_error(control, raw_key, {"prompt": "x", "quality": "high"}, {"image": _PNG})
+    assert error["param"] == "quality"
+
+
+def test_a_minimax_rung_refuses_sizes_below_its_minimum_area(tmp_path: Path) -> None:
+    """256x256 and 512x512 are below MiniMax's minimum; the rung is excluded naming size."""
+    control, raw_key = _minimax_plane(tmp_path)
+    with pytest.raises(NativeBridgeError) as raised:
+        _admit(control, raw_key, {"model": "coding", "prompt": "x", "size": "512x512"})
+    assert _public_error(raised.value)["param"] == "size"
+    error = _edit_error(control, raw_key, {"prompt": "x", "size": "256x256"}, {"image": _PNG})
+    assert error["param"] == "size"
+
+
+def test_a_minimax_edit_rung_without_an_edit_rate_is_not_admitted(tmp_path: Path) -> None:
+    """MiniMax reports no token usage: only a per-image card with an edit rate admits an edit."""
+    control, raw_key = _edit_plane(
+        tmp_path,
+        provider="openai-compatible",
+        provider_model="MiniMax-H3-Image",
+        base_url="https://api.minimax.io/v1",
+        prices=GatewayTokenPrices(
+            units=GatewayUnitPrices(kind=BilledUnitKind.IMAGE, rates={"": 30_000_000})
+        ),
+    )
+    error = _edit_error(control, raw_key, {"prompt": "combine"}, {"image": _PNG})
+    assert error["code"] == "unsupported_capability"
+    assert error["param"] == "model"
