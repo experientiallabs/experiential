@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
 from exp.common.core.artifacts import JsonObject
@@ -156,6 +156,8 @@ class BatchEngine:
         Raises:
             BatchSubmitError: On an unknown surface, missing file, invalid
                 lines, mixed providers, or a rejected reservation.
+            Exception: The host store's own failure, when the job was not
+                stored or the store cannot be read back.
         """
         if endpoint not in BATCH_SURFACES:
             raise BatchSubmitError(
@@ -192,20 +194,18 @@ class BatchEngine:
         try:
             self._store.create_job(job=job)
         except Exception as exc:
-            _LOGGER.exception("batch %s could not be stored: %r", job.batch_id, exc)
-            stored = self._stored_after_failure(job)
-            if stored is True:
-                # The store raised after its write landed, so the poller can still
-                # find and dispatch this job: its holds must stay.
-                return job
-            if stored is False:
-                # The job never persisted, so no poll, expiry, or cancel path can
-                # find it: every hold taken above must be released here or it is
-                # stranded.
-                self._release(job, reason="submit_failed")
-            raise BatchSubmitError(
-                "the batch job could not be stored", code="internal_error"
-            ) from exc
+            # Log only the type: a store's message can quote caller content.
+            _LOGGER.error("batch %s: create_job raised %s", job.batch_id, type(exc).__name__)
+            # The write can land before the store raises, and the poller runs such a
+            # job, so only a job that reads back absent gives up its holds. A failed
+            # read proves nothing: it propagates and the holds stay.
+            stored = self._store.load_job(
+                batch_id=job.batch_id, organization_id=job.organization_id
+            )
+            if stored is None:
+                self._release_lines(job, job.lines, reason="submit_failed")
+                raise
+            return stored
         return job
 
     def _validate_lines(
@@ -388,48 +388,6 @@ class BatchEngine:
                 )
         return lines, errors, binding
 
-    def _stored_after_failure(self, job: BatchJob) -> bool | None:
-        """Return whether a failed create_job still left the job readable.
-
-        A store can raise after its write landed - a lost acknowledgement, a
-        dropped connection - and a job the poller can see must keep the holds its
-        reservation took. Only a job the store cannot return is treated as never
-        stored.
-
-        Returns:
-            True when the job is readable, False when the store proves it absent,
-            and None when the store cannot be read at all. The holds stay on None:
-            a stranded hold can still be released by hand, while a job that
-            dispatches without its reservation cannot be re-reserved.
-        """
-        try:
-            return (
-                self._store.load_job(batch_id=job.batch_id, organization_id=job.organization_id)
-                is not None
-            )
-        except Exception:  # noqa: BLE001 - an unreadable store keeps the holds
-            _LOGGER.exception(
-                "batch %s could not be read back after a store failure; keeping its holds",
-                job.batch_id,
-            )
-            return None
-
-    def _release(self, job: BatchJob, *, reason: str) -> None:
-        """Release every reserved line, attempting each even when one release fails.
-
-        One failed release must not leave the rest of a stranded job's holds
-        behind, so the loop continues and the failure is logged.
-        """
-        for line in job.lines:
-            try:
-                self._ledger.release_line(job=job, line=line, reason=reason)
-            except Exception:  # noqa: BLE001 - the remaining lines still need releasing
-                _LOGGER.exception(
-                    "batch %s could not release line %s after a store failure",
-                    job.batch_id,
-                    line.custom_id,
-                )
-
     def _reserve(self, job: BatchJob) -> BatchJob:
         """Reserve every line's estimated cost, releasing all on any rejection.
 
@@ -442,8 +400,7 @@ class BatchEngine:
             try:
                 amount = self._ledger.reserve_line(job=job, line=line)
             except Exception as exc:
-                for done in reserved:
-                    self._ledger.release_line(job=job, line=done, reason="submit_rejected")
+                self._release_lines(job, reserved, reason="submit_rejected")
                 raise BatchSubmitError(
                     f"reservation rejected at line {line.custom_id!r}: {exc}",
                     code="insufficient_quota",
@@ -451,6 +408,22 @@ class BatchEngine:
             reserved.append(line.model_copy(update={"reserved_nano_usd": amount}))
             total += amount
         return job.model_copy(update={"lines": tuple(reserved), "reserved_nano_usd": total})
+
+    def _release_lines(self, job: BatchJob, lines: Sequence[BatchLine], *, reason: str) -> None:
+        """Release each line of an unsubmitted job, continuing past failed releases."""
+        failures = 0
+        for line in lines:
+            try:
+                self._ledger.release_line(job=job, line=line, reason=reason)
+            except Exception:  # noqa: BLE001 - the remaining lines still need releasing
+                failures += 1
+        if failures:
+            _LOGGER.error(
+                "batch %s: %d of %d reservations were not released",
+                job.batch_id,
+                failures,
+                len(lines),
+            )
 
     def retrieve(self, *, organization_id: str, batch_id: str) -> BatchJob | None:
         """Return one owned job, or None when absent."""

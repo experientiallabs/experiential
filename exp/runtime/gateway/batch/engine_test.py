@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -393,148 +392,100 @@ def test_submit_rolls_back_reservations_on_rejection() -> None:
 
 
 class FailingStore(MemoryStore):
-    """In-memory store whose job persistence always fails."""
+    """Store whose job creation raises, optionally after the write landed."""
+
+    def __init__(self, *, lands: bool = False, readable: bool = True) -> None:
+        """Choose whether the write lands and whether the job can be read back."""
+        super().__init__()
+        self._lands = lands
+        self._readable = readable
 
     def create_job(self, *, job: BatchJob) -> None:
-        """Fail the way a locked database does."""
-        raise RuntimeError("database is locked")
+        """Raise, keeping the job only when the write lands."""
+        if self._lands:
+            super().create_job(job=job)
+        raise RuntimeError("create failed")
+
+    def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:
+        """Read the job back, or raise when unreadable."""
+        if not self._readable:
+            raise RuntimeError("read failed")
+        return super().load_job(batch_id=batch_id, organization_id=organization_id)
 
 
 class FlakyReleaseLedger(MemoryLedger):
-    """Ledger whose first release raises instead of releasing."""
-
-    def __init__(self) -> None:
-        """Record attempts separately from successful releases."""
-        super().__init__()
-        self.attempts: list[str] = []
+    """Ledger whose release of line ``a`` always raises."""
 
     def release_line(self, *, job: BatchJob, line: BatchLine, reason: str) -> None:
-        """Fail the first release, then release normally."""
-        self.attempts.append(line.custom_id)
-        if len(self.attempts) == 1:
+        """Raise for line ``a`` and release every other line."""
+        if line.custom_id == "a":
             raise RuntimeError("release failed")
         super().release_line(job=job, line=line, reason=reason)
 
 
-class UnreadableStore(MemoryStore):
-    """In-memory store whose persistence and read-back both fail."""
-
-    def create_job(self, *, job: BatchJob) -> None:
-        """Fail the way a locked database does."""
-        raise RuntimeError("database is locked")
-
-    def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:
-        """Fail every read-back."""
-        raise RuntimeError("database is locked")
-
-
-class CommittingFailingStore(MemoryStore):
-    """In-memory store that persists the job and then fails the call."""
-
-    def create_job(self, *, job: BatchJob) -> None:
-        """Commit the job, then fail the way a lost acknowledgement does."""
-        super().create_job(job=job)
-        raise RuntimeError("connection reset after commit")
-
-
-def _engine_over_store(store: MemoryStore, ledger: MemoryLedger) -> BatchEngine:
-    """Compose one engine over a chosen store and ledger."""
-    client = ScriptedClient(
-        [ProviderBatchSnapshot(status=BatchStatus.COMPLETED, results_ready=True)], []
-    )
-    return BatchEngine(
+def _submit_two_lines(store: MemoryStore, ledger: MemoryLedger) -> BatchJob:
+    """Submit lines ``a`` and ``b`` through an engine over the given store and ledger."""
+    engine = BatchEngine(
         store=store,
         files=MemoryFiles(),
         catalog=MemoryCatalog(),
         ledger=ledger,
         secrets_resolver=MemorySecrets(),
-        clients={"openrouter": client, "openai": client},
+        clients={"openrouter": ScriptedClient([], [])},
+    )
+    return engine.submit(
+        organization_id="org_a",
+        identity_id="id_a",
+        input_file_id=_upload(engine, [_chat_line("a"), _chat_line("b")]),
+        endpoint="/v1/chat/completions",
     )
 
 
-def test_store_failure_releases_every_reservation_as_an_internal_error() -> None:
-    """A job that cannot be persisted must not strand its budget holds."""
+def test_failed_job_creation_releases_every_reservation() -> None:
+    """A job that was never stored keeps no holds, and the store's error surfaces."""
     ledger = MemoryLedger()
-    engine = _engine_over_store(FailingStore(), ledger)
-    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
-    with pytest.raises(BatchSubmitError) as raised:
-        engine.submit(
-            organization_id="org_a",
-            identity_id="id_a",
-            input_file_id=file_id,
-            endpoint="/v1/chat/completions",
-        )
-    assert raised.value.code == "internal_error"
-    assert "database is locked" not in str(raised.value)
+    with pytest.raises(RuntimeError, match="create failed"):
+        _submit_two_lines(FailingStore(), ledger)
     assert ledger.released == [("a", "submit_failed"), ("b", "submit_failed")]
 
 
-def test_store_failure_keeps_releasing_after_one_release_raises() -> None:
-    """One failed release must not abandon the rest of a stranded job's holds."""
+def test_job_stored_before_the_store_raised_keeps_its_reservations() -> None:
+    """A landed write is a submitted job: the poller runs it, so its holds stay."""
+    store, ledger = FailingStore(lands=True), MemoryLedger()
+    job = _submit_two_lines(store, ledger)
+    assert store.jobs == {job.batch_id: job}
+    assert ledger.released == []
+
+
+def test_unreadable_store_keeps_the_reservations() -> None:
+    """A failed read back cannot prove the job absent, so nothing is released."""
+    ledger = MemoryLedger()
+    with pytest.raises(RuntimeError, match="read failed"):
+        _submit_two_lines(FailingStore(lands=True, readable=False), ledger)
+    assert ledger.released == []
+
+
+def test_one_failed_release_does_not_strand_later_lines_of_an_unstored_job() -> None:
+    """A failed release leaves the rest of the job's holds released."""
     ledger = FlakyReleaseLedger()
-    engine = _engine_over_store(FailingStore(), ledger)
-    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
-    with pytest.raises(BatchSubmitError):
-        engine.submit(
-            organization_id="org_a",
-            identity_id="id_a",
-            input_file_id=file_id,
-            endpoint="/v1/chat/completions",
-        )
-    assert ledger.attempts == ["a", "b"]
+    with pytest.raises(RuntimeError, match="create failed"):
+        _submit_two_lines(FailingStore(), ledger)
     assert ledger.released == [("b", "submit_failed")]
 
 
-def test_a_store_failure_after_the_write_keeps_the_reservations() -> None:
-    """A job the store kept despite raising must keep the holds it reserved."""
-    ledger = MemoryLedger()
-    store = CommittingFailingStore()
-    engine = _engine_over_store(store, ledger)
-    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
-    job = engine.submit(
-        organization_id="org_a",
-        identity_id="id_a",
-        input_file_id=file_id,
-        endpoint="/v1/chat/completions",
-    )
-    assert job.batch_id in store.jobs
-    assert ledger.released == []
-
-
-def test_an_unreadable_store_keeps_the_reservations_and_fails_the_submit() -> None:
-    """A store that cannot be read back cannot prove the job is gone."""
-    ledger = MemoryLedger()
-    engine = _engine_over_store(UnreadableStore(), ledger)
-    file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
-    with pytest.raises(BatchSubmitError) as raised:
+def test_one_failed_release_does_not_strand_later_lines_of_a_refused_job() -> None:
+    """A midway refusal releases past a failed release and still reports the refusal."""
+    ledger = FlakyReleaseLedger(reject_after=2)
+    engine, _, _, _, _ = _engine(ledger=ledger)
+    file_id = _upload(engine, [_chat_line("a"), _chat_line("b"), _chat_line("c")])
+    with pytest.raises(BatchSubmitError, match="reservation rejected"):
         engine.submit(
             organization_id="org_a",
             identity_id="id_a",
             input_file_id=file_id,
             endpoint="/v1/chat/completions",
         )
-    assert raised.value.code == "internal_error"
-    assert ledger.released == []
-
-
-def test_a_store_failure_logs_the_cause_it_hides_from_the_caller(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The stable internal error must not lose what the store reported."""
-    ledger = MemoryLedger()
-    engine = _engine_over_store(FailingStore(), ledger)
-    file_id = _upload(engine, [_chat_line("a")])
-    with (
-        caplog.at_level(logging.ERROR, logger="exp.runtime.gateway.batch.engine"),
-        pytest.raises(BatchSubmitError),
-    ):
-        engine.submit(
-            organization_id="org_a",
-            identity_id="id_a",
-            input_file_id=file_id,
-            endpoint="/v1/chat/completions",
-        )
-    assert "database is locked" in caplog.text
+    assert ledger.released == [("b", "submit_rejected")]
 
 
 def test_poller_submits_polls_and_settles_idempotently() -> None:
