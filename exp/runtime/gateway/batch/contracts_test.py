@@ -222,6 +222,7 @@ def test_file_public_object_is_openai_file_shaped() -> None:
     record = BatchFile(
         file_id="file_a",
         organization_id="org_a",
+        identity_id="id_a",
         filename="input.jsonl",
         size_bytes=10,
         created_at=datetime(2026, 9, 1, tzinfo=UTC),
@@ -230,3 +231,4 @@ def test_file_public_object_is_openai_file_shaped() -> None:
     assert rendered["object"] == "file"
     assert rendered["purpose"] == "batch"
     assert rendered["bytes"] == 10
+    assert "identity_id" not in rendered

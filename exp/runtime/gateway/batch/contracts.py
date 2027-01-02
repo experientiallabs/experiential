@@ -351,7 +351,7 @@ class BatchJob(ContractModel):
 
 
 class BatchJobPage(ContractModel):
-    """One page of an organization's jobs plus whether a further page exists.
+    """One page of an owner's jobs plus whether a further page exists.
 
     Attributes:
         jobs: Jobs returned in the current page.
@@ -368,6 +368,8 @@ class BatchFile(ContractModel):
     Attributes:
         file_id: Identifier used to retrieve the stored file. Minimum length 1, maximum length 128.
         organization_id: Organization owning the resource. Minimum length 1, maximum length 128.
+        identity_id: Identity owning the resource within the organization. Minimum length 1,
+            maximum length 128.
         filename: Filename associated with the uploaded content. Minimum length 1, maximum length
             512.
         purpose: Operation for which the file was uploaded. Defaults to 'batch'.
@@ -377,6 +379,7 @@ class BatchFile(ContractModel):
 
     file_id: str = Field(min_length=1, max_length=128)
     organization_id: str = Field(min_length=1, max_length=128)
+    identity_id: str = Field(min_length=1, max_length=128)
     filename: str = Field(min_length=1, max_length=512)
     purpose: Literal["batch", "batch_output"] = "batch"
     size_bytes: int = Field(ge=0)

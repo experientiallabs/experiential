@@ -151,7 +151,7 @@ class BatchControlPlane:
         """Store one uploaded batch input file: {bearer_key, filename, purpose, content_b64}."""
         try:
             payload = self._decode(argument)
-            organization_id, _ = self._identity(payload)
+            organization_id, identity_id = self._identity(payload)
             content_b64 = payload.get("content_b64")
             if not isinstance(content_b64, str):
                 raise BatchSubmitError("file content is missing")
@@ -161,6 +161,7 @@ class BatchControlPlane:
                 raise BatchSubmitError("file content is not valid base64") from exc
             record = self._engine.upload_file(
                 organization_id=organization_id,
+                identity_id=identity_id,
                 filename=str(payload.get("filename") or "batch.jsonl"),
                 purpose=str(payload.get("purpose") or ""),
                 content=content,
@@ -175,9 +176,11 @@ class BatchControlPlane:
         """Return one owned file's metadata object: {bearer_key, file_id}."""
         try:
             payload = self._decode(argument)
-            organization_id, _ = self._identity(payload)
+            organization_id, identity_id = self._identity(payload)
             record = self._engine.file_metadata(
-                organization_id=organization_id, file_id=str(payload.get("file_id") or "")
+                organization_id=organization_id,
+                identity_id=identity_id,
+                file_id=str(payload.get("file_id") or ""),
             )
             if record is None:
                 raise BatchSubmitError("file does not exist", code="not_found")
@@ -191,9 +194,11 @@ class BatchControlPlane:
         """Return one owned file's content as base64: {bearer_key, file_id}."""
         try:
             payload = self._decode(argument)
-            organization_id, _ = self._identity(payload)
+            organization_id, identity_id = self._identity(payload)
             content = self._engine.file_content(
-                organization_id=organization_id, file_id=str(payload.get("file_id") or "")
+                organization_id=organization_id,
+                identity_id=identity_id,
+                file_id=str(payload.get("file_id") or ""),
             )
             if content is None:
                 raise BatchSubmitError("file does not exist", code="not_found")
@@ -230,9 +235,11 @@ class BatchControlPlane:
         """Return one owned batch object: {bearer_key, batch_id}."""
         try:
             payload = self._decode(argument)
-            organization_id, _ = self._identity(payload)
+            organization_id, identity_id = self._identity(payload)
             job = self._engine.retrieve(
-                organization_id=organization_id, batch_id=str(payload.get("batch_id") or "")
+                organization_id=organization_id,
+                identity_id=identity_id,
+                batch_id=str(payload.get("batch_id") or ""),
             )
             if job is None:
                 raise BatchSubmitError("batch does not exist", code="not_found")
@@ -246,11 +253,12 @@ class BatchControlPlane:
         """Return the caller's batches page: {bearer_key, limit?, after?}."""
         try:
             payload = self._decode(argument)
-            organization_id, _ = self._identity(payload)
+            organization_id, identity_id = self._identity(payload)
             limit = payload.get("limit")
             after = payload.get("after")
             page = self._engine.list_jobs(
                 organization_id=organization_id,
+                identity_id=identity_id,
                 limit=limit if isinstance(limit, int) else 20,
                 after=after if isinstance(after, str) and after else None,
             )
@@ -273,10 +281,11 @@ class BatchControlPlane:
         """Request cancellation of one owned batch: {bearer_key, batch_id}."""
         try:
             payload = self._decode(argument)
-            organization_id, _ = self._identity(payload)
+            organization_id, identity_id = self._identity(payload)
             job = asyncio.run(
                 self._engine.cancel(
                     organization_id=organization_id,
+                    identity_id=identity_id,
                     batch_id=str(payload.get("batch_id") or ""),
                 )
             )

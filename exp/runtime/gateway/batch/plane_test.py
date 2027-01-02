@@ -10,6 +10,7 @@ from typing import NoReturn
 
 import pytest
 
+from exp.runtime.gateway.batch.contracts import BatchLineResult, BatchStatus
 from exp.runtime.gateway.batch.engine import BatchEngine
 from exp.runtime.gateway.batch.engine_test import (
     MemoryCatalog,
@@ -17,9 +18,11 @@ from exp.runtime.gateway.batch.engine_test import (
     MemoryLedger,
     MemorySecrets,
     MemoryStore,
+    ScriptedClient,
     _chat_line,
 )
 from exp.runtime.gateway.batch.plane import BatchControlPlane
+from exp.runtime.gateway.batch.providers import ProviderBatchSnapshot
 from exp.runtime.gateway.batch.registry import default_batch_clients
 from exp.runtime.gateway.store_errors import InvalidVirtualKeyError
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
@@ -32,11 +35,13 @@ class MemoryControl:
         """Accept only the fixture keys; a lookup outage is a distinct failure."""
         if raw_key == "xpl_outage":
             raise RuntimeError("store unreachable")
-        if raw_key not in {"xpl_good", "xpl_allowlist", "xpl_host_5xx"}:
+        if raw_key not in {"xpl_good", "xpl_peer", "xpl_allowlist", "xpl_host_5xx"}:
             raise InvalidVirtualKeyError("unknown key")
 
     def authenticated_identity(self, *, raw_key: str) -> tuple[str, str]:
         """Return the fixture identity; two keys carry a host's own typed refusal."""
+        if raw_key == "xpl_peer":
+            return ("org_a", "id_b")
         if raw_key == "xpl_allowlist":
             raise OpenAIProtocolError(
                 status_code=403,
@@ -315,3 +320,99 @@ def test_a_cancelled_provider_cancel_is_answered_as_a_500_envelope(
     assert record.getMessage().startswith(
         "batch batch_cancel answered an unclassified CancelledError"
     )
+
+
+def test_same_organization_identities_cannot_access_each_others_files_or_batches() -> None:
+    """Two identities inside one organization stay isolated across files and batches."""
+    provider = ScriptedClient(
+        [
+            ProviderBatchSnapshot(status=BatchStatus.IN_PROGRESS),
+            ProviderBatchSnapshot(status=BatchStatus.COMPLETED, results_ready=True),
+        ],
+        [
+            BatchLineResult(
+                custom_id="a",
+                status_code=200,
+                response={"ok": True},
+                input_tokens=2,
+                output_tokens=3,
+            )
+        ],
+    )
+    engine = BatchEngine(
+        store=MemoryStore(),
+        files=MemoryFiles(),
+        catalog=MemoryCatalog(),
+        ledger=MemoryLedger(),
+        secrets_resolver=MemorySecrets(),
+        clients={provider.provider: provider},
+    )
+    plane = BatchControlPlane(engine=engine, control=MemoryControl())
+    content = "\n".join([_chat_line("a"), _chat_line("b")]).encode("utf-8")
+    status, input_file = _call(
+        plane,
+        "file_create",
+        filename="input.jsonl",
+        purpose="batch",
+        content_b64=base64.b64encode(content).decode("ascii"),
+    )
+    assert status == 200
+    status, open_batch = _call(
+        plane,
+        "batch_create",
+        input_file_id=input_file["id"],
+        endpoint="/v1/chat/completions",
+    )
+    assert status == 200
+
+    # Peer identity in the same org cannot read/submit/list/retrieve/cancel owner's resources.
+    peer_status, peer_meta = _call(
+        plane, "file_retrieve", bearer_key="xpl_peer", file_id=input_file["id"]
+    )
+    assert peer_status == 404 and peer_meta["error"]["code"] == "not_found"
+    peer_status, peer_bytes = _call(
+        plane, "file_content", bearer_key="xpl_peer", file_id=input_file["id"]
+    )
+    assert peer_status == 404 and peer_bytes["error"]["code"] == "not_found"
+    peer_status, peer_submit = _call(
+        plane,
+        "batch_create",
+        bearer_key="xpl_peer",
+        input_file_id=input_file["id"],
+        endpoint="/v1/chat/completions",
+    )
+    assert peer_status == 400 and "does not exist" in peer_submit["error"]["message"]
+    peer_status, peer_batch = _call(
+        plane, "batch_retrieve", bearer_key="xpl_peer", batch_id=open_batch["id"]
+    )
+    assert peer_status == 404 and peer_batch["error"]["code"] == "not_found"
+    peer_status, peer_list = _call(plane, "batch_list", bearer_key="xpl_peer")
+    assert peer_status == 200 and peer_list["data"] == []
+    peer_status, peer_cancel = _call(
+        plane, "batch_cancel", bearer_key="xpl_peer", batch_id=open_batch["id"]
+    )
+    assert peer_status == 404 and peer_cancel["error"]["code"] == "not_found"
+
+    # Settle the job so output and error files are produced, then verify peer isolation on both.
+    asyncio.run(engine.poll_once())
+    asyncio.run(engine.poll_once())
+    asyncio.run(engine.poll_once())
+    owner_status, settled = _call(plane, "batch_retrieve", batch_id=open_batch["id"])
+    assert owner_status == 200 and settled["status"] == "completed"
+    output_file_id = settled["output_file_id"]
+    error_file_id = settled["error_file_id"]
+    assert output_file_id and error_file_id
+
+    for file_id in (output_file_id, error_file_id):
+        owner_status, _ = _call(plane, "file_retrieve", file_id=file_id)
+        assert owner_status == 200
+        owner_status, _ = _call(plane, "file_content", file_id=file_id)
+        assert owner_status == 200
+        peer_status, peer_body = _call(
+            plane, "file_retrieve", bearer_key="xpl_peer", file_id=file_id
+        )
+        assert peer_status == 404 and peer_body["error"]["code"] == "not_found"
+        peer_status, peer_body = _call(
+            plane, "file_content", bearer_key="xpl_peer", file_id=file_id
+        )
+        assert peer_status == 404 and peer_body["error"]["code"] == "not_found"
