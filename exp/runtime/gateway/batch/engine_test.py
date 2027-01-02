@@ -391,6 +391,103 @@ def test_submit_rolls_back_reservations_on_rejection() -> None:
     assert ledger.released == [("a", "submit_rejected")]
 
 
+class FailingStore(MemoryStore):
+    """Store whose job creation raises, optionally after the write landed."""
+
+    def __init__(self, *, lands: bool = False, readable: bool = True) -> None:
+        """Choose whether the write lands and whether the job can be read back."""
+        super().__init__()
+        self._lands = lands
+        self._readable = readable
+
+    def create_job(self, *, job: BatchJob) -> None:
+        """Raise, keeping the job only when the write lands."""
+        if self._lands:
+            super().create_job(job=job)
+        raise RuntimeError("create failed")
+
+    def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:
+        """Read the job back, or raise when unreadable."""
+        if not self._readable:
+            raise RuntimeError("read failed")
+        return super().load_job(batch_id=batch_id, organization_id=organization_id)
+
+
+class FlakyReleaseLedger(MemoryLedger):
+    """Ledger whose release of line ``a`` always raises."""
+
+    def release_line(self, *, job: BatchJob, line: BatchLine, reason: str) -> None:
+        """Raise for line ``a`` and release every other line."""
+        if line.custom_id == "a":
+            raise RuntimeError("release failed")
+        super().release_line(job=job, line=line, reason=reason)
+
+
+def _submit_two_lines(store: MemoryStore, ledger: MemoryLedger) -> BatchJob:
+    """Submit lines ``a`` and ``b`` through an engine over the given store and ledger."""
+    engine = BatchEngine(
+        store=store,
+        files=MemoryFiles(),
+        catalog=MemoryCatalog(),
+        ledger=ledger,
+        secrets_resolver=MemorySecrets(),
+        clients={"openrouter": ScriptedClient([], [])},
+    )
+    return engine.submit(
+        organization_id="org_a",
+        identity_id="id_a",
+        input_file_id=_upload(engine, [_chat_line("a"), _chat_line("b")]),
+        endpoint="/v1/chat/completions",
+    )
+
+
+def test_failed_job_creation_releases_every_reservation() -> None:
+    """A job that was never stored keeps no holds, and the store's error surfaces."""
+    ledger = MemoryLedger()
+    with pytest.raises(RuntimeError, match="create failed"):
+        _submit_two_lines(FailingStore(), ledger)
+    assert ledger.released == [("a", "submit_failed"), ("b", "submit_failed")]
+
+
+def test_job_stored_before_the_store_raised_keeps_its_reservations() -> None:
+    """A landed write is a submitted job: the poller runs it, so its holds stay."""
+    store, ledger = FailingStore(lands=True), MemoryLedger()
+    job = _submit_two_lines(store, ledger)
+    assert store.jobs == {job.batch_id: job}
+    assert ledger.released == []
+
+
+def test_unreadable_store_keeps_the_reservations() -> None:
+    """A failed read back cannot prove the job absent, so nothing is released."""
+    ledger = MemoryLedger()
+    with pytest.raises(RuntimeError, match="read failed"):
+        _submit_two_lines(FailingStore(lands=True, readable=False), ledger)
+    assert ledger.released == []
+
+
+def test_one_failed_release_does_not_strand_later_lines_of_an_unstored_job() -> None:
+    """A failed release leaves the rest of the job's holds released."""
+    ledger = FlakyReleaseLedger()
+    with pytest.raises(RuntimeError, match="create failed"):
+        _submit_two_lines(FailingStore(), ledger)
+    assert ledger.released == [("b", "submit_failed")]
+
+
+def test_one_failed_release_does_not_strand_later_lines_of_a_refused_job() -> None:
+    """A midway refusal releases past a failed release and still reports the refusal."""
+    ledger = FlakyReleaseLedger(reject_after=2)
+    engine, _, _, _, _ = _engine(ledger=ledger)
+    file_id = _upload(engine, [_chat_line("a"), _chat_line("b"), _chat_line("c")])
+    with pytest.raises(BatchSubmitError, match="reservation rejected"):
+        engine.submit(
+            organization_id="org_a",
+            identity_id="id_a",
+            input_file_id=file_id,
+            endpoint="/v1/chat/completions",
+        )
+    assert ledger.released == [("b", "submit_rejected")]
+
+
 def test_poller_submits_polls_and_settles_idempotently() -> None:
     """The full lifecycle settles once per line and renders output files."""
     results = [

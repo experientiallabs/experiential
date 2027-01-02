@@ -23,7 +23,11 @@ class BatchStore(Protocol):
     """Durable persistence for batch jobs, installed by the host."""
 
     def create_job(self, *, job: BatchJob) -> None:
-        """Persist one newly submitted job before its public object is returned."""
+        """Persist one newly submitted job before its public object is returned.
+
+        When this raises, the engine calls ``load_job`` and releases the job's
+        reservations only if it is absent, so that read must see a landed write.
+        """
         ...
 
     def load_job(self, *, batch_id: str, organization_id: str) -> BatchJob | None:

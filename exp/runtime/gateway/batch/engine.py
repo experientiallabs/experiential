@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
 from exp.common.core.artifacts import JsonObject
@@ -156,6 +156,8 @@ class BatchEngine:
         Raises:
             BatchSubmitError: On an unknown surface, missing file, invalid
                 lines, mixed providers, or a rejected reservation.
+            Exception: The host store's own failure, when the job was not
+                stored or the store cannot be read back.
         """
         if endpoint not in BATCH_SURFACES:
             raise BatchSubmitError(
@@ -189,7 +191,21 @@ class BatchEngine:
             expires_at=created + timedelta(seconds=COMPLETION_WINDOW_SECONDS),
         )
         job = self._reserve(job)
-        self._store.create_job(job=job)
+        try:
+            self._store.create_job(job=job)
+        except Exception as exc:
+            # Log only the type: a store's message can quote caller content.
+            _LOGGER.error("batch %s: create_job raised %s", job.batch_id, type(exc).__name__)
+            # The write can land before the store raises, and the poller runs such a
+            # job, so only a job that reads back absent gives up its holds. A failed
+            # read proves nothing: it propagates and the holds stay.
+            stored = self._store.load_job(
+                batch_id=job.batch_id, organization_id=job.organization_id
+            )
+            if stored is None:
+                self._release_lines(job, job.lines, reason="submit_failed")
+                raise
+            return stored
         return job
 
     def _validate_lines(
@@ -384,8 +400,7 @@ class BatchEngine:
             try:
                 amount = self._ledger.reserve_line(job=job, line=line)
             except Exception as exc:
-                for done in reserved:
-                    self._ledger.release_line(job=job, line=done, reason="submit_rejected")
+                self._release_lines(job, reserved, reason="submit_rejected")
                 raise BatchSubmitError(
                     f"reservation rejected at line {line.custom_id!r}: {exc}",
                     code="insufficient_quota",
@@ -393,6 +408,22 @@ class BatchEngine:
             reserved.append(line.model_copy(update={"reserved_nano_usd": amount}))
             total += amount
         return job.model_copy(update={"lines": tuple(reserved), "reserved_nano_usd": total})
+
+    def _release_lines(self, job: BatchJob, lines: Sequence[BatchLine], *, reason: str) -> None:
+        """Release each line of an unsubmitted job, continuing past failed releases."""
+        failures = 0
+        for line in lines:
+            try:
+                self._ledger.release_line(job=job, line=line, reason=reason)
+            except Exception:  # noqa: BLE001 - the remaining lines still need releasing
+                failures += 1
+        if failures:
+            _LOGGER.error(
+                "batch %s: %d of %d reservations were not released",
+                job.batch_id,
+                failures,
+                len(lines),
+            )
 
     def retrieve(self, *, organization_id: str, batch_id: str) -> BatchJob | None:
         """Return one owned job, or None when absent."""
