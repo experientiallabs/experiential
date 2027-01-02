@@ -28,6 +28,7 @@ from exp.common.traces.ingest.vendor_observations import (
     declared_error_message,
     declared_model_identity,
     declared_tool_calls,
+    declared_tool_result_text,
     declared_usage,
     invocation_attributes,
 )
@@ -95,7 +96,7 @@ def _span_observation(span: JsonObject, ordinal: int) -> tuple[VendorObservation
                 request_text=first_user_text(inputs),
                 tool_name=_tool_name(span, attribute_object),
                 tool_arguments=json_text(_tool_arguments(inputs)),
-                tool_message=declared_completion_text(outputs),
+                tool_message=declared_tool_result_text(outputs),
                 tool_call_id=first_text(attribute_object, ("toolCallId", "tool_call_id")),
                 failure_message=failure,
                 extensions=extensions,
