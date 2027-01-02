@@ -6,9 +6,12 @@ Messages-family builders are exercised in streaming_requests_test.py.
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.models.model import ToolCall
 from exp.runtime.anthropic_protocol.requests import decode_messages
 from exp.runtime.gateway.contracts import (
     GatewayApiSurface,
@@ -508,3 +511,61 @@ def test_chat_metadata_never_reaches_the_anthropic_wire() -> None:
         maximum_output_tokens=64,
     )
     assert "metadata" not in anthropic_messages_stream_payload("claude-sonnet-4-5", request)
+
+
+def test_tool_results_lead_a_user_turn_that_also_carries_an_instruction() -> None:
+    """Codex records a reminder between a call and its output; tool_result still comes first."""
+    request = GatewayRequest(
+        surface=GatewayApiSurface.RESPONSES,
+        messages=(
+            GatewayMessage(role="user", content="Run both."),
+            GatewayMessage(
+                role="assistant",
+                content="",
+                tool_calls=(
+                    ToolCall(call_id="call-1", name="shell", arguments={}),
+                    ToolCall(call_id="call-2", name="shell", arguments={}),
+                ),
+            ),
+            GatewayMessage(role="developer", content="<reminder>"),
+            GatewayMessage(role="tool", content="one", tool_call_id="call-1"),
+            GatewayMessage(role="tool", content="two", tool_call_id="call-2"),
+        ),
+    )
+    payload = anthropic_messages_stream_payload(
+        "declared-model", request, maximum_output_tokens=1_024
+    )
+    last = cast("list[JsonObject]", payload["messages"])[-1]
+    assert last == {
+        "role": "user",
+        "content": [
+            {"type": "tool_result", "tool_use_id": "call-1", "content": "one"},
+            {"type": "tool_result", "tool_use_id": "call-2", "content": "two"},
+            {"type": "text", "text": "<reminder>"},
+        ],
+    }
+
+
+def test_an_instruction_after_tool_results_keeps_its_place() -> None:
+    """Text that already follows the results is not moved."""
+    request = GatewayRequest(
+        surface=GatewayApiSurface.RESPONSES,
+        messages=(
+            GatewayMessage(role="user", content="Run it."),
+            GatewayMessage(
+                role="assistant",
+                content="",
+                tool_calls=(ToolCall(call_id="call-1", name="shell", arguments={}),),
+            ),
+            GatewayMessage(role="tool", content="one", tool_call_id="call-1"),
+            GatewayMessage(role="developer", content="<reminder>"),
+        ),
+    )
+    payload = anthropic_messages_stream_payload(
+        "declared-model", request, maximum_output_tokens=1_024
+    )
+    last = cast("list[JsonObject]", payload["messages"])[-1]
+    assert [block["type"] for block in cast("list[JsonObject]", last["content"])] == [
+        "tool_result",
+        "text",
+    ]
