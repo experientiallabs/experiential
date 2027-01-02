@@ -419,6 +419,8 @@ fn settle_argument_retains_cache_write_counts_and_unknowns() {
         );
         let parsed: Value = serde_json::from_str(&argument).expect("valid json");
         assert_eq!(parsed["usage"]["cache_creation_input_tokens"], json!(count));
+        // An attempt that ran no provider search settles without the key.
+        assert!(parsed["usage"].get("provider_web_search_calls").is_none());
     }
 }
 
@@ -549,6 +551,7 @@ fn settle_argument_preserves_upstream_provider_reported_cost_and_cache_ttl_usage
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: Some(1_600_000),
+        provider_web_search_calls: Some(3),
     };
     let named = settle_argument(
         "req",
@@ -578,6 +581,8 @@ fn settle_argument_preserves_upstream_provider_reported_cost_and_cache_ttl_usage
         parsed["usage"]["provider_reported_cost_nano_usd"],
         1_600_000
     );
+    // Provider-run web searches (billed per call) ride the usage the same way.
+    assert_eq!(parsed["usage"]["provider_web_search_calls"], 3);
     let unnamed = settle_argument(
         "req",
         "att",

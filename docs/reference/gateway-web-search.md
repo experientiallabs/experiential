@@ -95,3 +95,17 @@ reported it, `web_search_cost_nano_usd` (Exa's `costDollars.total`, parsed by th
 discarded when missing, negative, non-finite or above $1); both land on the settled
 `GatewayUsage`, absent fields meaning unreported, so a host can measure its search expense. The engine's local
 SQLite ledger accepts the count and does not yet price it.
+
+## Provider-run web search
+
+A route with native search runs the provider's own tool instead, and the provider bills each search
+per call beside the tokens (OpenAI: $10 per 1,000 calls for `web_search`, $10 or $25 for
+`web_search_preview` on reasoning or other models; the search content it feeds the model is
+already inside the reported input tokens). The OpenAI Responses normalizer counts the completed
+`web_search_call` items whose action is a search (an item without an action is the preview tool's
+search; `open_page` and `find_in_page` are not billed) and stamps the count on that attempt's usage
+as `provider_web_search_calls`, on completed, incomplete and failed terminals alike. It is a
+per-attempt meter, absent at zero, and independent of `web_search_requests`. A host prices it at
+the lane card's `GatewayTokenPrices.web_search_call_nano_usd`
+(`ledger_valuation.provider_web_search_cost_nano_usd`); a card without the fee prices it at zero.
+Chat Completions reports no search count, so search-preview Chat models are not metered here.

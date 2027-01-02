@@ -47,6 +47,7 @@ impl Normalizer {
             image_output_tokens: None,
             image_input_tokens: None,
             provider_reported_cost_nano_usd: None,
+            provider_web_search_calls: None,
         })
     }
 

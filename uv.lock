@@ -613,7 +613,7 @@ wheels = [
 
 [[package]]
 name = "exp-gateway-native"
-version = "0.3.230"
+version = "0.3.231"
 source = { directory = "exp/runtime/gateway/native" }
 
 [[package]]

@@ -22,6 +22,7 @@ fn usage_reports_cached_reads_out_of_the_input_total() {
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     };
     assert_eq!(
         messages_usage(Some(&usage)),
@@ -62,6 +63,7 @@ fn usage_carries_both_cache_legs_as_zero_when_the_provider_reports_none() {
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     };
     assert_eq!(
         messages_usage(Some(&usage)),
@@ -93,6 +95,7 @@ fn usage_reports_openai_wire_cached_tokens_as_cache_reads() {
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     };
     assert_eq!(
         messages_usage(Some(&usage)),
@@ -123,6 +126,7 @@ fn usage_reports_both_cache_legs_out_of_the_folded_input_total() {
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     };
     assert_eq!(
         messages_usage(Some(&usage)),
@@ -149,6 +153,7 @@ fn written(creation: Option<u64>, hour: Option<u64>, half_day: Option<u64>) -> U
         image_output_tokens: None,
         image_input_tokens: None,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     }
 }
 

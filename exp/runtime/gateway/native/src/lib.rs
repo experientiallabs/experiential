@@ -617,6 +617,9 @@ fn parse_fixture_events(events_json: &str) -> Result<Vec<events::Event>, String>
                 provider_reported_cost_nano_usd: object
                     .get("provider_reported_cost_nano_usd")
                     .and_then(serde_json::Value::as_u64),
+                provider_web_search_calls: object
+                    .get("provider_web_search_calls")
+                    .and_then(serde_json::Value::as_u64),
             }),
             "hosted_tool_item_started" => events::Event::HostedToolItemStarted {
                 output_index: object

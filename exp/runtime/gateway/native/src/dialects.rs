@@ -555,6 +555,9 @@ pub struct Normalizer {
     openai_output_items: BTreeMap<u32, (ProviderOutputItemKind, Option<String>)>,
     openai_hosted_items: BTreeMap<u32, OpenAiHostedItem>,
     openai_completed_output_items: BTreeSet<u32>,
+    // Completed `web_search_call` items whose action is a search: OpenAI
+    // bills each one per call beside the tokens (stamped on the usage).
+    openai_web_search_calls: u64,
     // Anthropic accumulation.
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
@@ -646,6 +649,7 @@ impl Normalizer {
             openai_output_items: BTreeMap::new(),
             openai_hosted_items: BTreeMap::new(),
             openai_completed_output_items: BTreeSet::new(),
+            openai_web_search_calls: 0,
             input_tokens: None,
             output_tokens: None,
             cache_read: 0,

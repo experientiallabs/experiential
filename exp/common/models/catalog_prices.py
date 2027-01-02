@@ -384,6 +384,10 @@ class GatewayTokenPrices(ContractModel):
             card's snapshot identity is unchanged by the field's existence.
         off_peak: Time-of-day discount schedule, or None (the default, excluded
             from identity). The base rates are then the peak rates.
+        web_search_call_nano_usd: Integer nano-USD per web search the PROVIDER runs
+            and bills per call (OpenAI's built-in web search, $10 per 1,000 calls is
+            ``10_000_000``), priced beside the tokens on every tier and time window.
+            None (the default, excluded from identity) bills no per-call fee.
     """
 
     input_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
@@ -400,6 +404,9 @@ class GatewayTokenPrices(ContractModel):
     priority: GatewayServiceTierPrices | None = None
     units: GatewayUnitPrices | None = None
     off_peak: GatewayOffPeakPrices | None = None
+    web_search_call_nano_usd: int | None = Field(
+        default=None, ge=0, le=MAXIMUM_RATE_NANO_USD_PER_UNIT
+    )
 
     @model_validator(mode="after")
     def _off_peak_bounded_by_base(self) -> Self:
@@ -459,6 +466,8 @@ class GatewayTokenPrices(ContractModel):
             image_output_nano_usd_per_million_tokens=card.image_output_nano_usd_per_million_tokens,
             image_input_nano_usd_per_million_tokens=card.image_input_nano_usd_per_million_tokens,
             long_context=card.long_context,
+            # The per-call search fee is not time-of-day priced.
+            web_search_call_nano_usd=self.web_search_call_nano_usd,
         )
 
     def service_tier(self, tier: str | None) -> GatewayServiceTierPrices | None:
@@ -500,8 +509,10 @@ class GatewayTokenPrices(ContractModel):
             image_output_nano_usd_per_million_tokens=card.image_output_nano_usd_per_million_tokens,
             image_input_nano_usd_per_million_tokens=card.image_input_nano_usd_per_million_tokens,
             long_context=card.long_context,
-            # Processing tiers reprice tokens only; a unit card is tier-independent.
+            # Processing tiers reprice tokens only; a unit card and the per-call
+            # search fee are tier-independent.
             units=self.units,
+            web_search_call_nano_usd=self.web_search_call_nano_usd,
         )
 
 

@@ -793,6 +793,28 @@ def test_web_search_requests_ride_on_the_settled_usage() -> None:
     )
 
 
+def test_provider_web_search_calls_ride_on_the_usage_object() -> None:
+    """The provider's own billed searches settle on the usage; absent stays None."""
+    searched: JsonObject = {
+        "input_tokens": 9000,
+        "output_tokens": 40,
+        "provider_web_search_calls": 2,
+    }
+    terminal, _failure = terminal_from_settlement(
+        {"outcome": "completed", "usage": searched, "tool_names": []}
+    )
+    assert terminal.usage is not None
+    assert terminal.usage.provider_web_search_calls == 2
+    # The gateway's own search count is a different meter and stays untouched.
+    assert terminal.usage.web_search_requests == 0
+
+    plain, _failure = terminal_from_settlement(
+        {"outcome": "completed", "usage": {"input_tokens": 8, "output_tokens": 3}, "tool_names": []}
+    )
+    assert plain.usage == GatewayUsage(input_tokens=8, output_tokens=3)
+    assert plain.usage is not None and plain.usage.provider_web_search_calls is None
+
+
 def test_web_search_results_and_vendor_cost_ride_beside_the_count() -> None:
     """Results and vendor cost settle on the usage only beside a positive search count."""
     tokens: JsonObject = {"input_tokens": 8, "output_tokens": 3}

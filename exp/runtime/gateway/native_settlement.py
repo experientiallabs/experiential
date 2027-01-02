@@ -832,6 +832,7 @@ def _usage_from_payload(
         web_search_results=web_search_results,
         web_search_cost_nano_usd=web_search_cost_nano_usd,
         tool_search_requests=tool_search_requests,
+        provider_web_search_calls=_optional_count(payload.get("provider_web_search_calls")),
         billed_units=billed,
     )
 

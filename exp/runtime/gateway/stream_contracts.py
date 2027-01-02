@@ -142,6 +142,10 @@ class GatewayUsage(ContractModel):
             reported none. Only OpenRouter reports one (its ``usage.cost`` on a
             non-BYOK answer); every other provider leaves it None.
         tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
+        provider_web_search_calls: Web searches the PROVIDER ran inside this attempt and
+            bills per call (OpenAI Responses ``web_search_call`` search actions), or None
+            when it reported none. Priced at the lane card's
+            ``web_search_call_nano_usd``; distinct from ``web_search_requests``.
         billed_units: Media units priced by the deployment's unit card (characters,
             audio or video seconds, images), beside or instead of tokens; None on
             every token-priced attempt.
@@ -162,6 +166,7 @@ class GatewayUsage(ContractModel):
     web_search_cost_nano_usd: int | None = Field(default=None, ge=0)
     provider_reported_cost_nano_usd: int | None = Field(default=None, ge=0)
     tool_search_requests: int = Field(default=0, ge=0)
+    provider_web_search_calls: int | None = Field(default=None, ge=0)
     billed_units: BilledUnits | None = None
 
     @model_validator(mode="after")

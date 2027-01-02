@@ -752,7 +752,8 @@ impl Normalizer {
                 let terminal_usage = self
                     .openai_usage
                     .update_responses(response.get("usage"))
-                    .map_err(|message| malformed(&message))?;
+                    .map_err(|message| malformed(&message))?
+                    .map(|usage| self.openai_stamp_web_search_calls(usage));
                 if let Some(usage) = &terminal_usage {
                     self.usage = Some(usage.clone());
                 }
@@ -852,6 +853,7 @@ impl Normalizer {
                         .openai_usage
                         .update_responses(response.get("usage"))
                         .map_err(|message| malformed(&message))?
+                        .map(|usage| self.openai_stamp_web_search_calls(usage))
                     {
                         self.usage = Some(usage.clone());
                         events.push(Event::Usage(usage));
@@ -952,6 +954,10 @@ mod identity_tests;
 #[cfg(test)]
 #[path = "openai/hosted_tests.rs"]
 mod hosted_tests;
+
+#[cfg(test)]
+#[path = "openai/web_search_billing_tests.rs"]
+mod web_search_billing_tests;
 
 #[cfg(test)]
 #[path = "openai/truncation_tests.rs"]

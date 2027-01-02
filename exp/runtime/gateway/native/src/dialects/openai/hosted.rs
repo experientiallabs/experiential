@@ -91,7 +91,37 @@ pub(super) fn is_openai_hosted_progress_event(event_type: &str) -> bool {
     )
 }
 
+/// Whether one completed hosted item is a web search OpenAI bills per call.
+///
+/// OpenAI bills the search ACTIONS of its web search tool ("Search actions
+/// incur a tool call cost"); a `web_search_call` whose action opens a page or
+/// finds in one is not a billed search. An item without an action (the
+/// preview tool's older shape) is a search.
+pub(super) fn is_billed_web_search(item_type: &str, item: &Map<String, Value>) -> bool {
+    if item_type != "web_search_call" {
+        return false;
+    }
+    match item.get("action") {
+        None | Some(Value::Null) => true,
+        Some(action) => action.get("type").and_then(Value::as_str) == Some("search"),
+    }
+}
+
 impl Normalizer {
+    /// Stamp the attempt's billed provider web searches on its usage.
+    ///
+    /// Absent at zero, so an attempt that ran no search settles with exactly
+    /// the bytes it always did.
+    pub(in crate::dialects) fn openai_stamp_web_search_calls(
+        &self,
+        mut usage: crate::events::Usage,
+    ) -> crate::events::Usage {
+        if self.openai_web_search_calls > 0 {
+            usage.provider_web_search_calls = Some(self.openai_web_search_calls);
+        }
+        usage
+    }
+
     /// Open one hosted output item and carry its verbatim JSON.
     ///
     /// Hosted-tool and opaque conversation items pass through verbatim: their
@@ -150,6 +180,9 @@ impl Normalizer {
         let item_type = state.item_type.clone();
         state.item = serialized.clone();
         self.reserve_tool_bytes(serialized.len())?;
+        if is_billed_web_search(&item_type, item) {
+            self.openai_web_search_calls = self.openai_web_search_calls.saturating_add(1);
+        }
         Ok(vec![Event::HostedToolItemCompleted {
             output_index: index,
             item_id,

@@ -643,6 +643,7 @@ fn public_images(
         cache_writes_read_back: false,
         image_output_tokens,
         provider_reported_cost_nano_usd: None,
+        provider_web_search_calls: None,
     };
     Ok((Value::Object(public), usage))
 }
