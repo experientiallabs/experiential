@@ -515,7 +515,8 @@ def test_units_beside_a_partial_token_report_leave_the_cost_unknown() -> None:
     row = connection.execute(
         "SELECT 1 AS input_rate, NULL AS cached_input_rate, NULL AS cache_creation_input_rate, "
         "NULL AS cache_creation_1h_input_rate, 1 AS output_rate, NULL AS reasoning_rate, "
-        "NULL AS image_input_rate, "
+        "NULL AS image_input_rate, NULL AS image_output_rate, "
+        "NULL AS cache_creation_12h_input_rate, "
         '\'{"kind":"character","rates":{"":1000}}\' AS unit_prices'
     ).fetchone()
     units = BilledUnits(kind=BilledUnitKind.CHARACTER, quantity_milli=2_000)
@@ -585,6 +586,7 @@ def test_frozen_rates_price_image_input_at_the_frozen_image_input_rate() -> None
         "SELECT 5000000000 AS input_rate, NULL AS cached_input_rate, "
         "NULL AS cache_creation_input_rate, NULL AS cache_creation_1h_input_rate, "
         "30000000000 AS output_rate, NULL AS reasoning_rate, 8000000000 AS image_input_rate, "
+        "NULL AS image_output_rate, NULL AS cache_creation_12h_input_rate, "
         "5000000000 AS preferred_input_rate, NULL AS preferred_cached_input_rate, "
         "NULL AS preferred_cache_creation_input_rate, "
         "NULL AS preferred_cache_creation_1h_input_rate, 30000000000 AS preferred_output_rate, "

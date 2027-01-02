@@ -15,6 +15,7 @@ from exp.runtime.gateway.ledger import (
     SQLiteAttemptLedger,
 )
 from exp.runtime.gateway.ledger_test import FakeLedgerClock, _authority_fixture, _request
+from exp.runtime.gateway.sqlite.frozen_rate_migration import FROZEN_RATE_COLUMNS
 
 
 def test_historical_zero_attempt_failure_migrates_without_a_certificate(tmp_path: Path) -> None:
@@ -37,6 +38,7 @@ def test_historical_zero_attempt_failure_migrates_without_a_certificate(tmp_path
             "billed_input_quantity_milli",
             "image_input_rate",
             "long_context_image_input_rate",
+            *FROZEN_RATE_COLUMNS,
         ):
             connection.execute(f"ALTER TABLE gateway_attempts DROP COLUMN {column}")
         connection.execute("ALTER TABLE gateway_attempts DROP COLUMN accounting_recovery")

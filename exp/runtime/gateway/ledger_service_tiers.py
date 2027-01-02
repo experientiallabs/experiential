@@ -11,7 +11,7 @@ from exp.runtime.gateway.contracts import GatewayEvent, GatewayUsage
 from exp.runtime.gateway.ledger_errors import GatewayLedgerError
 from exp.runtime.gateway.ledger_valuation import (
     estimated_cost_nano_usd,
-    image_input_rates,
+    image_and_write_rates,
     usage_source_label,
 )
 from exp.runtime.gateway.service_tiers import (
@@ -58,7 +58,9 @@ def settle_tier(
             "long_context_cache_creation_input_rate = ?, "
             "long_context_cache_creation_1h_input_rate = ?, "
             "long_context_output_rate = ?, long_context_reasoning_rate = ?, "
-            "image_input_rate = ?, long_context_image_input_rate = ? WHERE attempt_id = ?",
+            "image_input_rate = ?, long_context_image_input_rate = ?, image_output_rate = ?, "
+            "long_context_image_output_rate = ?, cache_creation_12h_input_rate = ?, "
+            "long_context_cache_creation_12h_input_rate = ? WHERE attempt_id = ?",
             (
                 prices.input_nano_usd_per_million_tokens,
                 prices.cached_input_nano_usd_per_million_tokens,
@@ -67,7 +69,7 @@ def settle_tier(
                 prices.output_nano_usd_per_million_tokens,
                 prices.reasoning_nano_usd_per_million_tokens,
                 *long_context_values(prices),
-                *image_input_rates(prices),
+                *image_and_write_rates(prices),
                 attempt_id,
             ),
         )
@@ -229,4 +231,8 @@ def card_usage_cost(prices: GatewayTokenPrices, usage: GatewayUsage | None) -> i
         output_rate=schedule.output_nano_usd_per_million_tokens,
         reasoning_rate=schedule.reasoning_nano_usd_per_million_tokens,
         image_input_rate=schedule.image_input_nano_usd_per_million_tokens,
+        image_output_rate=schedule.image_output_nano_usd_per_million_tokens,
+        cache_creation_12h_input_rate=(
+            schedule.cache_creation_12h_input_nano_usd_per_million_tokens
+        ),
     )
